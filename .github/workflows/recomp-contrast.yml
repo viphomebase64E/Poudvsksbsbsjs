@@ -119,7 +119,7 @@ jobs:
       - name: Загрузка PKG пользователя
         run: |
           umask 077
-          mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp"
+          mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp" "$RUN_DIR/logs"
           case "$CONTRAST_PKG_URL" in
             *mega.nz*|*mega.co.nz*)
               TMPDIR="$RUN_DIR/tmp" "$RUNNER_TEMP/mega-venv/bin/python" tools/mega_download.py \
@@ -167,7 +167,7 @@ jobs:
             --json-out pkg-report.json \
             --extract-dir "$RUN_DIR/extracted" \
             --extract-all 2>&1 | tee "$RUN_DIR/logs/stage1.log"
-          st=$?
+          st=${PIPESTATUS[0]}
           set -e
           if [ $st -ne 0 ]; then
             echo "::error::Этап 1 завершился кодом $st; хвост вывода:"
