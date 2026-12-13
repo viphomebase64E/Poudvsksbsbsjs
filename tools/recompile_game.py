@@ -1079,9 +1079,9 @@ def scan_lift_output(output_dir: Path, expected_addresses: set[int]) -> dict:
         top_names = []
         for raw_word, repeat in group_encodings.most_common(6):
             name = None
-            if _rpcs3_name is not None:
+            if _rpcs3_name is not None and _rpcs3_decode_table is not None:
                 try:
-                    name = _rpcs3_name(raw_word)
+                    name = _rpcs3_name(raw_word, _rpcs3_decode_table)
                 except Exception:
                     name = None
             top_names.append({"isa_name": name or "unnamed", "count": repeat})
