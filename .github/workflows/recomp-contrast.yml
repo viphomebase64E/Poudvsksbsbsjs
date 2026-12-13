@@ -250,8 +250,11 @@ jobs:
             exit 2
           fi
           set +e
+          RAP_FLAG=""
+          if [ -f "$RUN_DIR/game/contrast.rap" ]; then RAP_FLAG="--rap $RUN_DIR/game/contrast.rap"; fi
           python tools/pkg_analyzer.py "${PKG_FILES[0]}" \
             --expect-config config/contrast.json \
+            $RAP_FLAG \
             --md5 \
             --out docs/PKG_ANALYSIS.md \
             --json-out pkg-report.json \

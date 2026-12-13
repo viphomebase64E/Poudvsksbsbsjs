@@ -2065,3 +2065,40 @@ def test_net_get_sockinfo_overlay_matches_sdk_contract():
     assert "return written;" in new
     # the -1 all-sockets sentinel from the SDK diagnostics wrapper
     assert "(s == -1)" in new
+
+
+def test_md5_gate_uses_rap_password_semantics(tmp_path):
+    """«МД5» прошлой версии — пароль лицензии в hex-виде (просьба пользователя:
+    сверка точь-в-точь). Дайджест PKG — наблюдение, не ворота."""
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "t.pkg"
+    pkg.write_bytes(blob)
+    import hashlib
+    real_md5 = hashlib.md5(blob).hexdigest().upper()
+    password = "00112233445566778899AABBCCDDEEFF"   # тестовый пароль, не лицензия
+    expected = {
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size": len(blob),
+        "pkg_md5": password,
+    }
+    report = pka.analyze_pkg(pkg, expected=expected, want_md5=True, rap_hex=password)
+    assert report["verification"]["pkg_md5_ok"] is True
+    assert report["verification"]["pkg_md5_kind"] == "rap-password"
+    assert report["verification"]["pkg_file_md5"] == real_md5
+    assert not report["analysis_blockers"]
+    wrong = pka.analyze_pkg(pkg, expected=expected, want_md5=True,
+                            rap_hex="FF" * 16)
+    assert wrong["verification"]["pkg_md5_ok"] is False
+    assert any("пароль лицензии" in b for b in wrong["analysis_blockers"])
+    # без .rap — классическое сравнение дайджеста файла с эталоном
+    classic = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert classic["verification"]["pkg_md5_ok"] is False
+    assert any("MD5 PKG" in b for b in classic["analysis_blockers"])
+    variant = pka.analyze_pkg(pkg, expected=expected, want_md5=True,
+                              rap_hex="FF" * 16, allow_md5_mismatch=True)
+    assert variant["analysis_blockers"] == []
+    assert variant["file_variant"]["digest_variant"] is True

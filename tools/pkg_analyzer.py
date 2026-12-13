@@ -410,7 +410,8 @@ def load_expectations(config_path: Path) -> dict:
 def analyze_pkg(path: Path, extract_dir: Path | None = None,
                 expected: dict | None = None, want_md5: bool = False,
                 extract_all: bool = False,
-                allow_md5_mismatch: bool = False) -> dict:
+                allow_md5_mismatch: bool = False,
+                rap_hex: str | None = None) -> dict:
     reader = PkgReader(path)
     try:
         reader.parse_table()
@@ -550,22 +551,43 @@ def analyze_pkg(path: Path, extract_dir: Path | None = None,
             actual_md5 = reader.md5_file()
             verification["pkg_md5_actual"] = actual_md5
             if expected and expected.get("pkg_md5"):
-                verification["pkg_md5_ok"] = (
-                    actual_md5 == str(expected["pkg_md5"]).upper())
-                if not verification["pkg_md5_ok"]:
-                    if allow_md5_mismatch:
-                        # Режим «вариант» (прецедент B-017): файл с
-                        # подтверждённой идентичностью, иной дайджест
-                        # фиксируется как наблюдение, эталон не меняется.
-                        report["file_variant"] = {
-                            "digest_variant": True,
-                            "expected_md5": str(expected["pkg_md5"]).upper(),
-                            "actual_md5": actual_md5,
-                        }
-                    else:
-                        blockers.append(
-                            f"MD5 PKG {actual_md5} не совпадает с ожидаемым "
-                            f"{str(expected['pkg_md5']).upper()} — файл повреждён или не тот")
+                expected_md5 = str(expected["pkg_md5"]).upper()
+                if rap_hex is not None:
+                    # «МД5» прошлой версии — это пароль лицензии (.rap),
+                    # запрошенный в виде md5 (просьба пользователя: сверка
+                    # должна быть точь-в-точь как в прошлой версии). Сверяем
+                    # пароль с эталоном; дайджест самого PKG — наблюдение
+                    # (фиксируется, но воротом не является).
+                    verification["pkg_md5_kind"] = "rap-password"
+                    verification["pkg_file_md5"] = actual_md5
+                    verification["pkg_md5_ok"] = (rap_hex.upper() == expected_md5)
+                    if not verification["pkg_md5_ok"]:
+                        if allow_md5_mismatch:
+                            report["file_variant"] = {
+                                "digest_variant": True,
+                                "expected_md5": expected_md5,
+                                "actual_md5": actual_md5,
+                            }
+                        else:
+                            blockers.append(
+                                "МД5 (пароль лицензии) не совпадает с эталоном "
+                                "прошлой версии — не та лицензия")
+                else:
+                    verification["pkg_md5_ok"] = (actual_md5 == expected_md5)
+                    if not verification["pkg_md5_ok"]:
+                        if allow_md5_mismatch:
+                            # Режим «вариант» (прецедент B-017): файл с
+                            # подтверждённой идентичностью, иной дайджест
+                            # фиксируется как наблюдение, эталон не меняется.
+                            report["file_variant"] = {
+                                "digest_variant": True,
+                                "expected_md5": expected_md5,
+                                "actual_md5": actual_md5,
+                            }
+                        else:
+                            blockers.append(
+                                f"MD5 PKG {actual_md5} не совпадает с ожидаемым "
+                                f"{expected_md5} — файл повреждён или не тот")
 
         report["verification"] = verification
         report["analysis_complete"] = bool(
@@ -653,9 +675,12 @@ def write_markdown(reports: list[dict], out: Path) -> None:
             f"- Title ID: {verification.get('title_id_ok')}",
             f"- Content ID: {verification.get('content_id_ok')}",
             f"- Размер PKG: {verification.get('pkg_size_ok')}",
-            f"- MD5 PKG: {verification.get('pkg_md5_ok')}"
-            + (f" (факт: `{verification.get('pkg_md5_actual')}`)"
-               if verification.get("pkg_md5_actual") else ""),
+            (f"- МД5 (пароль лицензии, как в прошлой версии): {verification.get('pkg_md5_ok')}"
+             f"; дайджест PKG (наблюдение): `{verification.get('pkg_file_md5')}`"
+             if verification.get("pkg_md5_kind") == "rap-password" else
+             f"- MD5 PKG: {verification.get('pkg_md5_ok')}"
+             + (f" (факт: `{verification.get('pkg_md5_actual')}`)"
+                if verification.get("pkg_md5_actual") else "")),
             "",
             "### Содержимое PKG",
             "| Путь | Размер (байт) | SHA-256 |",
@@ -686,10 +711,29 @@ def main(argv=None) -> int:
                         help="JSON с ожиданиями игры (config/contrast.json)")
     parser.add_argument("--md5", action="store_true",
                         help="Посчитать MD5 всего PKG даже без --expect-config")
+    parser.add_argument("--rap",
+                        help="Файл .rap (16 байт) или текстовых 32 hex-символа: "
+                             "пароль лицензии для проверки «МД5» прошлой версии "
+                             "(значение не логируется)")
     args = parser.parse_args(argv)
 
     expected = load_expectations(Path(args.expect_config)) if args.expect_config else None
     extract_dir = Path(args.extract_dir) if args.extract_dir else None
+    rap_hex = None
+    if args.rap:
+        rap_path = Path(args.rap)
+        data = rap_path.read_bytes()
+        text = data.decode("ascii", errors="ignore").strip()
+        if len(text) == 32 and all(c in "0123456789abcdefABCDEF" for c in text):
+            rap_hex = text
+        elif len(data) == 16:
+            rap_hex = data.hex()
+        else:
+            print("[pkg] Ошибка: .rap должен быть 16 байт или 32 hex-символа",
+                  file=sys.stderr)
+            return 2
+        print("[pkg] пароль лицензии (.rap) принят для проверки МД5 "
+              "(значение не логируется)")
     reports = []
     try:
         for value in args.pkg:
@@ -699,7 +743,8 @@ def main(argv=None) -> int:
             print(f"[pkg] Исследование {source.name} ({source.stat().st_size} байт)")
             reports.append(analyze_pkg(source, extract_dir, expected, args.md5,
                                        extract_all=args.extract_all,
-                                       allow_md5_mismatch=args.allow_md5_mismatch))
+                                       allow_md5_mismatch=args.allow_md5_mismatch,
+                                       rap_hex=rap_hex))
     except (OSError, ValueError, struct.error) as exc:
         print(f"[pkg] Ошибка: {exc}", file=sys.stderr)
         return 2
