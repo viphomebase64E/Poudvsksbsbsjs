@@ -65,13 +65,15 @@ jobs:
           python3 - <<'PY'
           import os, sys
           url = os.environ.get("CONTRAST_PKG_URL", "")
-          if not url.startswith("https://"):
-              print("::error::CONTRAST_PKG_URL должен начинаться с https://")
+          if not url.startswith(("https://", "http://")):
+              print("::error::CONTRAST_PKG_URL должен начинаться с https:// или http://")
               sys.exit(2)
+          if url.startswith("http://"):
+              print("::warning::Ссылка без TLS (http). Целостность содержимого подтверждается обязательным MD5-гейтом (NPUB31364), маскирование ссылки сохраняется.")
           if any(ch.isspace() for ch in url):
               print("::error::CONTRAST_PKG_URL не должен содержать пробелов")
               sys.exit(2)
-          kind = "MEGA" if ("mega.nz" in url or "mega.co.nz" in url) else "прямой https"
+          kind = "MEGA" if ("mega.nz" in url or "mega.co.nz" in url) else "прямой URL"
           print(f"формат ссылки принят ({kind})")
           PY
 
