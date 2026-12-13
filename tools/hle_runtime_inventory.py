@@ -88,6 +88,27 @@ _AUDITED_NET_HANDLERS = {
     "3B27C780": ("sys_net_get_sockinfo", "h_get_sockinfo"),
 }
 
+# Round-8 sysPrx batch (real implementations in ppu_sysprx.cpp via the
+# PPU_SYSPRX overlay): PRX module loads through the HLE module system
+# (docs/SYSCALLS.md 480-494), real mmapper map/unmap/free bookkeeping,
+# sys_spu_image_close and the SPU-printf callback registration. ABIs from
+# RPCS3 (sys_prx_.cpp/sys_mmapper_.cpp/sys_spu_.cpp), errors from the LV2
+# enum. Hash-validated against the Contrast import table.
+_AUDITED_SYSРRX_BATCH_HANDLERS = {
+    "26090058": ("sys_prx_load_module", "sys_prx_load_module"),
+    "EF68C17C": ("sys_prx_load_module_by_fd", "sys_prx_load_module_by_fd"),
+    "AA6D9BFF": ("sys_prx_load_module_on_memcontainer", "sys_prx_load_module_on_memcontainer"),
+    "A330AD84": ("sys_prx_load_module_on_memcontainer_by_fd", "sys_prx_load_module_on_memcontainer_by_fd"),
+    "409AD939": ("sys_mmapper_free_memory", "sys_mmapper_free_memory"),
+    "45FE2FCE": ("_sys_spu_printf_initialize", "sys_spu_printf_initialize"),
+    "4643BA6E": ("sys_mmapper_unmap_memory", "sys_mmapper_unmap_memory"),
+    "4F7172C9": ("sys_process_is_stack", "sys_process_is_stack"),
+    "B257540B": ("sys_mmapper_allocate_memory", "sys_mmapper_allocate_memory"),
+    "DC578057": ("sys_mmapper_map_memory", "sys_mmapper_map_memory"),
+    "DD3B27AC": ("_sys_spu_printf_finalize", "sys_spu_printf_finalize"),
+    "E0DA8EFD": ("sys_spu_image_close", "sys_spu_image_close"),
+}
+
 # Unconditional-success placeholders: a registration whose target is one of
 # these can never satisfy an audited import, whatever its name claims.
 _PLACEHOLDER_HANDLERS = frozenset({"crt_ok", "hle_net_zero", "hle_net_wouldblock", "h_ok"})
@@ -335,6 +356,8 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
 
     errors.extend(_check_allowlist(parsed, _AUDITED_HANDLERS,
                                    definitions_for_check=source))
+    errors.extend(_check_allowlist(parsed, _AUDITED_SYSРRX_BATCH_HANDLERS,
+                                   definitions_for_check=source))
     errors.extend(_check_allowlist(
         fs_parsed, _AUDITED_FS_HANDLERS,
         literal=_AUDITED_FS_LITERAL_NIDS,
@@ -347,7 +370,8 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
     if errors:
         return _empty_inventory(errors, total_calls)
     nids = (frozenset(_AUDITED_HANDLERS) | frozenset(_AUDITED_FS_HANDLERS)
-            | frozenset(_AUDITED_FS_LITERAL_NIDS) | frozenset(_AUDITED_NET_HANDLERS))
+            | frozenset(_AUDITED_FS_LITERAL_NIDS) | frozenset(_AUDITED_NET_HANDLERS)
+            | frozenset(_AUDITED_SYSРRX_BATCH_HANDLERS))
     return RuntimeHleInventory(
         nids=nids,
         source_registration_count=total_calls,

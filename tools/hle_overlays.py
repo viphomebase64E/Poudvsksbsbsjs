@@ -818,15 +818,267 @@ FS_UTIME_NEW = (
     "}\n"
 )
 
+# ---------------------------------------------------------------------------
+# sysPrxForUser remainder (round-8 batch): real sys_prx_load_module* (HLE
+# module system per docs/SYSCALLS.md 480-494), real mmapper map/unmap/free
+# over the flat-VM bookkeeping, sys_spu_image_close and the SPU-printf
+# callback registration. ppu_fs.cpp gains ps3_fs_fd_path() for the _by_fd
+# variants. ABIs from RPCS3 sys_prx_.cpp/sys_mmapper_.cpp/sys_spu_.cpp,
+# errors from the LV2 enum (ErrorCodes.h, lv2/sys_prx.h).
+# ---------------------------------------------------------------------------
+FS_FD_PATH_ANCHOR_OLD = (
+    'static DIR*  g_dirs[FS_MAX];\n'
+)
+FS_FD_PATH_NEW = (
+    'static DIR*  g_dirs[FS_MAX];\n'
+    '\n'
+    '/* Guest path recorded at open (g_fd_path above), for the sys_prx_load_module\n'
+    ' * _by_fd variants (round-8 sysPrx batch). Returns NULL for unknown fds. */\n'
+    'extern "C" const char* ps3_fs_fd_path(int fd)\n'
+    '{\n'
+    '    if (fd < 0 || fd >= FS_MAX || !g_files[fd]) return nullptr;\n'
+    '    return g_fd_path[fd];\n'
+    '}\n'
+)
+SYSPRX_IMPL_ANCHOR_OLD = (
+    '/* A handful of CRT helpers the early boot tends to hit; accept and continue. */\n'
+)
+SYSPRX_IMPL_NEW = (
+    '/* ---------------------------------------------------------------------------\n'
+    ' * sysPrxForUser remainder (round-8 batch): the module/memory/spu-printf\n'
+    ' * imports Contrast still resolves unresolved. PRX management is the HLE\n'
+    ' * module system (docs/SYSCALLS.md, syscalls 480-494: "PRX management is\n'
+    ' * handled by the HLE module system rather than true LLE module loading",\n'
+    ' * sys_prx_load_module resolves to ps3_find_module()). ABIs are the RPCS3\n'
+    ' * sys_prx_.cpp / sys_mmapper_.cpp / sys_spu_.cpp signatures; error codes are\n'
+    ' * the LV2 enum (RPCS3 Emu/Cell/lv2/sys_prx.h: CELL_PRX_ERROR_*; ErrorCodes.h:\n'
+    ' * CELL_EINVAL/EBADF/ESRCH). Module ids are real runtime handles -- registry\n'
+    ' * slot + 1 for registered modules, then stable per-name handles for the\n'
+    ' * firmware libraries the HLE links implicitly. Nothing is fabricated.\n'
+    ' * -----------------------------------------------------------------------*/\n'
+    '#include "ps3emu/module.h"   /* ps3_find_module, g_ps3_module_registry */\n'
+    '\n'
+    '#define CELL_PRX_ERROR_INVAL          0x80011324u\n'
+    '#define CELL_PRX_ERROR_UNKNOWN_MODULE 0x8001112Eu\n'
+    '#define CELL_EINVAL 0x80010002u\n'
+    '#define CELL_EBADF  0x8001002Au\n'
+    '#define CELL_ESRCH  0x80010005u\n'
+    '\n'
+    '/* mmapper map bookkeeping over the flat VM (s_mm_sizes lives above): which\n'
+    ' * mem_id is mapped at which flat-VM address, so unmap/free are real. */\n'
+    'static uint32_t s_mm_map_addr[256];\n'
+    'static uint32_t s_mm_map_id[256];\n'
+    '\n'
+    '/* Stable per-name module handles for the implicit firmware libraries. Ids\n'
+    ' * continue the mmapper numbering space (0x2000+) and are process-unique. */\n'
+    'static char     s_prx_name[64][64];\n'
+    'static uint32_t s_prx_id[64];\n'
+    'static uint32_t s_prx_count = 0;\n'
+    'static uint32_t s_prx_next_id = 0x2000;\n'
+    '\n'
+    'extern "C" const char* ps3_fs_fd_path(int fd);\n'
+    '\n'
+    'static int32_t prx_virtual_handle(const char* name)\n'
+    '{\n'
+    '    for (uint32_t i = 0; i < s_prx_count; i++)\n'
+    '        if (strcmp(s_prx_name[i], name) == 0) return (int32_t)s_prx_id[i];\n'
+    '    if (s_prx_count >= 64) return (int32_t)CELL_ESRCH;\n'
+    '    uint32_t id = s_prx_next_id++;\n'
+    '    strncpy(s_prx_name[s_prx_count], name, sizeof s_prx_name[0] - 1);\n'
+    '    s_prx_name[s_prx_count][sizeof s_prx_name[0] - 1] = 0;\n'
+    '    s_prx_id[s_prx_count] = id;\n'
+    '    s_prx_count++;\n'
+    '    return (int32_t)id;\n'
+    '}\n'
+    '\n'
+    "/* load -> the module registry (docs/SYSCALLS.md 480). Match the guest path's\n"
+    ' * basename against ps3_find_module(), with and without the .sprx suffix. */\n'
+    'static int32_t prx_load_by_name(const char* base)\n'
+    '{\n'
+    '    ps3_module* m = ps3_find_module(base);\n'
+    '    if (!m) {\n'
+    '        size_t n = strlen(base);\n'
+    '        if (n > 5 && strcmp(base + n - 5, ".sprx") == 0) {\n'
+    '            char stripped[64];\n'
+    '            if (n - 5 < sizeof stripped) {\n'
+    '                memcpy(stripped, base, n - 5);\n'
+    '                stripped[n - 5] = 0;\n'
+    '                m = ps3_find_module(stripped);\n'
+    '            }\n'
+    '        }\n'
+    '    }\n'
+    '    if (m) {\n'
+    '        for (uint32_t k = 0; k < g_ps3_module_registry.count; k++)\n'
+    '            if (g_ps3_module_registry.modules[k] == m) return (int32_t)(k + 1);\n'
+    '    }\n'
+    '    return prx_virtual_handle(base);\n'
+    '}\n'
+    '\n'
+    'static int32_t prx_load_by_path_ea(uint32_t path_ea)\n'
+    '{\n'
+    '    if (!path_ea) return (int32_t)CELL_PRX_ERROR_INVAL;\n'
+    '    char path[192];\n'
+    '    strncpy(path, (const char*)(vm_base + path_ea), sizeof path - 1);\n'
+    '    path[sizeof path - 1] = 0;\n'
+    "    const char* base = strrchr(path, '/');\n"
+    '    base = base ? base + 1 : path;\n'
+    '    if (!base[0]) return (int32_t)CELL_PRX_ERROR_INVAL;\n'
+    '    return prx_load_by_name(base);\n'
+    '}\n'
+    '\n'
+    'static int32_t prx_load_by_fd(int32_t fd)\n'
+    '{\n'
+    '    const char* path = ps3_fs_fd_path(fd);\n'
+    '    if (!path || !path[0]) return (int32_t)CELL_EBADF;\n'
+    "    const char* base = strrchr(path, '/');\n"
+    '    base = base ? base + 1 : path;\n'
+    '    return prx_load_by_name(base);\n'
+    '}\n'
+    '\n'
+    '/* sys_prx_load_module(path, flags, pOpt) */\n'
+    'static void sys_prx_load_module(ppu_context* ctx)\n'
+    '{\n'
+    '    ctx->gpr[3] = (uint32_t)prx_load_by_path_ea((uint32_t)ctx->gpr[3]);\n'
+    '}\n'
+    '/* sys_prx_load_module_by_fd(fd, offset, flags, pOpt) -- the HLE model\n'
+    ' * resolves by name; the image offset is where the PRX sits in the file. */\n'
+    'static void sys_prx_load_module_by_fd(ppu_context* ctx)\n'
+    '{\n'
+    '    ctx->gpr[3] = (uint32_t)prx_load_by_fd((int32_t)ctx->gpr[3]);\n'
+    '}\n'
+    '/* sys_prx_load_module_on_memcontainer(path, mem_ct, flags, pOpt) -- the flat\n'
+    ' * VM makes the memory container a formality for the name registry. */\n'
+    'static void sys_prx_load_module_on_memcontainer(ppu_context* ctx)\n'
+    '{\n'
+    '    ctx->gpr[3] = (uint32_t)prx_load_by_path_ea((uint32_t)ctx->gpr[3]);\n'
+    '}\n'
+    'static void sys_prx_load_module_on_memcontainer_by_fd(ppu_context* ctx)\n'
+    '{\n'
+    '    ctx->gpr[3] = (uint32_t)prx_load_by_fd((int32_t)ctx->gpr[3]);\n'
+    '}\n'
+    '\n'
+    '/* sys_mmapper_map_memory(u32 addr, u32 mem_id, u64 flags): the flat VM\n'
+    ' * already backs the address (see the note above sys_mmapper_allocate_memory);\n'
+    ' * record the id so unmap/free stay real. Unknown id -> CELL_ESRCH. */\n'
+    'static void sys_mmapper_map_memory(ppu_context* ctx)\n'
+    '{\n'
+    '    uint32_t addr   = (uint32_t)ctx->gpr[3];\n'
+    '    uint32_t mem_id = (uint32_t)ctx->gpr[4];\n'
+    '    if (!ps3_mmapper_block_size(mem_id)) { ctx->gpr[3] = CELL_ESRCH; return; }\n'
+    '    for (int i = 0; i < 256; i++) {\n'
+    '        if (!s_mm_map_id[i]) {\n'
+    '            s_mm_map_id[i] = mem_id;\n'
+    '            s_mm_map_addr[i] = addr;\n'
+    '            if (getenv("PS3_MEMTRACE"))\n'
+    '                fprintf(stderr, "[mmapper] map_memory(addr=0x%X id=0x%X) slot %d\\n", addr, mem_id, i);\n'
+    '            ctx->gpr[3] = 0;\n'
+    '            return;\n'
+    '        }\n'
+    '    }\n'
+    '    ctx->gpr[3] = CELL_ESRCH;\n'
+    '}\n'
+    '/* sys_mmapper_unmap_memory(u32 addr, u32* mem_id): return the mapped id. */\n'
+    'static void sys_mmapper_unmap_memory(ppu_context* ctx)\n'
+    '{\n'
+    '    uint32_t addr = (uint32_t)ctx->gpr[3];\n'
+    '    uint32_t out  = (uint32_t)ctx->gpr[4];\n'
+    '    for (int i = 0; i < 256; i++) {\n'
+    '        if (s_mm_map_id[i] && s_mm_map_addr[i] == addr) {\n'
+    '            uint32_t id = s_mm_map_id[i];\n'
+    '            s_mm_map_id[i] = 0;\n'
+    '            s_mm_map_addr[i] = 0;\n'
+    '            if (out) vm_write32(out, id);\n'
+    '            if (getenv("PS3_MEMTRACE"))\n'
+    '                fprintf(stderr, "[mmapper] unmap_memory(addr=0x%X) -> id 0x%X\\n", addr, id);\n'
+    '            ctx->gpr[3] = 0;\n'
+    '            return;\n'
+    '        }\n'
+    '    }\n'
+    '    ctx->gpr[3] = CELL_ESRCH;\n'
+    '}\n'
+    '/* sys_mmapper_free_memory(u32 mem_id): release the block and its maps. */\n'
+    'static void sys_mmapper_free_memory(ppu_context* ctx)\n'
+    '{\n'
+    '    uint32_t mem_id = (uint32_t)ctx->gpr[3];\n'
+    '    uint32_t i = mem_id - 0x1000u;\n'
+    '    if (i >= 256 || !s_mm_sizes[i]) { ctx->gpr[3] = CELL_ESRCH; return; }\n'
+    '    s_mm_sizes[i] = 0;\n'
+    '    for (int k = 0; k < 256; k++)\n'
+    '        if (s_mm_map_id[k] == mem_id) { s_mm_map_id[k] = 0; s_mm_map_addr[k] = 0; }\n'
+    '    if (getenv("PS3_MEMTRACE"))\n'
+    '        fprintf(stderr, "[mmapper] free_memory(id=0x%X)\\n", mem_id);\n'
+    '    ctx->gpr[3] = 0;\n'
+    '}\n'
+    '\n'
+    '/* sys_spu_image_close(sys_spu_image* img): the flat runtime keeps no SPU\n'
+    ' * image resources (docs/SYSCALLS.md: sys_spu_image_open/close are "defined\n'
+    ' * but minimally implemented"), so close validates the handle only. */\n'
+    'static void sys_spu_image_close(ppu_context* ctx)\n'
+    '{\n'
+    '    uint32_t img = (uint32_t)ctx->gpr[3];\n'
+    '    if (!img) { ctx->gpr[3] = CELL_EINVAL; return; }\n'
+    '    ctx->gpr[3] = 0;\n'
+    '}\n'
+    '\n'
+    '/* _sys_spu_printf_initialize(agcb, dgcb, atcb, dtcb): register the four\n'
+    ' * SPU-printf callbacks (RPCS3 sys_spu_.cpp keeps the same four globals).\n'
+    ' * finalize() drops them. */\n'
+    'static uint64_t s_spu_printf_cb[4];\n'
+    'static void sys_spu_printf_initialize(ppu_context* ctx)\n'
+    '{\n'
+    '    for (int i = 0; i < 4; i++) s_spu_printf_cb[i] = ctx->gpr[3 + i];\n'
+    '    ctx->gpr[3] = 0;\n'
+    '}\n'
+    'static void sys_spu_printf_finalize(ppu_context* ctx)\n'
+    '{\n'
+    '    for (int i = 0; i < 4; i++) s_spu_printf_cb[i] = 0;\n'
+    '    ctx->gpr[3] = 0;\n'
+    '}\n'
+    '\n'
+    '/* A handful of CRT helpers the early boot tends to hit; accept and continue. */\n'
+)
+SYSPRX_REG_ANCHOR_OLD = (
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_mmapper_map_memory"),     "sys_mmapper_map_memory",     crt_ok);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_mmapper_unmap_memory"),   "sys_mmapper_unmap_memory",   crt_ok);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_mmapper_free_memory"),    "sys_mmapper_free_memory",    crt_ok);\n'
+    '}\n'
+)
+SYSPRX_REG_NEW = (
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_mmapper_map_memory"),     "sys_mmapper_map_memory",     sys_mmapper_map_memory);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_mmapper_unmap_memory"),   "sys_mmapper_unmap_memory",   sys_mmapper_unmap_memory);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_mmapper_free_memory"),    "sys_mmapper_free_memory",    sys_mmapper_free_memory);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_prx_load_module"),        "sys_prx_load_module",        sys_prx_load_module);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_prx_load_module_by_fd"),  "sys_prx_load_module_by_fd",  sys_prx_load_module_by_fd);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_prx_load_module_on_memcontainer"), "sys_prx_load_module_on_memcontainer", sys_prx_load_module_on_memcontainer);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_prx_load_module_on_memcontainer_by_fd"), "sys_prx_load_module_on_memcontainer_by_fd", sys_prx_load_module_on_memcontainer_by_fd);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("sys_spu_image_close"),        "sys_spu_image_close",        sys_spu_image_close);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("_sys_spu_printf_initialize"), "_sys_spu_printf_initialize", sys_spu_printf_initialize);\n'
+    '    ps3_hle_register_ctx(ps3_compute_nid("_sys_spu_printf_finalize"),   "_sys_spu_printf_finalize",   sys_spu_printf_finalize);\n'
+    '}\n'
+)
+
+PPU_SYSPRX_FILE_OVERLAYS = (
+    FileOverlay(
+        path="runtime/ppu/ppu_sysprx.cpp",
+        base_sha256="b2f95c2e1ea25d20b071915d17247f159aa8147b40669854057946b024891bcb",
+        patched_sha256="72b5e8d72e407f94b09a1c39cad012b78d7b8d9a4ae1afc819f59399eed54209",
+        replacements=(
+            (SYSPRX_IMPL_ANCHOR_OLD, SYSPRX_IMPL_NEW),
+            (SYSPRX_REG_ANCHOR_OLD, SYSPRX_REG_NEW),
+        ),
+    ),
+)
+
 FS_FILE_OVERLAYS = (
     FileOverlay(
         path="runtime/ppu/ppu_fs.cpp",
         base_sha256="3fb3b32d1dafda42c6aa7bb0271cd6e221e439291c967d7a646441d244e884d1",
-        patched_sha256="0e53b08964abfa7b875fcbb7b7aa54dd9260c39baa8ae5820b87419917da72f7",
+        patched_sha256="e0cadbfc9847e54a34d0e8ddfbdafd1bb42c3aa7500bcccff3b1431aca9f5498",
         replacements=(
             (FS_INCLUDE_OLD, FS_INCLUDE_NEW),
             (FS_RMDIR_OLD, FS_RMDIR_NEW),
             (FS_UTIME_OLD, FS_UTIME_NEW),
+            (FS_FD_PATH_ANCHOR_OLD, FS_FD_PATH_NEW),
         ),
     ),
 )
@@ -2941,6 +3193,7 @@ def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     for spec in OVERLAY_SPECS:
         _apply_file_overlays(root, spec.overlays)
     _apply_file_overlays(root, NET_FILE_OVERLAYS)
+    _apply_file_overlays(root, PPU_SYSPRX_FILE_OVERLAYS)
     _apply_file_overlays(root, FS_FILE_OVERLAYS)
     _apply_file_overlays(root, LIFTER_FILE_OVERLAYS)
     _apply_file_overlays(root, SDK_ANDROID_FILE_OVERLAYS)

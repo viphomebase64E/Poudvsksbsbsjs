@@ -1016,6 +1016,23 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
         '"sys_ppu_thread_exit", hle_ppu_thread_exit);',
         '    ps3_hle_register_ctx(ps3_compute_nid("_sys_process_atexitspawn"), '
         '"_sys_process_atexitspawn", crt_ok);',
+        *[
+            f'    ps3_hle_register_ctx(ps3_compute_nid("{name}"), "{name}", {handler});'
+            for name, handler in [
+                ("sys_prx_load_module", "sys_prx_load_module"),
+                ("sys_prx_load_module_by_fd", "sys_prx_load_module_by_fd"),
+                ("sys_prx_load_module_on_memcontainer", "sys_prx_load_module_on_memcontainer"),
+                ("sys_prx_load_module_on_memcontainer_by_fd", "sys_prx_load_module_on_memcontainer_by_fd"),
+                ("sys_mmapper_free_memory", "sys_mmapper_free_memory"),
+                ("_sys_spu_printf_initialize", "sys_spu_printf_initialize"),
+                ("sys_mmapper_unmap_memory", "sys_mmapper_unmap_memory"),
+                ("sys_mmapper_map_memory", "sys_mmapper_map_memory"),
+                ("_sys_spu_printf_finalize", "sys_spu_printf_finalize"),
+                ("sys_spu_image_close", "sys_spu_image_close"),
+                ("sys_process_is_stack", "sys_process_is_stack"),
+                ("sys_mmapper_allocate_memory", "sys_mmapper_allocate_memory"),
+            ]
+        ],
     ]
     if add_unparsed_registration:
         registrations.append('    ps3_hle_register_ctx(dynamic_nid(), "unparsed", crt_ok);')
@@ -1028,6 +1045,18 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
         "static void sys_time_get_system_time(void* ctx) { (void)ctx; }",
         "static void hle_ppu_thread_exit(void* ctx) { (void)ctx; }",
         "static void crt_ok(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module_by_fd(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module_on_memcontainer(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module_on_memcontainer_by_fd(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_free_memory(void* ctx) { (void)ctx; }",
+        "static void sys_spu_printf_initialize(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_unmap_memory(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_map_memory(void* ctx) { (void)ctx; }",
+        "static void sys_spu_printf_finalize(void* ctx) { (void)ctx; }",
+        "static void sys_spu_image_close(void* ctx) { (void)ctx; }",
+        "static void sys_process_is_stack(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_allocate_memory(void* ctx) { (void)ctx; }",
         'extern "C" void ppu_sysprx_register(void) {',
         "    ps3_net_host_register(0);",
         *registrations,
@@ -1110,9 +1139,13 @@ def test_runtime_hle_inventory_counts_only_wired_audited_implementations(tmp_pat
         "9C056962", "6DB6E8CD", "B0A59804", "28E208BB", "C94F6939", "64F66D35",
         "DC751B40", "9647570B", "FBA04F37", "1F953B9F", "88F03575", "5A045BD1",
         "13EFE7F5", "3F09E20A", "DABBC2C0", "71F4C717", "6005CDE1", "3B27C780",
+        # audited sysPrx batch (round 8): prx_load x4, mmapper map/unmap/free,
+        # spu_image_close, spu_printf init/finalize
+        "26090058", "EF68C17C", "AA6D9BFF", "A330AD84", "409AD939", "45FE2FCE",
+        "4643BA6E", "4F7172C9", "B257540B", "DC578057", "DD3B27AC", "E0DA8EFD",
     }
     assert inventory.complete is True
-    assert inventory.source_registration_count == 32   # 7 sysprx + 5 fs + 20 net
+    assert inventory.source_registration_count == 44   # 19 sysprx + 5 fs + 20 net
     assert inventory.nids == expected
     # These two runtime registrations target a generic unconditional-success
     # placeholder and must not make their imports look implemented.
