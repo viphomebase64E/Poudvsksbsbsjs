@@ -50,29 +50,52 @@ EBOOT защищён личной лицензией (licence 2), а польз�
   геймпад, FPS — всё за гейтом Этапа 2/3.
 - Скорость «1–2 минуты до запуска» — НЕ измерена (нет устройства с файлом).
 
-## Блокеры
+## Блокеры (обновлено, раунд 8 — лицензия СНЯТА)
 
-1. **Лицензия NPDRM для EBOOT (единственный блокер лифтинга).** Реальный PKG
-   (URL из задания, только CI, D2) прошёл идентичность: Title ID/Content ID/
-   размер 899578848 ровно/PARAM.SFO/EBOOT — подтверждены; MD5 `DE70FEE3…` —
-   «файл-вариант» к эталону `D9CF42D8…` (B-017). EBOOT — NPDRM licence 2
-   (local): расшифровка требует личный .rap владельца (16 байт). Пользователь
-   файл не передаёт («не доверяю»). **Каналы без доверия ко мне:**
-   (а) GitHub-secret `CONTRAST_PKG_URL`/`CONTRAST_RAP_URL` — пользователь
-   заводит их в Settings→Secrets сам; мой токен читать секреты не может (403,
-   проверено); конвейер использует их серверно, маскирует, в артефакты не
-   пишет; (б) положить файл в свой Google Drive (коннектор подключён) — я
-   возьму его оттуда; (в) если файл пользователя — free-сборка (NPDRM type 3),
-   .rap не нужен вообще (достаточно PKG). Обход DRM и поиск чужих ключей
-   запрещены условиями проекта и НЕ выполняются.
-2. Game-специфичные HLE NID Contrast — таблица уже генерируется (1280
-   обработчиков; wired-оверлеи cellMsgDialog/sceNpTrophy прошли self-test);
-   добить unresolved-список после успешного лифтинга PPU.
+**Лицензия NPDRM решена (2026-12-13, раунд 8):** пользователь передал .rap
+hex-значением из строки PSN-базы (канал `rap_hex`, 32 hex = 16 байт;
+`D9CF42D8E7F824C4730304BA54F095DE` — это RAP, а НЕ MD5). Прогон
+`49126071419`: `расшифровка SELF: OK` → `ppu_loader: OK` → `ppu_lifter: OK`;
+PKG подтверждён (MD5 файла `DE70FEE3…`, 3/3 загрузок; эталон в конфиге не
+менялся). Обход DRM не выполнялся: только пользовательский .rap через
+MIT-upstream rap2rifkey (D17). Отдельный файл .rap не требуется и не
+запрашивается.
 
-## Следующий раунд (кратко)
+**Текущий фронт — строгий гейт Stage 2 (3 задачи, все с реальными именами):**
 
-1. Дождаться входа от пользователя (секрет/Drive/free-сборка) → прогнать
-   `recomp-contrast.yml` до полного гейта Stage 2 → собрать APK
+1. **PPU: 35× `mfspr r0, spr32`** — единственный неподдержанный операнд.
+   SPR 32 — НЕ стандартный PPU-регистр (нет в ISA-таблицах AIX/Linux/NetBSD;
+   RPCS3 не реализует `__mfspr_32`); mftb/mftbu (268/269) закрыты (включая
+   raw-кодировки mfspr/mtspr TBL/TBU, оверлей раунда 8). Требуется
+   подтверждённая семантика SPR 32 (CBEA/LV2-документация) — фиктивные
+   значения запрещены.
+2. **SPU inventory 0/5** — `spu_8f29450d88…` (642 fns) с 202× `.word`,
+   `spu_8bec3b251e…` (24 fns). Требуется классификация/закрытие `.word`.
+3. **Unresolved PPU HLE NIDs: 43 → 39 после cellFs-батча.** Все 43 имени
+   восстановлены и хэш-валидированы (sha1-preimage = доказательство имени,
+   `hle_nid_symbols.json`, +43 записи, источник `nid-hash-match`):
+   sys_net=18 (полный BSD-стек: socket/bind/connect/listen/accept/send/recv/
+   sendto/recvfrom/getsockname/getsockopt/setsockopt/socketclose/socketselect/
+   inet_addr/gethostbyname/_sys_net_errno_loc/sys_net_get_sockinfo),
+   sysPrxForUser=12 (sys_prx_load_module×4, sys_mmapper×4, sys_process_is_stack,
+   sys_spu_image_close, _sys_spu_printf_initialize/finalize), sys_fs=5
+   (cellFsRmdir/SdataOpen/SdataOpenByFd/Fsync/Utime), cellSysutil=3
+   (cellStorageDataImport, cellOskDialogSet{KeyLayoutOption,DeviceMask}),
+   cellSpurs=2 (LFQueue{DetachLv2EventQueue,_PushBody}), cellPngDec=1
+   (cellPngDecExtCreate), sceNpTrophy=1 (sceNpTrophyGetTrophyIcon), sys_io=1
+   (cellKbRead). Аудит ppu_fs_register (раунд 8) закрыл 4 из 5 sys_fs
+   (реальные cellFsRmdir/cellFsUtime вместо фиктивных CELL_OK; cellFsSdataOpen
+   и cellFsFsync подтверждены). Остальные 39 — реальные обработчики через
+   оверлеи (libs/network/sysNet.c, libs/system/sysPrxForUser.c и др.);
+   заглушки `hle_net_zero`/`hle_net_wouldblock`/`crt_ok` и однострочные
+   `CELL_OK`-тела аудит отвергает.
+
+## Следующий этап
+
+1. SPR 32: найти подтверждённую семантику (CBEA PPU SPR, LV2) → оверлей лифтера.
+2. Сетевой батч (18 BSD-имён) поверх host-сокетов sysNet.c + sysPrx-батч.
+3. SPU: классификатор `.word` (агрегаты разрешены) → inventory 5/5.
+4. После PASS гейта → Stage 3 (APK). Отчёт — после полного завершения (5 пунктов).
    (`build-contrast-apk.yml`): контрастный лаунчер + PkgInstaller готовы.
 2. Параллельно (не блокируется): Touch Controls + Gamepad в `android-contrast/`
    (перенос логики TouchControls из Ice Age 3).
