@@ -831,6 +831,125 @@ FS_FILE_OVERLAYS = (
     ),
 )
 
+# ---------------------------------------------------------------------------
+# libnet (libs/network/sysNet.c) verified overlay: the one libnet export the
+# host-socket table never grew -- sys_net_get_sockinfo (3B27C780), implemented
+# to the SDK contract (cell/libnet.h struct + diagnostics wrapper return
+# count semantics + SYS_NET_STATE_* table) and registered in the ps3_net_host
+# table alongside the other real BSD handlers. The 17 remaining Contrast net
+# imports already live in that table; hle_runtime_inventory audits it now.
+# ---------------------------------------------------------------------------
+NET_IMPL_ANCHOR_OLD = (
+    '/* ---------------------------------------------------------------------------\n'
+    ' * Registration: libnet export names -> ctx handlers\n'
+    ' * -----------------------------------------------------------------------*/\n'
+)
+NET_IMPL_NEW = (
+    '/* ---------------------------------------------------------------------------\n'
+    ' * Registration: libnet export names -> ctx handlers\n'
+    ' * -----------------------------------------------------------------------*/\n'
+    '/* ---------------------------------------------------------------------------\n'
+    ' * sys_net_get_sockinfo(s, p, n): socket table introspection.\n'
+    ' *\n'
+    " * SDK contract (cell/libnet.h + the SDK's own diagnostics wrapper): fills up\n"
+    ' * to n sys_net_sockinfo_t entries and returns the count of entries written;\n'
+    ' * s == -1 enumerates every open socket, a valid s fills p[0] only, and an\n'
+    ' * invalid s fails with SYS_NET_EBADF. The struct is nine BE int32 fields\n'
+    ' * (s, proto, recv/send_queue_length, local_adr/port, remote_adr/port, state);\n'
+    ' * the PPU is big-endian, so the ports are plain numbers and the in_addr\n'
+    ' * fields keep network order -- the same value inet_addr returns.\n'
+    ' *\n'
+    ' * state uses the SDK SYS_NET_STATE_* table (cell/libnet.h): LISTEN for a\n'
+    ' * listening socket, ESTABLISHED once a peer is connected, OPENED after bind,\n'
+    " * CREATED before that. Queue lengths are the host's FIONREAD / SIOCOUTQ\n"
+    ' * counts; a platform without SIOCOUTQ reports 0 rather than inventing one.\n'
+    ' * -----------------------------------------------------------------------*/\n'
+    '#define SYS_NET_STATE_UNKNOWN      0\n'
+    '#define SYS_NET_STATE_CLOSED       1\n'
+    '#define SYS_NET_STATE_CREATED      2\n'
+    '#define SYS_NET_STATE_OPENED       3\n'
+    '#define SYS_NET_STATE_LISTEN       4\n'
+    '#define SYS_NET_STATE_SYN_SENT     5\n'
+    '#define SYS_NET_STATE_SYN_RECEIVED 6\n'
+    '#define SYS_NET_STATE_ESTABLISHED  7\n'
+    '\n'
+    'int32_t sys_net_get_sockinfo(int32_t s, void* p, int32_t n)\n'
+    '{\n'
+    '    if (!p) return fail(SYS_NET_EINVAL);\n'
+    '    if (s != -1 && !valid_socket(s)) return fail(SYS_NET_EBADF);\n'
+    '    const int first = (s == -1) ? 1 : s;\n'
+    '    const int last  = (s == -1) ? SYS_NET_MAX_SOCKETS - 1 : s;\n'
+    '    const uint32_t base = EA(p);\n'
+    '    int32_t written = 0;\n'
+    '    for (int i = first; i <= last && written < n; i++) {\n'
+    '        if (!s_sockets[i].in_use) continue;\n'
+    '        const host_socket_t hfd = s_sockets[i].host_fd;\n'
+    '        struct sockaddr_in local, remote;\n'
+    '        memset(&local, 0, sizeof local);\n'
+    '        memset(&remote, 0, sizeof remote);\n'
+    '        socklen_t len = sizeof local;\n'
+    '        const int have_local = (getsockname(hfd, (struct sockaddr*)&local, &len) != HOST_SOCKET_ERROR);\n'
+    '        len = sizeof remote;\n'
+    '        const int have_remote = (getpeername(hfd, (struct sockaddr*)&remote, &len) != HOST_SOCKET_ERROR);\n'
+    '        int recvq = 0, sendq = 0;\n'
+    '#ifdef _WIN32\n'
+    '        u_long q = 0;\n'
+    '        if (ioctlsocket(hfd, FIONREAD, &q) == 0) recvq = (int)q;\n'
+    '#else\n'
+    '        if (ioctl(hfd, FIONREAD, &recvq) != 0) recvq = 0;\n'
+    '#ifdef SIOCOUTQ\n'
+    '        if (ioctl(hfd, SIOCOUTQ, &sendq) != 0) sendq = 0;\n'
+    '#endif\n'
+    '#endif\n'
+    '        int state = SYS_NET_STATE_CREATED;\n'
+    '        if (s_sockets[i].listening)     state = SYS_NET_STATE_LISTEN;\n'
+    '        else if (have_remote)           state = SYS_NET_STATE_ESTABLISHED;\n'
+    '        else if (have_local && (local.sin_port || local.sin_addr.s_addr))\n'
+    '                                        state = SYS_NET_STATE_OPENED;\n'
+    '        const uint32_t e = base + (uint32_t)written * 36u;\n'
+    '        vm_write32(e +  0, (uint32_t)i);                                  /* s */\n'
+    '        vm_write32(e +  4, (uint32_t)(s_sockets[i].stream ? 6 : 17));      /* proto: TCP/UDP */\n'
+    '        vm_write32(e +  8, (uint32_t)recvq);                              /* recv_queue_length */\n'
+    '        vm_write32(e + 12, (uint32_t)sendq);                              /* send_queue_length */\n'
+    '        vm_write32(e + 16, (uint32_t)local.sin_addr.s_addr);              /* local_adr (network order) */\n'
+    '        vm_write32(e + 20, (uint32_t)ntohs(local.sin_port));              /* local_port */\n'
+    '        vm_write32(e + 24, (uint32_t)remote.sin_addr.s_addr);             /* remote_adr */\n'
+    '        vm_write32(e + 28, (uint32_t)ntohs(remote.sin_port));             /* remote_port */\n'
+    '        vm_write32(e + 32, (uint32_t)state);                              /* state */\n'
+    '        written++;\n'
+    '    }\n'
+    '    return written;\n'
+    '}\n'
+    '\n'
+)
+NET_SHIM_ANCHOR_OLD = (
+    'static void h_h_errno_loc(ppu_context* ctx) { RET_U(scratch(&s_h_errno_ea, 4)); }\n'
+)
+NET_SHIM_NEW = (
+    'static void h_h_errno_loc(ppu_context* ctx) { RET_U(scratch(&s_h_errno_ea, 4)); }\n'
+    'static void h_get_sockinfo(ppu_context* ctx) { RET_S(sys_net_get_sockinfo(S32(3), PTR(4), S32(5))); }\n'
+)
+NET_TAB_ANCHOR_OLD = (
+    '        { "_sys_net_errno_loc", h_errno_loc },\n'
+)
+NET_TAB_NEW = (
+    '        { "_sys_net_errno_loc", h_errno_loc },\n'
+    '        { "sys_net_get_sockinfo", h_get_sockinfo },\n'
+)
+
+NET_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/network/sysNet.c",
+        base_sha256="7c54e98317ff131101378895c7a5118ff2a759821500d4f92a046822f77c60e3",
+        patched_sha256="9a669d677436e580bd2c97c243f80e8c9fb22478dce3e5acec4ae68e191b87cf",
+        replacements=(
+            (NET_IMPL_ANCHOR_OLD, NET_IMPL_NEW),
+            (NET_SHIM_ANCHOR_OLD, NET_SHIM_NEW),
+            (NET_TAB_ANCHOR_OLD, NET_TAB_NEW),
+        ),
+    ),
+)
+
 SDK_ANDROID_FILE_OVERLAYS = ()   # upstream (soyjxck fork) absorbed the fiber/affinity/pad-touch/audio fixes
 
 
@@ -2821,6 +2940,7 @@ def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     root = Path(ps3recomp_root).resolve()
     for spec in OVERLAY_SPECS:
         _apply_file_overlays(root, spec.overlays)
+    _apply_file_overlays(root, NET_FILE_OVERLAYS)
     _apply_file_overlays(root, FS_FILE_OVERLAYS)
     _apply_file_overlays(root, LIFTER_FILE_OVERLAYS)
     _apply_file_overlays(root, SDK_ANDROID_FILE_OVERLAYS)

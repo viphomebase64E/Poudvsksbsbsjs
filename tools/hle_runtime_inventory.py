@@ -2,10 +2,11 @@
 
 The generated C handler table does not include context-aware handlers registered
 from C++ runtime code. This module admits only source-audited registrations that are wired into the
-pinned project template and have non-stub implementations: six sysprx handlers
-plus the cellFs registry entries verified in round 8 (real host-backed
-behavior). Generic success placeholders (for example ``crt_ok``,
-``hle_net_zero``) are deliberately excluded.
+pinned project template and have non-stub implementations: six sysprx handlers,
+the cellFs registry entries verified in round 8 (real host-backed behavior),
+and the libnet host-socket table (real BSD handlers; round 8 net batch).
+Generic success placeholders (for example ``crt_ok``, ``hle_net_zero``,
+``h_ok``) are deliberately excluded.
 """
 from __future__ import annotations
 
@@ -61,9 +62,35 @@ _AUDITED_FS_LITERAL_NIDS = {
     "B1840B53": ("cellFsSdataOpen", "cellFsSdataOpen"),
 }
 
+# The net registry (libs/network/sysNet.c, ps3_net_host_register) is the third
+# boot-wired registration surface: a name->handler table of real host-socket
+# BSD handlers (registered with ps3_compute_nid(name); the PS3 libnet export
+# names hash-match the import NIDs). Every audited name was hash-validated
+# against the Contrast import table (hle_nid_symbols.json, nid-hash-match).
+_AUDITED_NET_HANDLERS = {
+    "9C056962": ("socket", "h_socket"),
+    "6DB6E8CD": ("socketclose", "h_close"),
+    "B0A59804": ("bind", "h_bind"),
+    "28E208BB": ("listen", "h_listen"),
+    "C94F6939": ("accept", "h_accept"),
+    "64F66D35": ("connect", "h_connect"),
+    "DC751B40": ("send", "h_send"),
+    "9647570B": ("sendto", "h_sendto"),
+    "FBA04F37": ("recv", "h_recv"),
+    "1F953B9F": ("recvfrom", "h_recvfrom"),
+    "88F03575": ("setsockopt", "h_setsockopt"),
+    "5A045BD1": ("getsockopt", "h_getsockopt"),
+    "13EFE7F5": ("getsockname", "h_getsockname"),
+    "3F09E20A": ("socketselect", "h_select"),
+    "DABBC2C0": ("inet_addr", "h_inet_addr"),
+    "71F4C717": ("gethostbyname", "h_gethostbyname"),
+    "6005CDE1": ("_sys_net_errno_loc", "h_errno_loc"),
+    "3B27C780": ("sys_net_get_sockinfo", "h_get_sockinfo"),
+}
+
 # Unconditional-success placeholders: a registration whose target is one of
 # these can never satisfy an audited import, whatever its name claims.
-_PLACEHOLDER_HANDLERS = frozenset({"crt_ok", "hle_net_zero", "hle_net_wouldblock"})
+_PLACEHOLDER_HANDLERS = frozenset({"crt_ok", "hle_net_zero", "hle_net_wouldblock", "h_ok"})
 
 _REGISTRATION_FUNCTION = re.compile(
     r'extern\s+"C"\s+void\s+ppu_sysprx_register\s*\(\s*void\s*\)\s*\{'
@@ -71,6 +98,14 @@ _REGISTRATION_FUNCTION = re.compile(
 _FS_REGISTRATION_FUNCTION = re.compile(
     r'extern\s+"C"\s+void\s+ppu_fs_register\s*\(\s*void\s*\)\s*\{'
 )
+_NET_REGISTER_FUNCTION = re.compile(
+    r"void\s+ps3_net_host_register\s*\((?:[^()]|\([^()]*\))*\)\s*\{"
+)
+_NET_TABLE_ENTRY = re.compile(
+    r'\{\s*"(?P<name>[A-Za-z_][A-Za-z0-9_]{0,127})"\s*,\s*'
+    r"(?P<handler>[A-Za-z_][A-Za-z0-9_]*)\s*\}"
+)
+_NET_CALL = re.compile(r"\bps3_net_host_register\s*\(")
 _CALL_START = re.compile(r"\bps3_hle_register_ctx\s*\(")
 _REGISTRATION = re.compile(
     r'\bps3_hle_register_ctx\s*\(\s*'
@@ -182,6 +217,38 @@ def _parse_registry(source: str, registry_re, label: str):
     return parsed, call_count, errors
 
 
+def _parse_net_table(source: str):
+    """Parse the ``ps3_net_host_register`` name->handler table."""
+    definitions = list(_NET_REGISTER_FUNCTION.finditer(source))
+    if len(definitions) != 1:
+        return [], ["ps3_net_host_register definition is missing or ambiguous"]
+    definition = definitions[0]
+    body = source[definition.end():]
+    start = body.find("tab[] = {")
+    if start < 0:
+        return [], ["ps3_net_host_register has no handler table"]
+    table = body[start + len("tab[] = {"):body.find("};", start)]
+    entries = list(_NET_TABLE_ENTRY.finditer(table))
+    opens = table.count("{")
+    if opens == 0 or opens != len(entries):
+        return [], ["ps3_net_host_register table contains an unparsed entry"]
+    definitions_before = source[:definition.start()]
+    errors: list[str] = []
+    parsed: list[_Registration] = []
+    for entry in entries:
+        name = entry.group("name")
+        handler = entry.group("handler")
+        if not re.search(
+                rf"\b{re.escape(handler)}\s*\([^;{{}}]*\)\s*\{{",
+                definitions_before):
+            errors.append("runtime HLE registration target has no local function definition")
+            continue
+        parsed.append(_Registration(nid=compute_ps3_nid(name), name=name, handler=handler))
+    if len(parsed) != len(entries):
+        errors.append("runtime context-handler registration inventory is incomplete")
+    return parsed, errors
+
+
 def _check_allowlist(parsed: list[_Registration], audited: dict, *,
                      literal: dict | None = None, hashed_only: frozenset | None = None,
                      definitions_for_check: str = ""):
@@ -224,11 +291,13 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
     """
     source_path = ps3recomp_root / "runtime" / "ppu" / "ppu_sysprx.cpp"
     fs_path = ps3recomp_root / "runtime" / "ppu" / "ppu_fs.cpp"
+    net_path = ps3recomp_root / "libs" / "network" / "sysNet.c"
     main_path = ps3recomp_root / "templates" / "project" / "main.cpp"
     cmake_path = ps3recomp_root / "templates" / "project" / "CMakeLists.txt"
     try:
         raw_source = source_path.read_text(encoding="utf-8")
         raw_fs = fs_path.read_text(encoding="utf-8")
+        raw_net = net_path.read_text(encoding="utf-8")
         raw_main = main_path.read_text(encoding="utf-8")
         raw_cmake = cmake_path.read_text(encoding="utf-8")
     except OSError:
@@ -236,6 +305,7 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
 
     source = _without_c_comments(raw_source)
     fs_source = _without_c_comments(raw_fs)
+    net_source = _without_c_comments(raw_net)
     main = _without_c_comments(raw_main)
     cmake = raw_cmake
     errors: list[str] = []
@@ -244,9 +314,11 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
         source, _REGISTRATION_FUNCTION, "ppu_sysprx_register")
     fs_parsed, fs_call_count, fs_parse_errors = _parse_registry(
         fs_source, _FS_REGISTRATION_FUNCTION, "ppu_fs_register")
+    net_parsed, net_parse_errors = _parse_net_table(net_source)
     errors.extend(parse_errors)
     errors.extend(fs_parse_errors)
-    total_calls = call_count + fs_call_count
+    errors.extend(net_parse_errors)
+    total_calls = call_count + fs_call_count + len(net_parsed)
 
     if len(re.findall(r"\bppu_sysprx_register\s*\(\s*\)\s*;", main)) != 1:
         errors.append("template project does not call ppu_sysprx_register exactly once")
@@ -256,6 +328,10 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
         errors.append("template project does not compile ppu_sysprx.cpp exactly once")
     if cmake.count("runtime/ppu/ppu_fs.cpp") != 1:
         errors.append("template project does not compile ppu_fs.cpp exactly once")
+    if "libs/*.c" not in cmake and "libs/network/sysNet.c" not in cmake:
+        errors.append("template project does not compile the net library")
+    if len(_NET_CALL.findall(source[source.index("ppu_sysprx_register"):])) != 1:
+        errors.append("ppu_sysprx_register does not wire ps3_net_host_register exactly once")
 
     errors.extend(_check_allowlist(parsed, _AUDITED_HANDLERS,
                                    definitions_for_check=source))
@@ -264,10 +340,14 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
         literal=_AUDITED_FS_LITERAL_NIDS,
         hashed_only=frozenset(_AUDITED_FS_HANDLERS),
         definitions_for_check=fs_source))
+    errors.extend(_check_allowlist(
+        net_parsed, _AUDITED_NET_HANDLERS,
+        definitions_for_check=net_source))
 
     if errors:
         return _empty_inventory(errors, total_calls)
-    nids = frozenset(_AUDITED_HANDLERS) | frozenset(_AUDITED_FS_HANDLERS) | frozenset(_AUDITED_FS_LITERAL_NIDS)
+    nids = (frozenset(_AUDITED_HANDLERS) | frozenset(_AUDITED_FS_HANDLERS)
+            | frozenset(_AUDITED_FS_LITERAL_NIDS) | frozenset(_AUDITED_NET_HANDLERS))
     return RuntimeHleInventory(
         nids=nids,
         source_registration_count=total_calls,

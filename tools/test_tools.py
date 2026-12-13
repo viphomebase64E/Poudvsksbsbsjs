@@ -1017,6 +1017,7 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
     if add_unparsed_registration:
         registrations.append('    ps3_hle_register_ctx(dynamic_nid(), "unparsed", crt_ok);')
     source_lines = [
+        "extern void ps3_net_host_register(unsigned int (*guest_alloc)(unsigned int, unsigned int));",
         "static void hle_cellGcmInitBody(void* ctx) { (void)ctx; }",
         "static void hle_ppu_thread_create(void* ctx) { (void)ctx; }",
         "static void sys_ppu_thread_get_id(void* ctx) { (void)ctx; }",
@@ -1025,6 +1026,7 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
         "static void hle_ppu_thread_exit(void* ctx) { (void)ctx; }",
         "static void crt_ok(void* ctx) { (void)ctx; }",
         'extern "C" void ppu_sysprx_register(void) {',
+        "    ps3_net_host_register(0);",
         *registrations,
         "}",
         '// ps3_hle_register_ctx(dynamic_nid(), "comment-only", crt_ok);',
@@ -1039,6 +1041,29 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
         main_lines.append("    ppu_fs_register();")
     main_lines.extend(["    return 0;", "}"])
     main.write_text("\n".join(main_lines) + "\n", encoding="utf-8")
+    net = root / "libs/network/sysNet.c"
+    net.parent.mkdir(parents=True, exist_ok=True)
+    net_pairs = [
+        ("socket", "h_socket"), ("socketclose", "h_close"), ("bind", "h_bind"),
+        ("listen", "h_listen"), ("accept", "h_accept"), ("connect", "h_connect"),
+        ("send", "h_send"), ("sendto", "h_sendto"), ("recv", "h_recv"),
+        ("recvfrom", "h_recvfrom"), ("setsockopt", "h_setsockopt"),
+        ("getsockopt", "h_getsockopt"), ("getsockname", "h_getsockname"),
+        ("socketselect", "h_select"), ("inet_addr", "h_inet_addr"),
+        ("gethostbyname", "h_gethostbyname"), ("_sys_net_errno_loc", "h_errno_loc"),
+        ("sys_net_get_sockinfo", "h_get_sockinfo"),
+        ("shutdown", "h_shutdown"),          # real but not audited
+        ("sys_net_free_thread_context", "h_ok"),   # placeholder: never audited
+    ]
+    net_lines = [f"static void {h}(void* ctx) {{ (void)ctx; }}"
+                 for _, h in net_pairs]
+    net_lines.append("void ps3_net_host_register(unsigned int (*guest_alloc)(unsigned int, unsigned int)) {")
+    net_lines.append("    (void)guest_alloc;")
+    net_lines.append("    static const struct { const char* name; void (*fn)(void*); } tab[] = {")
+    net_lines.extend(f'        {{ "{n}", {h} }},' for n, h in net_pairs)
+    net_lines.append("    };")
+    net_lines.append("}")
+    net.write_text("\n".join(net_lines) + "\n", encoding="utf-8")
     fs = root / "runtime/ppu/ppu_fs.cpp"
     fs_registrations = [
         '    ps3_hle_register_ctx(ps3_compute_nid("cellFsRmdir"), "cellFsRmdir", cellFsRmdir);',
@@ -1062,7 +1087,8 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
     cmake = root / "templates/project/CMakeLists.txt"
     cmake.write_text(
         'set(SOURCES "${PS3RECOMP_DIR}/runtime/ppu/ppu_sysprx.cpp"\n'
-        '            "${PS3RECOMP_DIR}/runtime/ppu/ppu_fs.cpp")\n',
+        '            "${PS3RECOMP_DIR}/runtime/ppu/ppu_fs.cpp")\n'
+        'file(GLOB HLE_NID_SOURCES "${PS3RECOMP_DIR}/libs/*.c")\n',
         encoding="utf-8",
     )
 
@@ -1077,9 +1103,13 @@ def test_runtime_hle_inventory_counts_only_wired_audited_implementations(tmp_pat
         # audited cellFs registry (round 8): real host-backed handlers.
         # cellFsSdataOpenByFd (6D3BB15B) stays out: its body is an ENOSYS stub.
         "2796FDF3", "967A162B", "BEF554A4", "B1840B53",
+        # audited libnet host-socket table (round 8 net batch)
+        "9C056962", "6DB6E8CD", "B0A59804", "28E208BB", "C94F6939", "64F66D35",
+        "DC751B40", "9647570B", "FBA04F37", "1F953B9F", "88F03575", "5A045BD1",
+        "13EFE7F5", "3F09E20A", "DABBC2C0", "71F4C717", "6005CDE1", "3B27C780",
     }
     assert inventory.complete is True
-    assert inventory.source_registration_count == 12
+    assert inventory.source_registration_count == 32   # 7 sysprx + 5 fs + 20 net
     assert inventory.nids == expected
     # These two runtime registrations target a generic unconditional-success
     # placeholder and must not make their imports look implemented.
@@ -1995,3 +2025,43 @@ def test_recomp_stats_merges_spr_operand_counters():
         None,
     ])
     assert merged == {"mfspr r3, 268": 5, "mfspr r4, 269": 1}
+
+
+def test_runtime_hle_inventory_never_audits_net_placeholders(tmp_path):
+    """h_ok (CELL_OK under any name) can never satisfy a net import."""
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root)
+    net = root / "libs/network/sysNet.c"
+    content = net.read_text(encoding="utf-8")
+    # swap the real get_sockinfo shim for the placeholder target
+    content = content.replace("{ \"sys_net_get_sockinfo\", h_get_sockinfo },",
+                              "{ \"sys_net_get_sockinfo\", h_ok },")
+    net.write_text(content, encoding="utf-8")
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+
+def test_runtime_hle_inventory_fails_closed_on_unparsed_net_table(tmp_path):
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root)
+    net = root / "libs/network/sysNet.c"
+    content = net.read_text(encoding="utf-8")
+    content = content.replace('{ "shutdown", h_shutdown },',
+                              '{ "shutdown", dynamic_fn() },')
+    net.write_text(content, encoding="utf-8")
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+
+def test_net_get_sockinfo_overlay_matches_sdk_contract():
+    import hle_overlays
+    new = hle_overlays.NET_IMPL_NEW
+    # SDK struct order (cell/libnet.h): s, proto, queues, local, remote, state
+    assert "sys_net_get_sockinfo" in new
+    assert "SYS_NET_STATE_ESTABLISHED" in new and "SYS_NET_STATE_LISTEN" in new
+    assert "vm_write32(e + 32, (uint32_t)state);" in new
+    assert "return written;" in new
+    # the -1 all-sockets sentinel from the SDK diagnostics wrapper
+    assert "(s == -1)" in new
