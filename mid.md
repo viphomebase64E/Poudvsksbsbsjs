@@ -1,5 +1,23 @@
 # mid.md — техническая память проекта
 
+## 0. Contrast (2026-12-13): вторая игра на общей базе
+
+Задача — Android Native Port **Contrast (PS3, NPUB31364)**; рабочая ветка
+`arena/a4450e6a-poudvsksbsbsjs` (репозиторий `viphomebase64E/Poudvsksbsbsjs`,
+база = импорт `INurasI/Mancjosgagah` @`f5e12ab`, коммит `671450d`). Статус:
+`CONTRAST_STATUS.md`; архитектура/карта переиспользования:
+`CONTRAST_ARCHITECTURE.md`; совместимость: `CONTRAST_COMPATIBILITY.md`;
+тесты: `CONTRAST_TESTS.md`; решения D11–D15 в `DECISIONS.md`.
+
+Сделано (фазы 1 + прототип 2 + каркас 4): `tools/pkg_analyzer.py` (+13 тестов,
+suite 89/89) — PKG-контейнер пользователя (authority: ps3recomp
+`tools/pkg_extract.py` @`e85647a3`, keystream finalized AES-128-CTR PS3_GPKG /
+debug SHA-1); `config/contrast.json` + `compat/contrast_profiles.json`;
+`android-contrast/` (PkgInstaller: inspect/quickVerify/MD5/resume-установка;
+ContrastLauncherActivity: SELECT GAME → PLAY в собственном дизайне; настройки;
+диагностика). Реальный NPUB31364 PKG ещё не разобран; рекомпиляция/запуск не
+выполнялись; EBOOT SELF — через D8 после определения key revision (не имитировать).
+
 ## 1. Состояние (2026-12-09)
 
 Проект работает на ветке `arena/4393ab81-mancjosgagah`, последний implementation commit —

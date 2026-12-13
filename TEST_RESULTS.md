@@ -1,5 +1,16 @@
 # TEST_RESULTS.md — результаты проверок
 
+## 2026-12-13 — Contrast (сессия 1): PKG-конвейер + каркас лаунчера
+
+| Проверка | Результат |
+|---|---|
+| Unit suite (tools/test_tools.py) | ✅ 89/89 (76 Ice Age 3 + 13 Contrast; регрессии базы нет) |
+| pkg_analyzer (синтетические PKG) | ✅ finalized/debug roundtrip, блокеры, traversal, CLI — **синтетика ≠ реальный PKG** |
+| AES keystream | ✅ FIPS-197 KAT + кросс-проверка pycryptodome |
+| Java-синтаксис android-contrast (tree-sitter) | ✅ 4/4 файла |
+| contrast-ci.yml YAML | ✅ валиден |
+| Полная таблица Contrast | → `CONTRAST_TESTS.md` (обязательный контрастный файл) |
+
 ## 2026-12-13 — раунд 18 («Проверка файлов» + простая раскладка)
 
 | Проверка | Результат |

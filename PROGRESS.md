@@ -1,5 +1,37 @@
 # PROGRESS.md — история прогресса
 
+## 2026-12-13 — Contrast (NPUB31364): импорт базы + фаза 1 (аудит) + прототип PKG-конвейера
+
+- **Контекст:** новая задача — Android Native Port игры Contrast (PS3, NPUB31364)
+  на базе инфраструктуры Ice Age 3 (промпт в `PromtQ.txt`). Рабочая ветка —
+  `arena/a4450e6a-poudvsksbsbsjs` репозитория `viphomebase64E/Poudvsksbsbsjs`;
+  база импортирована из `INurasI/Mancjosgagah` @`f5e12ab` (ветка
+  `arena/4393ab81-mancjosgagah`, провенанс зафиксирован в коммите `671450d`).
+- **Фаза 1 (аудит) ВЫПОЛНЕНА:** прочитаны все memory-файлы (AGENTS/mid/PROGRESS/
+  NEXT_STEPS/DECISIONS/BUGS/TEST_RESULTS/BUILD_HISTORY/docs), изучены
+  `sp00nznet/ps3recomp` (найден authority для PKG — `tools/pkg_extract.py`)
+  и `timboat/demons-souls-recomp` (Android-референс). Созданы обязательные
+  документы: `CONTRAST_STATUS.md`, `CONTRAST_ARCHITECTURE.md`,
+  `CONTRAST_COMPATIBILITY.md`, `CONTRAST_TESTS.md`; решения D11–D15.
+- **Фаза 2 (прототип):** `tools/pkg_analyzer.py` — Stage-1 анализатор PS3 PKG
+  (auto-detect keystream finalized AES-128-CTR PS3_GPKG / debug SHA-1; таблица
+  записей; PARAM.SFO/Title ID/регион; сверка с `config/contrast.json`;
+  извлечение модулей с traversal-защитой; CLI с отчётами). 13 новых тестов
+  (suite 89/89), AES — FIPS-197 KAT. PSP-пакеты — явный отказ.
+- **Фаза 4 (каркас приложения):** `android-contrast/` (D11): `PkgInstaller.java`
+  (PKG на устройстве: inspect/quickVerify/MD5/установка с resume +
+  install-state.json + «Проверить файлы»), `ContrastLauncherActivity` (SELECT
+  GAME → PLAY, свой нуар/ар-деко дизайн, настройки графики/управления,
+  диагностика), `ContrastActivity` (без libmain.so — честная диагностика),
+  `ContrastGame` (константы + contrast.ini). Java-синтаксис 4/4 (tree-sitter),
+  `tools/check_java_syntax.py`, `.github/workflows/contrast-ci.yml`.
+- **Границы честности:** реальный NPUB31364 PKG НЕ разбирался (файла нет);
+  рекомпиляция/запуск игры не выполнялись; EBOOT SELF (D8) не расшифровывается
+  (key revision неизвестен); «1–2 минуты» не измерены. Подробные блокеры —
+  `CONTRAST_STATUS.md`.
+- **Проверки:** pytest 89/89; py_compile tools; Java tree-sitter 4/4; YAML
+  контраст-workflow валиден; базовые 76 тестов Ice Age 3 не сломаны.
+
 ## 2026-12-12 — Раунд 16: B-022-диагностика в устройстве — «Захват звука» из меню
 
 - **Пользователь отметил:** Latest APK не менялся (r15 был docs-only) — верно; этот раунд несёт

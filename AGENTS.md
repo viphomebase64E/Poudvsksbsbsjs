@@ -69,3 +69,12 @@ python3 tools/iso_analyzer.py /tmp/ice-age3/game/*.iso --out docs/ISO_ANALYSIS.m
 `mid.md` (архитектура) · `PROGRESS.md` (история) · `NEXT_STEPS.md` (задачи) ·
 `DECISIONS.md` (решения) · `BUGS.md` (баги) · `TEST_RESULTS.md` (тесты) ·
 `BUILD_HISTORY.md` (сборки) · `docs/AUDIT.md` (аудит) · `docs/TECH_PLAN.md` (план)
+
+## 8. Вторая игра: Contrast (PS3 NPUB31364)
+
+Обязательные файлы Contrast: `CONTRAST_STATUS.md` (статус, блокеры),
+`CONTRAST_ARCHITECTURE.md` (план, переиспользование базы),
+`CONTRAST_COMPATIBILITY.md` (версии/устройства), `CONTRAST_TESTS.md` (тесты).
+Решения D11–D15 (отдельное приложение `android-contrast/`, PKG пользователя
+через SAF, граница D14 без RAP/RIF). Не объявлять играбельность до гейта
+рекомпиляции; синтетические PKG-тесты ≠ проверка реальным файлом.

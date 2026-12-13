@@ -1,5 +1,26 @@
 # NEXT_STEPS.md — ближайшие задачи
 
+## Contrast (NPUB31364): ближайшие задачи (сессия 2+)
+
+Статус и границы — `CONTRAST_STATUS.md`; решения D11–D15 — `DECISIONS.md`.
+
+1. **Touch Controls + Gamepad в `android-contrast/`**: перенос техники
+   `TouchControls.java` (стик/кнопки/JNI-мерж в port 0) в новый UI-стиль;
+   настройки размера/прозрачности/раскладки уже пишутся в `contrast.ini`.
+2. **`recomp-contrast.yml`**: адаптация `recomp.yml` под вход PKG (вместо
+   ISO+MEGA); секрет с файлом — по модели `MEGA_LINK`; в artifacts только
+   отчёты. Первый прогон даст инвентарь модулей/PRX/SPU и список unresolved
+   HLE NID Contrast.
+3. **Этап 1 на реальном файле пользователя**: `pkg_analyzer.py` (CI) или
+   SELECT GAME (on-device) → заполнить `CONTRAST_COMPATIBILITY.md` и
+   `compat/contrast_profiles.json` фактическими EBOOT/модульными хешами;
+   определить key revision NPDRM для D8-расшифровки EBOOT.
+4. **Этап 2 (гейт)**: PPU/SPU-рекомпиляция Contrast через существующий
+   конвейер; строгий `recomp_stats.py` НЕ ослаблять. Только после PASS —
+   Этап 3 (libmain.so для контраста) и полная сборка APK.
+5. **Замеры**: время подготовки «1–2 минуты», RAM/FPS на TECNO Spark Go 1 —
+   реальные цифры в `CONTRAST_TESTS.md`, без обещаний.
+
 ## Задача 3. Этап 3 (Android Runtime) — ВЫПОЛНЕНО (2026-12-10)
 - **Статус:** первый зелёный Stage 3 CI-прогон `48510711091` на `4ef3e04`: гейт-трансфер,
   SDL2+glslang arm64, NDK `libmain.so`, подписанный APK, Release `beta-4ef3e04d87`

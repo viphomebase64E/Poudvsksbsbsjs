@@ -1,8 +1,19 @@
-# Ice Age 3 (PS3) → нативный Android ARM64
+# PS3 → нативные Android ARM64-порты (Ice Age 3 · Contrast)
 
-Полноценный нативный порт **Ice Age 3: Dawn of the Dinosaurs (PS3)** на Android
-через статическую рекомпиляцию PPU/SPU в C/C++ и собственный Runtime с Vulkan.
-Это **не** эмулятор PS3, не Winlator/Wine и не запуск оригинального ELF в эмуляторе.
+Полноценные нативные порты PS3-игр на Android через статическую рекомпиляцию
+PPU/SPU в C/C++ и собственный Runtime с Vulkan. Это **не** эмулятор PS3,
+не Winlator/Wine и не запуск оригинального ELF в эмуляторе.
+
+## Contrast (PS3, NPUB31364) — в работе
+
+Вторая игра на общей базе: `android-contrast/` + `tools/pkg_analyzer.py`.
+Пользователь ставит готовый APK и выбирает СВОЙ PS3 PKG через SELECT GAME →
+автоматическая проверка (NPUB31364/Content ID/размер/MD5) → PLAY. Игровые
+данные в APK/Git/Releases не входят. **Статус и честные блокеры —**
+`CONTRAST_STATUS.md`; архитектура — `CONTRAST_ARCHITECTURE.md`;
+совместимость — `CONTRAST_COMPATIBILITY.md`; тесты — `CONTRAST_TESTS.md`.
+
+## Ice Age 3 (PS3) — базовый проект
 
 > Статус: **Этап 2 завершён — строгий Stage 2 гейт PASSED** (Recomp run `48472986586`
 > на commit `c6bd6e0`, 2026-12-10): PPU `functions=34537/26860, missing=0,
