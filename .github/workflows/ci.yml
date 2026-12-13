@@ -1,0 +1,69 @@
+name: CI (инструменты)
+
+on:
+  push:
+    paths:
+      - "tools/**"
+      - ".github/workflows/**"
+  pull_request:
+    paths:
+      - "tools/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+jobs:
+  tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Unit-тесты инструментов
+        run: |
+          pip install pytest PyYAML
+          python -m pytest tools/test_tools.py -v
+      - name: Проверка workflow schema и shell-синтаксиса
+        run: |
+          for workflow in .github/workflows/*.yml; do
+            npx --yes --package=@action-validator/cli@0.6.0 action-validator "$workflow"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import sys
+          import yaml
+
+          count = 0
+          for path in sorted(Path(".github/workflows").glob("*.yml")):
+              try:
+                  document = yaml.safe_load(path.read_text(encoding="utf-8"))
+              except yaml.YAMLError as exc:
+                  print(f"{path}: YAML error: {exc}", file=sys.stderr)
+                  sys.exit(1)
+              jobs = document.get("jobs") if isinstance(document, dict) else None
+              if not isinstance(jobs, dict):
+                  print(f"{path}: missing jobs mapping", file=sys.stderr)
+                  sys.exit(1)
+              for job_name, job in jobs.items():
+                  for index, step in enumerate(job.get("steps", []), start=1):
+                      script = step.get("run") if isinstance(step, dict) else None
+                      if not isinstance(script, str):
+                          continue
+                      result = subprocess.run(
+                          ["bash", "-n"], input=script, text=True, capture_output=True
+                      )
+                      if result.returncode:
+                          print(f"{path}: job {job_name}, step {index}: {result.stderr}",
+                                file=sys.stderr)
+                          sys.exit(result.returncode)
+                      count += 1
+          print(f"Workflow YAML and {count} embedded shell steps passed validation.")
+          PY
+      - name: Проверка CLI
+        run: |
+          python tools/mega_download.py --help
+          python tools/iso_analyzer.py --help
+          python tools/recompile_game.py --help
+          python tools/recomp_stats.py --help
+          python tools/mega_download.py --url "https://mega.nz/file/ABC123#key456" --out /tmp/game --dry-run

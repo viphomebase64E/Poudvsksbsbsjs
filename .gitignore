@@ -1,0 +1,41 @@
+# Игровые файлы — никогда в Git
+game/
+*.iso
+*.bin
+*.elf
+*.prx
+*.self
+EBOOT*
+PS3_GAME/
+# Временные checkout-зависимости и сгенерированный код рекомпиляции
+# (никогда не добавлять игровой код/артефакты в публичный Git)
+deps/
+recompiled/
+spu/
+build/
+recompile-manifest.json
+# Android-сборка
+android/app/build/
+android/build/
+*.apk
+*.aab
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# Отчёты с хешами игровых файлов (генерируются в CI, не коммитятся)
+iso-report.json
+recomp-stats.json
+manifest.json
+# Android-сборка (продолжение): сгенерированные/локальные артефакты Stage 3
+android/build_android/
+android/app/jniLibs/
+android/app/src/main/java/org/
+android/local.properties
+android/release.keystore
+android/.gradle/
+*.keystore
+# Диагностика с устройства (Drive/ZIP/дампы) — не коммитятся
+google_drive/
+iso-bank-sha256.txt

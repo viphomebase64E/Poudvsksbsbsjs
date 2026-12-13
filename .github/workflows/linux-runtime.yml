@@ -1,0 +1,163 @@
+# Linux-верификация runtime ДО выдачи APK пользователю (правило D3c: каждый
+# фикс сначала проверяется на Linux/CI, потом идёт на устройство).
+#
+# Что здесь проверяется:
+#   1. Оверлеи tools/hle_overlays.py применяются к runtime SDK (soyjxck fork,
+#      тот же pinned commit, что и в NDK-сборке) fail-closed: SHA-цепочка
+#      base -> patched проверяется на каждом файле, включая два Vulkan-пути —
+#      rsx_vulkan_engine.c + rsx_vulkan_encode.inc (движковый present, тот,
+#      что реально работает на устройстве) и rsx_vulkan_backend.c (vtable).
+#   2. Собственный pytest репозитория (69 тестов механики оверлеев).
+#   3. Пропатченный runtime собирается хостовым gcc с Vulkan+SDL3 и ПРОХОДИТ
+#      собственные smoke-сцены fork'а на lavapipe (CPU-драйвер) через
+#      register-file draw engine — тот же путь, что на устройстве
+#      (PS3RECOMP_VK_GUEST_PROGRAMS=1). Так вращающийся present-патч и правки
+#      cellAudio/потоков проверяются на компиляцию и исполнение ещё до NDK.
+#   4. Direct-present тест fork'а под Khronos validation: present-путь (куда
+#      встроен pre-rotation) не нарушает синхронизацию Vulkan. Сам поворот
+#      ветки blit на 90/270 в headless-lavapipe не исполняется (свопчейна нет)
+#      — направление проверяется на устройстве, при необходимости корректируется
+#      ключом PS3RECOMP_VK_ROT=90|270|180 в files/iceage3.ini без пересборки.
+#
+# Замечание: блокировка тестов fork'а могла бы зацепить наши HLE-оверлеи —
+# это и есть цель: конфликт виден здесь, а не на устройстве.
+
+name: Linux runtime verification
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+      - arena/4393ab81-mancjosgagah
+    paths:
+      - ".github/workflows/linux-runtime.yml"
+      - "tools/**"
+      - "android/**"
+
+env:
+  RUNTIME_SDK_REF: 7c346c0a92ba33eaed138d50af35bc02c787aa61
+
+jobs:
+  linux-runtime:
+    name: Linux x64 runtime SDK + overlays + lavapipe smoke
+    runs-on: ubuntu-latest
+    env:
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.json
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout runtime SDK (soyjxck fork, pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: soyjxck/ps3recomp
+          ref: ${{ env.RUNTIME_SDK_REF }}
+          path: deps/ps3recomp-runtime
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Оверлеи применяются fail-closed (SHA base -> patched)
+        run: |
+          python3 tools/hle_overlays.py "$PWD/deps/ps3recomp-runtime" --target android-runtime
+          # Наш поворот действительно попал в АКТИВНЫЙ файл (engine/encode),
+          # а не только в vtable-бэкенд:
+          grep -q "s_swap_rot" deps/ps3recomp-runtime/libs/video/rsx_vulkan_encode.inc
+          grep -q "PS3RECOMP_VK_ROT" deps/ps3recomp-runtime/libs/video/rsx_vulkan_encode.inc
+          grep -q "s_vk.sc_rot" deps/ps3recomp-runtime/libs/video/rsx_vulkan_backend.c
+
+      # Явный файл, а не вся директория: fork чекаутится внутрь deps/, и
+      # сбор по корню подхватил бы его дерево.
+      - name: pytest (механика оверлеев)
+        run: |
+          python -m pip install pytest
+          python3 -m pytest -q tools/test_tools.py
+
+      - name: Зависимости (SDL3, glslang, lavapipe, validation)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build pkg-config \
+            glslang-dev glslang-tools spirv-tools \
+            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
+            libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev \
+            libdrm-dev libgbm-dev libegl1-mesa-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libudev-dev libdbus-1-dev libibus-1.0-dev libusb-1.0-0-dev
+
+      - name: SDL3 из исходников (pinned, как у fork'а)
+        run: |
+          sh deps/ps3recomp-runtime/tools/ci_sdl3.sh "$HOME/sdl3"
+          echo "CMAKE_PREFIX_PATH=$HOME/sdl3" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$HOME/sdl3/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$HOME/sdl3/lib" >> "$GITHUB_ENV"
+
+      - name: "Аудио-самотест: звук доказан без устройства (громкость + пауза → самовосстановление)"
+        run: |
+          bash tools/ci_audio_selftest.sh "$HOME/sdl3"
+
+      - name: Configure (Vulkan-движок с guest programs — путь устройства)
+        working-directory: deps/ps3recomp-runtime
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DPS3RECOMP_RSX_VULKAN=ON | tee configure.log
+          # Без glslang второй проход молча пропускал бы сцены: здесь это ошибка.
+          grep -q "Vulkan: *guest programs available" configure.log
+
+      - name: Build ps3recomp_host (пропатченный runtime, хост gcc)
+        working-directory: deps/ps3recomp-runtime
+        run: |
+          rc=0
+          cmake --build build --target ps3recomp_host 2>&1 | tee build-host.log || rc=$?
+          grep -E "error:|undefined reference|cannot find" build-host.log | head -12 | while IFS= read -r l; do echo "::error::$l"; done
+          exit $rc
+
+      - name: Backend smoke (lavapipe)
+        working-directory: deps/ps3recomp-runtime
+        run: |
+          cmake --build build --target test_vulkan_backend_smoke
+          ./build/test_vulkan_backend_smoke
+
+      - name: Direct present под validation (present-путь с pre-rotation-правкой)
+        working-directory: deps/ps3recomp-runtime
+        env:
+          VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_validation
+        run: |
+          dprc=0
+          cmake --build build --target test_vulkan_direct_present 2>&1 | tee build-dp.log || dprc=$?
+          # Логи раннера сюда не доходят — ошибки компиляции становятся
+          # аннотациями, которые видно в summary запуска.
+          grep -E "error:|undefined reference|cannot find" build-dp.log | head -12 | while IFS= read -r l; do echo "::error::$l"; done
+          exit $dprc
+
+          printf 'khronos_validation.validate_core = true\nkhronos_validation.validate_sync = true\n' > vk_layer_settings.txt
+          export VK_LAYER_SETTINGS_PATH=$PWD/vk_layer_settings.txt
+          # Матрица форка (linux-vulkan.yml): каждый режим должен пройти сам,
+          # не дать VUID/SYNC-HAZARD и не "SKIP-нуться", а кадры прямого,
+          # потокового и read-back present должны совпасть байт в байт.
+          fail=0
+          for batch in 0 1; do
+            for mode in 0 1 thread; do
+              rc=0
+              direct=0; thread=0
+              [ "$mode" = 1 ] && direct=1
+              [ "$mode" = thread ] && thread=1
+              VK_DRAW_BATCH=$batch PS3RECOMP_VK_DIRECT_PRESENT=$direct PS3RECOMP_RSX_PRESENT_THREAD=$thread \
+                ./build/test_vulkan_direct_present "batch$batch" "frame-$batch-$mode.bin" > run.log 2>&1 || rc=$?
+              echo "::group::batch=$batch mode=$mode -> exit $rc"; cat run.log; echo "::endgroup::"
+              [ "$rc" -eq 0 ] || { echo "::error::batch=$batch mode=$mode: exit $rc"; fail=1; }
+              grep -qE "VUID|SYNC-HAZARD" run.log && { grep -E "VUID|SYNC-HAZARD" run.log | head -4 | while IFS= read -r l; do echo "::error::$l"; done; fail=1; }
+              grep -q "SKIP" run.log && { grep "SKIP" run.log | head -2 | while IFS= read -r l; do echo "::error::$l"; done; fail=1; }
+            done
+            cmp "frame-$batch-0.bin" "frame-$batch-1.bin" || { echo "::error::batch=$batch: direct and read-back frames differ"; fail=1; }
+            cmp "frame-$batch-0.bin" "frame-$batch-thread.bin" || { echo "::error::batch=$batch: threaded and read-back frames differ"; fail=1; }
+          done
+          exit $fail
+
+      - name: Present-rate отчёт движка (PS3RECOMP_VK_FPS)
+        working-directory: deps/ps3recomp-runtime
+        run: |
+          PS3RECOMP_VK_FPS=1 ./build/ps3recomp_host --draw --frames=30 > fps.log 2>&1
+          grep -q "\[RSX FPS\]" fps.log
+          ! grep -qE "VUID|SYNC-HAZARD|validation" fps.log
+          tail -5 fps.log

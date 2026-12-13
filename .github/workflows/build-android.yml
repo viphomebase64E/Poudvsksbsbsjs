@@ -1,0 +1,523 @@
+name: Android beta build (Stage 3)
+
+# Stage 3 gate (D3): the build accepts only a successful, same-commit
+# Recompilation run, revalidates its saved strict-gate report, then actually
+# builds libmain.so (NDK arm64-v8a) and a signed APK from a fresh lift of the
+# same ISO. Game binaries (ISO/SELF/PRX/generated C/C++) never leave the
+# runner; only the APK and build metadata are uploaded.
+
+# workflow_dispatch needs the file on the default branch to be dispatchable,
+# so the primary trigger is a push that touches this file: the job then
+# discovers the most recent successful Recompilation (PPU/SPU) run for this
+# branch itself and verifies the lifting-relevant code is identical between
+# that run's commit and this one (D3: the strict-gate certificate transfers
+# only when the lifting code did not change).
+on:
+  workflow_dispatch:
+    inputs:
+      recomp_run_id:
+        description: "ID успешного Recompilation (PPU/SPU) run для этого же commit (пусто — авто-поиск)"
+        required: false
+        type: string
+      release:
+        description: "Создать beta GitHub Release с подписанным APK"
+        required: false
+        type: boolean
+        default: false
+  push:
+    branches:
+      - arena/4393ab81-mancjosgagah
+    paths:
+      - ".github/workflows/build-android.yml"
+      - "android/**"
+      - "tools/hle_overlays.py"
+
+permissions:
+  actions: read
+  contents: write
+
+env:
+  # The paths whose change invalidates a Stage 2 strict-gate certificate (the
+  # сверка step diffs them between the Recomp run's commit and this build).
+  LIFTING_PATHS: |
+    .github/workflows/recomp.yml
+    tools/mega_download.py
+    tools/iso_analyzer.py
+    tools/recompile_game.py
+    tools/recomp_diagnostics.py
+    tools/hle_nid_symbols.py
+    tools/hle_nid_symbols.json
+    tools/hle_runtime_inventory.py
+    tools/hle_overlays.py
+    tools/fixtures/test_cell_pamf_type_index.c
+    tools/recomp_stats.py
+    config/game.json
+  PS3RECOMP_REF: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
+  # The NDK build compiles the runtime against the soyjxck fork of
+  # sp00nznet/ps3recomp (438 commits past the lift pin): the real Vulkan RSX
+  # engine, the aarch64 fiber backend (no bionic ucontext) and SDL3
+  # input/audio. The lift stays on the certified sp00nznet pin; the generated
+  # code ABI (ppu_recomp.h externs, function_table layout, ppu_hle_nids
+  # registrations) is identical between the two.
+  RUNTIME_SDK_REF: 7c346c0a92ba33eaed138d50af35bc02c787aa61
+  DECRYPT_TOOLS_REF: 50e2e9afcb0e0219146a7e19fd2d0c149b75bd45
+
+jobs:
+  build:
+    name: Stage 2 гейт → lift → NDK → подписанный APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout проекта (полная история — для сверки lifting-путей)
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Проверка источника Stage 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECOMP_RUN_ID_INPUT: ${{ inputs.recomp_run_id }}
+        run: |
+          RECOMP_RUN_ID="$RECOMP_RUN_ID_INPUT"
+          case "$RECOMP_RUN_ID" in
+            ''|*[!0-9]*)
+              # The runs-list API on the runner answers intermittently (one job
+              # saw six empty attempts, then the same query succeed); retry
+              # with backoff. No --paginate: the newest successful run is
+              # always on the first page, and fewer requests mean fewer
+              # chances to trip a transient failure.
+              RECOMP_RUN_ID=''
+              for _attempt in 1 2 3 4 5 6 7 8 9 10; do
+                RECOMP_RUN_ID=$(gh api                 "repos/$GITHUB_REPOSITORY/actions/runs?branch=$GITHUB_REF_NAME&status=completed&conclusion=success&per_page=100"                 --jq '[.workflow_runs[] | select(.name == "Recompilation (PPU/SPU)")][0].id' || true)
+                case "$RECOMP_RUN_ID" in
+                  ''|*[!0-9]*) RECOMP_RUN_ID=''; sleep 15; continue ;;
+                  *) break ;;
+                esac
+              done
+              case "$RECOMP_RUN_ID" in
+                ''|*[!0-9]*)
+                  echo "::error::Не найден успешный Recompilation (PPU/SPU) run для этой ветки. Сначала запустите Stage 2 (push с изменением tools/recomp_stats.py), затем повторите push этого workflow."
+                  echo "::error::diag: gh $(gh --version | head -1)"
+                  echo "::error::diag-total: $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$GITHUB_REF_NAME&per_page=100" --jq '.total_count' || echo fail)"
+                  echo "::error::diag-recomp-count: $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$GITHUB_REF_NAME&status=completed&conclusion=success&per_page=100" --paginate --jq '[.workflow_runs[] | select(.name == "Recompilation (PPU/SPU)")] | length' || echo fail)"
+                  echo "::error::diag-selected: $(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$GITHUB_REF_NAME&status=completed&conclusion=success&per_page=100" --paginate --jq '[.workflow_runs[] | select(.name == "Recompilation (PPU/SPU)")][0].id // "none"' || echo fail)"
+                  gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$GITHUB_REF_NAME&per_page=100" --jq '.workflow_runs[:12] | map("\(.id)|\(.name[0:12])|\(.status)|\(.conclusion)|\(.head_sha[0:8])") | join("\n")' > "$RUNNER_TEMP/diag-runs.txt" || echo "::error::diag: unfiltered query failed rc=$?"
+                  printf '::error::diag-runs:\n%s\n' "$(cat "$RUNNER_TEMP/diag-runs.txt" 2>/dev/null)"
+                  exit 2
+                  ;;
+              esac
+              echo "Auto-discovered Stage 2 run: $RECOMP_RUN_ID (commit $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOMP_RUN_ID" --jq '.head_sha[0:8]' || echo '?'))"
+              # The push that changes lifting code re-runs Stage 2 for THIS
+              # commit; the two workflows race on the runners, and the newest
+              # COMPLETED Recomp run can still be the previous commit's (the
+              # one this tree's lifting code no longer matches -- exactly what
+              # the сверка step rejects). When the lifting paths really did
+              # change since the candidate's commit, wait for a successful
+              # Recomp run OF THIS COMMIT before binding to the old one.
+              _CAND=$RECOMP_RUN_ID
+              _CAND_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$_CAND" --jq '.head_sha' || true)
+              if [ "$_CAND_SHA" != "$GITHUB_SHA" ] && [ -n "$(git diff --name-only "$_CAND_SHA" "$GITHUB_SHA" -- $LIFTING_PATHS)" ]; then
+                echo "Lifting code changed since run $_CAND (${_CAND_SHA:0:8}); waiting for the Recomp run of $GITHUB_SHA..."
+                for _attempt in $(seq 1 50); do
+                  _RUN=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?branch=$GITHUB_REF_NAME&status=completed&conclusion=success&per_page=100" --jq "[.workflow_runs[] | select(.name == \"Recompilation (PPU/SPU)\" and .head_sha == \"$GITHUB_SHA\")][0].id" || true)
+                  case "$_RUN" in
+                    ''|*[!0-9]*) sleep 30; continue ;;
+                    *) RECOMP_RUN_ID=$_RUN; echo "Auto-discovered Stage 2 run for this commit: $_RUN"; break ;;
+                  esac
+                done
+              fi
+              ;;
+          esac
+          echo "RECOMP_RUN_ID=$RECOMP_RUN_ID" >> "$GITHUB_ENV"
+          curl --fail --silent --show-error --retry 2 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$RECOMP_RUN_ID" \
+            --output "$RUNNER_TEMP/recomp-run.json"
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          try:
+              run = json.loads(Path(os.environ["RUNNER_TEMP"], "recomp-run.json").read_text())
+          except (OSError, json.JSONDecodeError) as exc:
+              print(f"::error::Не удалось прочитать метаданные Stage 2 run: {exc}")
+              sys.exit(1)
+
+          expected_repo = os.environ["GITHUB_REPOSITORY"].lower()
+          if run.get("name") != "Recompilation (PPU/SPU)":
+              print("::error::Указанный run не является workflow Recompilation (PPU/SPU).")
+              sys.exit(1)
+          if run.get("status") != "completed" or run.get("conclusion") != "success":
+              print("::error::Stage 2 run не завершился успешно; Android-сборка заблокирована.")
+              sys.exit(1)
+          if run.get("head_branch") != os.environ["GITHUB_REF_NAME"]:
+              print("::error::Stage 2 run должен быть из текущей ветки.")
+              sys.exit(1)
+          if run.get("head_sha") != os.environ["GITHUB_SHA"]:
+              # D3: the certificate transfers only when the lifting-relevant
+              # code is byte-identical between the Recomp run's commit and
+              # this build's commit (checked in the shell step below).
+              with open(os.environ["GITHUB_ENV"], "a") as env:
+                  env.write(f"LIFTING_CODE_RECHECK=1\n")
+          if run.get("repository", {}).get("full_name", "").lower() != expected_repo:
+              print("::error::Stage 2 run принадлежит другому репозиторию.")
+              sys.exit(1)
+          if run.get("head_repository", {}).get("full_name", "").lower() != expected_repo:
+              print("::error::Stage 2 run из fork запрещён.")
+              sys.exit(1)
+          print(f"Источник Stage 2 проверен: run {run['id']}, commit {run['head_sha']}.")
+          PY
+
+      - name: Сверка lifting-путей между commit Recomp run и этой сборкой
+        if: env.LIFTING_CODE_RECHECK == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RECOMP_SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RECOMP_RUN_ID" --jq '.head_sha')
+          echo "Stage 2 run commit: $RECOMP_SHA; сборка: $GITHUB_SHA"
+          CHANGED=$(git diff --name-only "$RECOMP_SHA" "$GITHUB_SHA" -- $LIFTING_PATHS)
+          if [ -n "$CHANGED" ]; then
+            printf '::error::Код лифтинга изменился после Stage 2 run (%s): %s. Запустите новый Recomp run и повторите сборку.\n' "$RECOMP_SHA" "$(echo "$CHANGED" | tr '\n' ' ')"
+            exit 2
+          fi
+          echo "Lifting-пути идентичны — сертификат строгого гейта действителен."
+
+      - name: Скачать отчёт Stage 2 и повторно проверить строгий гейт
+        uses: actions/download-artifact@v8
+        with:
+          name: ice-age3-analysis-${{ env.RECOMP_RUN_ID }}
+          run-id: ${{ env.RECOMP_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: stage2-report
+
+      - name: Повторно проверить фактический manifest строгим гейтом
+        run: |
+          python3 - <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          try:
+              stats = json.loads(Path("stage2-report/recomp-stats.json").read_text(encoding="utf-8"))
+          except (OSError, json.JSONDecodeError) as exc:
+              print(f"::error::В Stage 2 artifact отсутствует валидный recomp-stats.json: {exc}")
+              sys.exit(1)
+          if stats.get("gate", {}).get("passed") is not True:
+              print("::error::Сохранённый strict gate Stage 2 не пройден.")
+              sys.exit(1)
+          if stats.get("gate", {}).get("stage2_only") is not True:
+              print("::error::Отчёт не помечен как результат Stage 2.")
+              sys.exit(1)
+          if stats.get("manifest_present") is not True or stats.get("manifest_status") != "complete":
+              print("::error::В отчёте нет полного manifest фактического запуска.")
+              sys.exit(1)
+          PY
+          python3 tools/recomp_stats.py \
+            --dir stage2-report \
+            --out stage2-report/revalidated-recomp-stats.json
+
+      - name: Checkout ps3recomp (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: sp00nznet/ps3recomp
+          ref: ${{ env.PS3RECOMP_REF }}
+          path: deps/ps3recomp
+
+      - name: Checkout runtime SDK (soyjxck fork, для NDK-сборки)
+        uses: actions/checkout@v7
+        with:
+          repository: soyjxck/ps3recomp
+          ref: ${{ env.RUNTIME_SDK_REF }}
+          path: deps/ps3recomp-runtime
+
+      - name: Checkout MIT SELF-инструментов (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: timboat/demons-souls-recomp
+          ref: ${{ env.DECRYPT_TOOLS_REF }}
+          path: deps/demons-souls-recomp
+
+      - name: Python и зависимости
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: deps/ps3recomp/requirements.txt
+
+      - name: Установка Python-пакетов
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deps/ps3recomp/requirements.txt
+          python -m pip install cmake ninja
+          # Изолируем старый mega.py от зависимостей ps3recomp.
+          python -m venv "$RUNNER_TEMP/mega-venv"
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install "mega.py==1.0.8"
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install --no-deps "tenacity==9.2.1"
+
+      - name: JDK 17 для Gradle и keytool
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Проверка Android SDK/NDK runner'а
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/ndk" 2>/dev/null || true
+          ls "$ANDROID_HOME/build-tools" 2>/dev/null | tail -3
+          [ -d "$ANDROID_HOME/ndk" ] && [ -n "$(ls "$ANDROID_HOME/ndk" 2>/dev/null)" ] || {
+            echo "::error::На runner'е нет NDK ($ANDROID_HOME/ndk пуст)."; exit 2; }
+
+      - name: Подготовка временного каталога
+        run: |
+          umask 077
+          echo "RUN_DIR=$RUNNER_TEMP/ice-age3-recomp-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/ice-age3-recomp-$GITHUB_RUN_ID"
+
+      - name: Загрузка ISO с MEGA
+        env:
+          MEGA_LINK: ${{ secrets.MEGA_LINK }}
+        run: |
+          if [ -z "$MEGA_LINK" ]; then
+            echo "::error::Добавьте GitHub Actions secret MEGA_LINK."
+            exit 2
+          fi
+          FILENAME=$(python -c 'import json; print(json.load(open("config/game.json", encoding="utf-8"))["mega_file_name"])')
+          mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp"
+          TMPDIR="$RUN_DIR/tmp" "$RUNNER_TEMP/mega-venv/bin/python" tools/mega_download.py \
+            --url "$MEGA_LINK" --out "$RUN_DIR/game" --filename "$FILENAME"
+
+      - name: Анализ ISO (Этап 1)
+        run: |
+          shopt -s nullglob
+          ISO_FILES=("$RUN_DIR"/game/*.iso "$RUN_DIR"/game/*.ISO)
+          if [ "${#ISO_FILES[@]}" -ne 1 ]; then
+            echo "Ожидался ровно один ISO; найдено: ${#ISO_FILES[@]}"
+            exit 2
+          fi
+          python tools/iso_analyzer.py "${ISO_FILES[0]}" \
+            --out docs/ISO_ANALYSIS.md \
+            --json-out iso-report.json \
+            --extract-dir "$RUN_DIR/extracted"
+
+      - name: Проверка SELF-дешифратора и ключей
+        run: |
+          python deps/demons-souls-recomp/tools/decrypt_self.py --selftest
+          umask 077
+          python deps/demons-souls-recomp/tools/fetch_keys.py \
+            --out "$RUNNER_TEMP/ice-age3-self-keys.txt"
+          chmod 600 "$RUNNER_TEMP/ice-age3-self-keys.txt"
+
+      - name: Лифтинг PPU/SPU (Этап 2)
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python tools/recompile_game.py \
+            --iso-report iso-report.json \
+            --extract-dir "$RUN_DIR/extracted" \
+            --ps3recomp deps/ps3recomp \
+            --unfself-tool deps/ps3recomp/tools/unfself.py \
+            --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py \
+            --keys "$RUNNER_TEMP/ice-age3-self-keys.txt" \
+            --out "$RUN_DIR/recompiled" \
+            --jobs 2 2>&1 | tee "$RUN_DIR/recomp-console.log"
+
+      - name: Сверка C-дешифратора (ia3tool) с эталоном decrypt_self.py
+        run: |
+          set -e
+          # The installer's C decryptor (android/native/install_iso.cpp) must
+          # produce the same EBOOT.elf the Stage 2 lift consumed (that one is
+          # decrypt_self.py's output), byte for byte.
+          ZLIB_SHA=40f14402bd8511a1e8d54efa3bebcd7f62a0e94e   # madler/zlib @ 2026-12-10
+          curl -fsSL "https://codeload.github.com/madler/zlib/tar.gz/$ZLIB_SHA" -o "$RUNNER_TEMP/zlib.tgz" \
+              || { echo "::error title=ia3tool-curl::curl madler/zlib tarball failed rc=$?"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/zlib-src"
+          tar -xzf "$RUNNER_TEMP/zlib.tgz" -C "$RUNNER_TEMP/zlib-src" --strip-components=1 \
+              || { echo "::error title=ia3tool-tar::tar of zlib source failed rc=$?"; exit 1; }
+          ZSRC="$RUNNER_TEMP/zlib-src"
+          GV=$(gcc -dumpversion)
+          ZLIB_BUILT=1
+          for f in adler32 compress crc32 deflate gzclose gzlib gzread gzwrite infback inffast inflate inftrees trees uncompr zutil; do
+            # HAVE_UNISTD_H/HAVE_SYS_STAT_H are what zlib's configure sets;
+            # without them gzlib.c's lseek() is implicit, and gcc >= 14
+            # (C23 defaults) treats that as an error.
+            if ! ERR=$(gcc -O2 -w -fPIC -DHAVE_UNISTD_H -DHAVE_SYS_STAT_H -I"$ZSRC" -c "$ZSRC/$f.c" -o "$RUNNER_TEMP/z_$f.o" 2>&1); then
+              echo "::error title=ia3tool-gcc::gcc $GV: $f.c failed: ${ERR//$'\n'/ | }"
+              echo "::error title=ia3tool-gcc-fallback::pinned zlib build failed, falling back to the runner's system zlib"
+              ZLIB_BUILT=0
+              break
+            fi
+          done
+          if [ "$ZLIB_BUILT" = 1 ]; then
+            ar rcs "$RUNNER_TEMP/libia3z.a" "$RUNNER_TEMP"/z_*.o \
+                || { echo "::error title=ia3tool-ar::ar failed rc=$?"; exit 1; }
+            ZINC="-I$ZSRC"
+            ZLINK="$RUNNER_TEMP/libia3z.a"
+          else
+            echo '#include <zlib.h>' > "$RUNNER_TEMP/zchk.c"
+            echo 'int main(void){return zlibVersion()[0] ? 0 : 1;}' >> "$RUNNER_TEMP/zchk.c"
+            if ! ERR=$(gcc "$RUNNER_TEMP/zchk.c" -o "$RUNNER_TEMP/zchk" -lz 2>&1); then
+              echo "::error title=ia3tool-no-zlib::system zlib not usable either: ${ERR//$'\n'/ | }"
+              exit 1
+            fi
+            ZINC=""
+            ZLINK="-lz"
+            echo "using the runner's system zlib (pinned $ZLIB_SHA build failed)"
+          fi
+          if ! ERR=$(g++ -std=gnu++17 -O2 -Wall -Wextra -Wno-unused-parameter -DIA3_INSTALL_TOOL $ZINC \
+              -o "$RUNNER_TEMP/ia3tool" android/native/install_iso.cpp $ZLINK 2>&1); then
+            echo "::error title=ia3tool-gxx::g++ install_iso.cpp failed: ${ERR//$'\n'/ | }"
+            exit 1
+          fi
+          "$RUNNER_TEMP/ia3tool" selftest || { echo "::error title=ia3tool-selftest::selftest failed rc=$?"; exit 1; }
+          "$RUNNER_TEMP/ia3tool" iso-selftest || { echo "::error title=ia3tool-iso-selftest::iso-selftest failed rc=$?"; exit 1; }
+          umask 077
+          SRC="$RUN_DIR/extracted/PS3_GAME/USRDIR/EBOOT.BIN"
+          REF=$(ls "$RUN_DIR"/recompiled/modules/*/source/EBOOT.elf | head -1) \
+              || { echo "::error::lift produced no EBOOT.elf under $RUN_DIR/recompiled"; exit 1; }
+          if OUT=$("$RUNNER_TEMP/ia3tool" self-decrypt "$SRC" \
+                   -o "$RUNNER_TEMP/eboot-ia3tool.elf" \
+                   --keys "$RUNNER_TEMP/ice-age3-self-keys.txt" 2>&1); then
+            echo "ia3tool: $OUT"
+          else
+            RC=$?
+            echo "::error::ia3tool self-decrypt rc=$RC: $OUT"
+            exit 1
+          fi
+          ls -la "$RUNNER_TEMP/eboot-ia3tool.elf" "$REF"
+          if cmp "$RUNNER_TEMP/eboot-ia3tool.elf" "$REF"; then
+            echo "ia3tool (C) == decrypt_self.py (эталон лифта): $REF — байт в байт"
+          else
+            echo "::error title=ia3tool-cmp::ia3tool output differs from the lift's reference EBOOT.elf"
+            sha256sum "$RUNNER_TEMP/eboot-ia3tool.elf" "$REF" || true
+            cmp -l "$RUNNER_TEMP/eboot-ia3tool.elf" "$REF" 2>&1 | head -10 || true
+            exit 1
+          fi
+
+      - name: Освобождение диска (ISO и extracted больше не нужны)
+        run: |
+          rm -rf "$RUN_DIR/game" "$RUN_DIR/extracted"
+          df -h / "$RUNNER_TEMP" | tail -2
+
+      - name: Хвост консоли лифтинга в аннотации (диагностика сбоя)
+        if: failure()
+        run: |
+          msg=$(tail -n 60 "$RUN_DIR/recomp-console.log" 2>/dev/null | cut -c1-100 | tr '\n' '|' | cut -c1-3800)
+          if [ -n "$msg" ]; then
+            printf '::error title=Лифтинг Этап 2: последние строки консоли::%s\n' "$msg"
+          fi
+
+      - name: SDL3 + glslang для arm64-v8a
+        run: |
+          set -o pipefail
+          # deps land in ~/ia3-android/prefix-arm64 (writable on the runner);
+          # gradle later picks the SDL Java side from the app project
+          android/build_deps.sh 2>&1 | tee "$RUN_DIR/deps-console.log"
+
+      - name: libmain.so (NDK arm64-v8a)
+        run: |
+          set -o pipefail
+          SPU_INPUTS=""
+          shopt -s nullglob
+          for elf in "$RUN_DIR"/recompiled/modules/*/source/*.elf; do
+            SPU_INPUTS="$SPU_INPUTS$elf;"
+          done
+          echo "SPU inputs: ${SPU_INPUTS:-none}"
+          IA3_RUNTIME_SDK="$GITHUB_WORKSPACE/deps/ps3recomp-runtime" \
+            JOBS=4 android/build_so.sh --recomp "$RUN_DIR/recompiled" --spu "$SPU_INPUTS" 2>&1 | tee "$RUN_DIR/so-console.log"
+
+      - name: Подписанный APK (beta)
+        env:
+          IA3_KEYSTORE_B64: ${{ secrets.IA3_KEYSTORE }}
+          IA3_KEYSTORE_PASS: ${{ secrets.IA3_KEYSTORE_PASS }}
+          IA3_KEY_ALIAS: ${{ secrets.IA3_KEY_ALIAS }}
+        run: |
+          set -o pipefail
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          RELEASE_ARGS=(--release-sign)
+          if [ -n "$IA3_KEYSTORE_B64" ]; then
+            KS="$RUN_DIR/release.keystore"
+            printf '%s' "$IA3_KEYSTORE_B64" | base64 -d > "$KS"
+            export IA3_KEYSTORE="$KS"
+          else
+            # Свежий ephemeral-keystore в runner'е (репортится в логе).
+            export IA3_KEYSTORE="$RUN_DIR/release.keystore"
+            export IA3_KEYSTORE_PASS="${IA3_KEYSTORE_PASS:-$(python -c 'import secrets; print(secrets.token_urlsafe(24))')}"
+            export IA3_KEY_ALIAS="${IA3_KEY_ALIAS:-iceage3}"
+          fi
+          JOBS=4 android/build_apk.sh "${RELEASE_ARGS[@]}" 2>&1 | tee "$RUN_DIR/apk-console.log"
+
+      - name: Загрузка APK как артефакта
+        uses: actions/upload-artifact@v7
+        with:
+          name: ice-age3-apk-${{ github.run_id }}
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Beta GitHub Release с подписанным APK
+        if: ${{ inputs.release == true || github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="beta-${GITHUB_SHA::10}"
+          # Лог раннера наружу не читается — любая ошибка здесь обязана стать
+          # аннотацией. Три попытки: API GitHub раз в сотню запусков отдаёт
+          # разовый EOF на create (run beta-aff034be91), повтор проходит.
+          ok=0
+          for i in 1 2 3; do
+            if gh release view "$TAG" >/dev/null 2>&1; then ok=1; break; fi
+            out=$(gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "Ice Age 3 recomp beta ($TAG)" \
+              --notes "Beta-сборка Android-порта (Stage 3). Строгий Stage 2 гейт пройден; APK содержит только рекомпилированный код и рантайм — ISO/SELF/PRX не входят. Файлы игры кладутся в Android/data/kz.inurasi.iceage3/files/game (см. android/README.md). Подпись: ephemeral release-keystore этой сборки." 2>&1) && ok=1 && break
+            echo "::error title=release attempt $i::${out:0:300}"
+            sleep 25
+          done
+          [ "$ok" = 1 ] || { echo "::error::gh release create failed after 3 attempts"; exit 1; }
+          arc=0
+          for i in 1 2 3; do
+            out=$(gh release upload "$TAG" android/app/build/outputs/apk/release/app-release.apk --clobber 2>&1) && arc=1 && break
+            echo "::error title=release upload attempt $i::${out:0:300}"
+            sleep 25
+          done
+          [ "$arc" = 1 ] || { echo "::error::gh release upload failed after 3 attempts"; exit 1; }
+
+      - name: Ошибка сборки в аннотации (диагностика)
+        if: failure()
+        run: |
+          for f in "$RUN_DIR/so-console.log" "$RUN_DIR/apk-console.log" "$RUN_DIR/deps-console.log"; do
+            [ -f "$f" ] || continue
+            m=$({ grep -E "error:|FAILED:|CMake Error|ninja: build stopped" "$f" | tail -n 25 | cut -c1-160;
+                  echo "--- last lines ---";
+                  tail -n 10 "$f" | cut -c1-160; } | tr '\n' '|' | cut -c1-3800)
+            if [ -n "$m" ]; then
+              printf '::error title=%s::%s\n' "$(basename "$f")" "$m"
+            fi
+          done
+
+      - name: Логи сборки как артефакт (диагностика)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ice-age3-buildlogs-${{ github.run_id }}
+          path: |
+            ${{ env.RUN_DIR }}/recomp-console.log
+            ${{ env.RUN_DIR }}/deps-console.log
+            ${{ env.RUN_DIR }}/so-console.log
+            ${{ env.RUN_DIR }}/apk-console.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Удаление игровых бинарников и ключей с runner'а
+        if: always()
+        run: |
+          rm -rf "$RUN_DIR" "$RUNNER_TEMP/ice-age3-self-keys.txt" \
+                 stage2-report android/app/jniLibs android/release.keystore \
+                 /tmp/sdl2-host-prefix 2>/dev/null || true
+          rm -f iso-report.json docs/ISO_ANALYSIS.md 2>/dev/null || true
+          git checkout -- . 2>/dev/null || true

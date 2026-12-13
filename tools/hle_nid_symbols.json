@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "algorithm": "SHA1(symbol_name + 16-byte PS3 suffix), first 4 digest bytes interpreted little-endian",
+  "sources": {
+    "rpcs3-reg-func": {
+      "repository": "RPCS3/rpcs3",
+      "commit": "6868dfc2b02e74b36bacfecb4ff3fb76b2c3808d",
+      "description": "Symbol names are registered with REG_FUNC/REG_FNID in the named module; this is a symbol candidate, not HLE behavior evidence."
+    },
+    "ps3recomp-nid-database": {
+      "repository": "sp00nznet/ps3recomp",
+      "commit": "e85647a33ce5f9391788f0e3f52ab395a7fe6a89",
+      "description": "Built-in library/name entries in tools/nid_database.py; this is a symbol candidate, not HLE behavior evidence."
+    }
+  },
+  "symbols": [
+    {"library": "cellGcmSys", "nid": "15BAE46B", "symbol": "_cellGcmInitBody", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellGcmSys.cpp"},
+    {"library": "cellGcmSys", "nid": "3A33C1FD", "symbol": "_cellGcmFunc15", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellGcmSys.cpp"},
+    {"library": "cellL10n", "nid": "2AD091C6", "symbol": "UCS2stoUTF8s", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellL10n.cpp"},
+    {"library": "cellL10n", "nid": "A298CAD2", "symbol": "l10n_convert_str", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellL10n.cpp"},
+    {"library": "cellL10n", "nid": "CC1633CC", "symbol": "l10n_get_converter", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellL10n.cpp"},
+    {"library": "cellPamf", "nid": "28B4E2C1", "symbol": "cellPamfReaderSetStreamWithTypeAndIndex", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellPamf.cpp"},
+    {"library": "cellResc", "nid": "0D3C22CE", "symbol": "cellRescSetWaitFlip", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellResc.cpp"},
+    {"library": "cellSail", "nid": "0247C69E", "symbol": "cellSailGraphicsAdapterGetFrame", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "0D0C2F0C", "symbol": "cellSailDescriptorSetEs", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "17932B26", "symbol": "cellSailPlayerInitialize", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "1872331B", "symbol": "cellSailGraphicsAdapterPtsToTimePosition", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "18B4629D", "symbol": "cellSailPlayerFinalize", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "3A2D806C", "symbol": "cellSailFutureGet", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "44A20E79", "symbol": "cellSailGraphicsAdapterUpdateAvSync", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "47632810", "symbol": "cellSailPlayerReplaceEventHandler", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "4AE979DF", "symbol": "cellSailSoundAdapterPtsToTimePosition", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "4CC54F8E", "symbol": "cellSailFutureInitialize", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "5783A454", "symbol": "cellSailMp4MovieGetMovieInfo", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "752F8585", "symbol": "cellSailPlayerGetDescriptorCount", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "76488BB1", "symbol": "cellSailGraphicsAdapterFinalize", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "7EB8D6B5", "symbol": "cellSailSoundAdapterGetFrame", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "9553AF65", "symbol": "cellSailFutureFinalize", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "A37FED15", "symbol": "cellSailFutureSet", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "C044FAB1", "symbol": "cellSailDescriptorOpen", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "C2D90EC9", "symbol": "cellSailMp4MovieGetTrackByTypeAndIndex", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "D1462438", "symbol": "cellSailSoundAdapterFinalize", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "D1D55A90", "symbol": "cellSailPlayerSetPaused", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "DDEBD2A5", "symbol": "cellSailAviMovieGetStreamByTypeAndIndex", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "EEC22809", "symbol": "cellSailSoundAdapterUpdateAvSync", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "F25F197D", "symbol": "cellSailSoundAdapterGetFormat", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSail", "nid": "FFD58AA4", "symbol": "cellSailGraphicsAdapterGetFormat", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSail.cpp"},
+    {"library": "cellSysutil", "nid": "3E22CB4B", "symbol": "cellMsgDialogOpenErrorCode", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellMsgDialog.cpp"},
+    {"library": "cellSysutil", "nid": "4DD03A4E", "symbol": "cellSaveDataListAutoSave", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/cellSaveData.cpp"},
+    {"library": "sceNpTrophy", "nid": "48BD97C7", "symbol": "sceNpTrophyAbortHandle", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/sceNpTrophy.cpp"},
+    {"library": "sysPrxForUser", "nid": "24A1EA07", "symbol": "sys_ppu_thread_create", "source": "ps3recomp-nid-database", "path": "tools/nid_database.py"},
+    {"library": "sysPrxForUser", "nid": "2C847572", "symbol": "_sys_process_atexitspawn", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/sysPrxForUser.cpp"},
+    {"library": "sysPrxForUser", "nid": "350D454E", "symbol": "sys_ppu_thread_get_id", "source": "ps3recomp-nid-database", "path": "tools/nid_database.py"},
+    {"library": "sysPrxForUser", "nid": "42B23552", "symbol": "sys_prx_register_library", "source": "ps3recomp-nid-database", "path": "tools/nid_database.py"},
+    {"library": "sysPrxForUser", "nid": "744680A2", "symbol": "sys_initialize_tls", "source": "ps3recomp-nid-database", "path": "tools/nid_database.py"},
+    {"library": "sysPrxForUser", "nid": "8461E528", "symbol": "sys_time_get_system_time", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/sysPrxForUser.cpp"},
+    {"library": "sysPrxForUser", "nid": "96328741", "symbol": "_sys_process_at_Exitspawn", "source": "rpcs3-reg-func", "path": "rpcs3/Emu/Cell/Modules/sysPrxForUser.cpp"},
+    {"library": "sysPrxForUser", "nid": "AFF080A4", "symbol": "sys_ppu_thread_exit", "source": "ps3recomp-nid-database", "path": "tools/nid_database.py"}
+  ]
+}
