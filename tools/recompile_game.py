@@ -1163,6 +1163,45 @@ def _read_elf_load_spans(path: Path) -> list[tuple[int, int]]:
     return spans
 
 
+def _elf_exec_sections_end(path: Path) -> int | None:
+    """End of the last SHF_EXECINSTR section (sh_addr+sh_size).
+
+    This is the value ppu_lifter.py's --code-end expects: the end of the last
+    executable *section*, not of the R-X segment. Games pack .rodata into the
+    same PT_LOAD as .text; with the segment end as the bound, jump-table
+    targets inside .rodata get promoted to bogus functions and the whole data
+    region lifts as TODO instructions (Contrast EBOOT: 2.6M TODO, 37912
+    emitted functions vs 19174 OPD functions)."""
+    with path.open("rb") as stream:
+        data = stream.read(0x40)
+        if len(data) < 0x40 or data[:4] != b"\x7fELF" or data[4] != 2:
+            return None
+        big = data[5] == 2
+        def u16(off): return int.from_bytes(data[off:off + 2], "big" if big else "little")
+        def u64(off): return int.from_bytes(data[off:off + 8], "big" if big else "little")
+        shoff = u64(0x28)
+        shentsize = u16(0x3A)
+        shnum = u16(0x3C)
+        if not shoff or shentsize < 0x40 or not shnum:
+            return None
+        stream.seek(0, 2)
+        file_size = stream.tell()
+        best = None
+        for index in range(min(shnum, 65536)):
+            if shoff + (index + 1) * shentsize > file_size:
+                break
+            stream.seek(shoff + index * shentsize)
+            header = stream.read(shentsize)
+            flags = int.from_bytes(header[0x08:0x10], "big" if big else "little")
+            addr = int.from_bytes(header[0x10:0x18], "big" if big else "little")
+            size = int.from_bytes(header[0x20:0x28], "big" if big else "little")
+            if flags & 0x4 and size:   # SHF_EXECINSTR
+                end = addr + size
+                if best is None or end > best:
+                    best = end
+        return best
+
+
 def _choose_prx_base(spans: list[tuple[int, int]], occupied: list[tuple[int, int]]) -> int:
     width = max(end for _, end in spans)
     base = 0x02000000
@@ -1286,8 +1325,14 @@ def _process_ppu_module(record: dict, module_kind: str, extracted_root: Path,
                             "--hle-stubs", str(imports_path),
                             "--output", str(ppu_out), "--jobs", str(jobs),
                             "--chunk-lines", "150000"]
-            if executable_ends:
-                lift_command.extend(["--code-end", hex(max(executable_ends))])
+            # --code-end должен указывать конец последней исполняемой СЕКЦИИ
+            # (справка ppu_lifter.py): конец R-X сегмента включает .rodata и
+            # превращает данные в ложные функции (см. _elf_exec_sections_end).
+            code_end = _elf_exec_sections_end(elf_path)
+            if code_end is None and executable_ends:
+                code_end = max(executable_ends)
+            if code_end is not None:
+                lift_command.extend(["--code-end", hex(code_end)])
         else:
             lift_prx = ps3recomp / "tools" / "lift_prx.py"
             spans = _read_elf_load_spans(elf_path)

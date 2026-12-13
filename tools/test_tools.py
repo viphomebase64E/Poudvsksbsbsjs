@@ -2102,3 +2102,50 @@ def test_md5_gate_uses_rap_password_semantics(tmp_path):
                               rap_hex="FF" * 16, allow_md5_mismatch=True)
     assert variant["analysis_blockers"] == []
     assert variant["file_variant"]["digest_variant"] is True
+
+
+def _build_elf64_be_sections(sections):
+    """Tiny ELF64 BE with the given [(name_off, flags, addr, size)] sections."""
+    import struct
+    ehdr = bytearray(0x40)
+    ehdr[0:4] = b"\x7fELF"
+    ehdr[4] = 2      # ELFCLASS64
+    ehdr[5] = 2      # ELFDATA2MSB
+    ehdr[6] = 1
+    struct.pack_into(">H", ehdr, 0x10, 2)       # ET_EXEC
+    struct.pack_into(">H", ehdr, 0x12, 0x15)    # EM_PPC64
+    shoff = 0x40
+    shentsize = 0x40
+    struct.pack_into(">Q", ehdr, 0x28, shoff)
+    struct.pack_into(">H", ehdr, 0x3A, shentsize)
+    struct.pack_into(">H", ehdr, 0x3C, len(sections) + 1)  # + NULL section
+    blob = bytearray(ehdr)
+    null_sh = bytearray(shentsize)              # section 0: SHT_NULL
+    blob += null_sh
+    for name_off, flags, addr, size in sections:
+        sh = bytearray(shentsize)
+        struct.pack_into(">I", sh, 0x00, name_off)
+        struct.pack_into(">I", sh, 0x04, 1)     # SHT_PROGBITS
+        struct.pack_into(">Q", sh, 0x08, flags)
+        struct.pack_into(">Q", sh, 0x10, addr)
+        struct.pack_into(">Q", sh, 0x20, size)
+        blob += sh
+    return bytes(blob)
+
+
+def test_elf_exec_sections_end_prefers_sections_over_segments(tmp_path):
+    import recompile_game as rg
+    blob = _build_elf64_be_sections([
+        (7, 0x6, 0x10000, 0x1000),    # .text: ALLOC|EXECINSTR
+        (13, 0x2, 0x11000, 0x9000),   # .rodata: ALLOC (в R-X сегменте по ошибке)
+        (21, 0x4, 0x20000, 0x40),     # exec-хвост: конец искомой границы
+    ])
+    elf = tmp_path / "g.elf"
+    elf.write_bytes(blob)
+    assert rg._elf_exec_sections_end(elf) == 0x20040
+    no_sections = tmp_path / "s.elf"
+    no_sections.write_bytes(_build_elf64_be_sections([])[:0x40])
+    assert rg._elf_exec_sections_end(no_sections) is None
+    not_elf = tmp_path / "x.bin"
+    not_elf.write_bytes(b"MZ" + b"\x00" * 62)
+    assert rg._elf_exec_sections_end(not_elf) is None
