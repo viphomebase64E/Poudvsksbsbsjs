@@ -745,7 +745,10 @@ def test_scan_lift_output_preserves_unknown_mnemonic_suffixes_and_reference_deco
         "op3A_ds3:unrecognized": 1,
         "op3E_ds2:unrecognized": 1,
     }
-    assert metrics["unsupported_instruction_opcode_group_details"]["op04_vx213"] == {
+    detail = metrics["unsupported_instruction_opcode_group_details"]["op04_vx213"]
+    # В тестах ppu_isa_table недоступен -> имена ISA = "unnamed"; сырых слов нет.
+    assert detail["top_encodings"] == [{"isa_name": "unnamed", "count": 2}]
+    assert {k: v for k, v in detail.items() if k != "top_encodings"} == {
         "count": 2,
         "distinct_encoding_count": 1,
         "zero_encoding_count": 0,

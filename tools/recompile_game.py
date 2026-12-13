@@ -1075,9 +1075,20 @@ def scan_lift_output(output_dir: Path, expected_addresses: set[int]) -> dict:
                  if mnemonic != "unrecognized"),
                 key=lambda item: (-item[1], item[0]))[:6]
         }
+        # Только имена ISA (без сырых слов кодировки — инвариант диагностики).
+        top_names = []
+        for raw_word, repeat in group_encodings.most_common(6):
+            name = None
+            if _rpcs3_name is not None:
+                try:
+                    name = _rpcs3_name(raw_word)
+                except Exception:
+                    name = None
+            top_names.append({"isa_name": name or "unnamed", "count": repeat})
         opcode_group_details[group] = {
             "count": total,
             "distinct_encoding_count": len(group_encodings),
+            "top_encodings": top_names,
             "zero_encoding_count": group_encodings.get(0, 0),
             "max_encoding_repeat_count": max(group_encodings.values(), default=0),
             "generic_qemu_attn_exact_pattern_match_count": (

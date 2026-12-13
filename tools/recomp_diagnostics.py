@@ -157,6 +157,16 @@ def format_opcode_family_detail_summaries(module: object, label: object) -> list
             )
         else:
             reference = "unavailable"
+        tops = detail.get("top_encodings")
+        top_render = ""
+        if isinstance(tops, list) and tops:
+            parts = []
+            for item in tops[:6]:
+                if isinstance(item, dict):
+                    parts.append(
+                        f"{item.get('isa_name') or 'unnamed'}:{_count(item.get('count'))}")
+            if parts:
+                top_render = f";top-names={','.join(parts)}"
         rendered_details.append(
             f"{group}(TODO={todo_count};"
             f"distinct={_count(detail.get('distinct_encoding_count'))};"
@@ -165,7 +175,8 @@ def format_opcode_family_detail_summaries(module: object, label: object) -> list
             f"reference={reference};"
             "generic-QEMU-ATTN-exact-pattern="
             f"{_count(detail.get('generic_qemu_attn_exact_pattern_match_count'))};"
-            f"mnemonics={_mnemonic_summary(detail.get('reference_decoded_mnemonics'))})"
+            f"mnemonics={_mnemonic_summary(detail.get('reference_decoded_mnemonics'))}"
+            f"{top_render})"
         )
 
     messages = [coverage]
