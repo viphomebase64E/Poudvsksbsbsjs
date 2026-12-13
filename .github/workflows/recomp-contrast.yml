@@ -6,25 +6,14 @@
 name: "Recompilation Contrast (PPU/SPU)"
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      pkg_url:
+        description: "Разовый канал до установки secret CONTRAST_PKG_URL (маскируется; secret предпочтителен, D12)"
+        required: false
+        default: ""
   repository_dispatch:
     types: [contrast-recomp]
-  push:
-    branches:
-      - arena/a4450e6a-poudvsksbsbsjs
-    paths:
-      - ".github/workflows/recomp-contrast.yml"
-      - "tools/pkg_analyzer.py"
-      - "tools/recompile_game.py"
-      - "tools/recomp_diagnostics.py"
-      - "tools/hle_nid_symbols.py"
-      - "tools/hle_nid_symbols.json"
-      - "tools/hle_runtime_inventory.py"
-      - "tools/hle_overlays.py"
-      - "tools/recomp_stats.py"
-      - "tools/iso_analyzer.py"
-      - "config/contrast.json"
-      - "compat/contrast_profiles.json"
 
 permissions:
   contents: read
@@ -50,17 +39,21 @@ jobs:
         id: pkg-url
         env:
           SECRET_URL: ${{ secrets.CONTRAST_PKG_URL }}
+          INPUT_URL: ${{ inputs.pkg_url }}
           PAYLOAD_URL: ${{ github.event.client_payload.pkg_url }}
         run: |
-          if [ -n "$PAYLOAD_URL" ]; then
-            echo "::add-mask::$PAYLOAD_URL"
-          fi
+          for v in "$INPUT_URL" "$PAYLOAD_URL"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
           if [ -n "$SECRET_URL" ]; then
             echo "источник: secret CONTRAST_PKG_URL (D12)"
             echo "::add-mask::$SECRET_URL"
             echo "CONTRAST_PKG_URL=$SECRET_URL" >> "$GITHUB_ENV"
+          elif [ -n "$INPUT_URL" ]; then
+            echo "источник: разовый dispatch-input (до установки secret)"
+            echo "CONTRAST_PKG_URL=$INPUT_URL" >> "$GITHUB_ENV"
           elif [ -n "$PAYLOAD_URL" ]; then
-            echo "источник: repository_dispatch payload (разовый канал до установки secret)"
+            echo "источник: repository_dispatch payload (до установки secret)"
             echo "CONTRAST_PKG_URL=$PAYLOAD_URL" >> "$GITHUB_ENV"
           else
             echo "::error::Нет ссылки на PKG: задайте GitHub Actions secret CONTRAST_PKG_URL (ваша ссылка на PKG Contrast; MEGA или https). Ссылка намеренно не хранится в публичном репозитории (D12)."
