@@ -1838,3 +1838,27 @@ def test_pkg_report_feeds_recompile_lift_interface(tmp_path):
         pass
     else:
         raise AssertionError("ожидался PipelineError при несовпадении SHA-256")
+
+
+def test_pkg_extraction_handles_directory_marker_entries(tmp_path):
+    """Реальные PS3 PKG содержат записи-каталоги (например USRDIR нулевого
+    размера): извлечение не должно падать [Errno 17] ни в каком порядке записей."""
+    for order in ("marker-first", "marker-last"):
+        items = []
+        if order == "marker-first":
+            items.append(("USRDIR", b""))
+        items += [("USRDIR/EBOOT.BIN", CONTRAST_EBOOT),
+                  ("USRDIR/DATA/BANK.000", b"bank-bytes")]
+        if order == "marker-last":
+            items.append(("USRDIR", b""))
+        blob = _build_pkg(dict([("PARAM.SFO", _build_sfo(CONTRAST_SFO))] + items))
+        pkg = tmp_path / ("contrast-%s.pkg" % order)
+        pkg.write_bytes(blob)
+        out = tmp_path / order
+        report = pka.analyze_pkg(pkg, extract_dir=out, extract_all=True)
+        assert report["analysis_complete"] is True
+        assert (out / "USRDIR").is_dir()
+        assert (out / "USRDIR/EBOOT.BIN").read_bytes() == CONTRAST_EBOOT
+        assert (out / "USRDIR/DATA/BANK.000").read_bytes() == b"bank-bytes"
+        # маркер-каталог не считается извлечённым файлом
+        assert report["extraction"]["files"] == 3  # PARAM.SFO + EBOOT + BANK

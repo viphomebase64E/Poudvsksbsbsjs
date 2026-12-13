@@ -204,6 +204,22 @@ class PkgEntry:
         return self.file_size > 0
 
 
+def _ensure_dir(path: Path) -> None:
+    """Создаёт каталог, разрешая конфликт с файлом-маркером.
+
+    Реальные PS3 PKG содержат записи-каталоги (например ``USRDIR`` нулевого
+    размера). При последовательном извлечении такая запись могла быть создана
+    как пустой файл раньше дочерних файлов — каталог создаётся принудительно.
+    """
+    if path.is_dir():
+        return
+    if path.exists() or path.is_symlink():
+        path.unlink()
+    if path.parent != path:
+        _ensure_dir(path.parent)
+    path.mkdir(exist_ok=True)
+
+
 def safe_entry_parts(name: str) -> list[str] | None:
     """Нормализовать имя записи PKG до безопасных компонент пути.
 
@@ -350,14 +366,23 @@ class PkgReader:
             raise ValueError("таблица записей ещё не разобрана")
         return self.decrypt_range(self.keystream_kind, entry.file_offset + offset, length)
 
-    def copy_entry(self, entry: PkgEntry, destination: Path) -> None:
-        destination.parent.mkdir(parents=True, exist_ok=True)
+    def copy_entry(self, entry: PkgEntry, destination: Path) -> bool:
+        """Копирует запись в файл. Возвращает False для маркера-каталога,
+        который уже существует как каталог (создан дочерними файлами).
+        Запись-каталог, созданная раньше как пустой файл, заменяется
+        каталогом через _ensure_dir."""
+        _ensure_dir(destination.parent)
+        if destination.is_dir():
+            if entry.file_size == 0:
+                return False
+            raise ValueError(f"файл перекрывает каталог: {entry.name!r}")
         with destination.open("wb") as out:
             block = 0
             while block < entry.file_size:
                 step = min(CHUNK_SIZE, entry.file_size - block)
                 out.write(self.read_entry_range(entry, block, step))
                 block += step
+        return True
 
     def md5_file(self) -> str:
         """MD5 всего файла PKG (как в ожиданиях игры)."""
@@ -540,18 +565,27 @@ def analyze_pkg(path: Path, extract_dir: Path | None = None,
 
         if extract_dir is not None:
             root = extract_dir.resolve()
+            all_names = [e.name for e in reader.entries]
+            dir_markers = {
+                e.name for e in reader.entries
+                if e.file_size == 0 and any(
+                    n != e.name and n.startswith(e.name + "/")
+                    for n in all_names)
+            }
             for entry in reader.entries:
                 parts = safe_entry_parts(entry.name)
                 if parts is None:
                     continue
+                if entry.name in dir_markers:
+                    continue  # запись-каталог: создаётся дочерними файлами
                 relative = "/".join(parts)
                 if relative not in extract_targets and not extract_all:
                     continue
                 destination = (root / Path(*parts)).resolve()
                 if destination != root and root not in destination.parents:
                     raise ValueError(f"путь извлечения выходит за каталог назначения: {entry.name!r}")
-                reader.copy_entry(entry, destination)
-                report["extraction"]["files"] += 1
+                if reader.copy_entry(entry, destination):
+                    report["extraction"]["files"] += 1
         return report
     finally:
         reader.close()
