@@ -919,7 +919,7 @@ def safe_extract_record(report: dict, extracted_root: Path, expected_hash: str |
 
 def decode_module(source: Path, destination: Path, *, unfself_tool: Path,
                   decrypt_tool: Path | None, keys: Path | None, log_dir: Path,
-                  label: str) -> tuple[Path, str]:
+                  label: str, rap: Path | None = None) -> tuple[Path, str]:
     """Пропустить ELF, распаковать debug fSELF или расшифровать retail SELF."""
     log_dir.mkdir(parents=True, exist_ok=True)
     with source.open("rb") as stream:
@@ -945,8 +945,11 @@ def decode_module(source: Path, destination: Path, *, unfself_tool: Path,
     else:
         if decrypt_tool is None or keys is None or not keys.is_file():
             raise PipelineError(f"{label}: retail SELF зашифрован, но нет decrypt_self.py/файла ключей")
-        code, detail = run_logged([sys.executable, str(decrypt_tool), str(source),
-                                   "--output", str(destination), "--keys", str(keys)],
+        decrypt_cmd = [sys.executable, str(decrypt_tool), str(source),
+                       "--output", str(destination), "--keys", str(keys)]
+        if rap is not None:
+            decrypt_cmd += ["--rap", str(rap)]
+        code, detail = run_logged(decrypt_cmd,
                                   log_dir / f"{label}.decrypt.log", f"{label}: расшифровка SELF")
         method = "MIT decrypt_self.py (retail SELF)"
     output_exists = destination.is_file()
@@ -1174,7 +1177,8 @@ def _write_prx_import_stubs(imports: object, destination: Path) -> tuple[list[di
 def _process_ppu_module(record: dict, module_kind: str, extracted_root: Path,
                         output_root: Path, ps3recomp: Path, unfself_tool: Path,
                         decrypt_tool: Path | None, keys: Path | None, jobs: int,
-                        occupied: list[tuple[int, int]]) -> tuple[dict, Path | None]:
+                        occupied: list[tuple[int, int]],
+                        rap: Path | None = None) -> tuple[dict, Path | None]:
     relative = str(record.get("path", ""))
     result = {
         "path": relative,
@@ -1205,7 +1209,7 @@ def _process_ppu_module(record: dict, module_kind: str, extracted_root: Path,
         elf_path, decode_method = decode_module(
             source, decoded_path, unfself_tool=unfself_tool,
             decrypt_tool=decrypt_tool, keys=keys, log_dir=log_dir,
-            label=module_slug)
+            label=module_slug, rap=rap)
         result["decryption"] = decode_method
         result["decrypted_elf_sha256"] = sha256_file(elf_path)
 
@@ -1423,6 +1427,7 @@ def main() -> int:
     parser.add_argument("--unfself-tool", required=True)
     parser.add_argument("--decrypt-tool", help="decrypt_self.py для retail SELF")
     parser.add_argument("--keys", help="файл PS3 SELF-ключей (только временный каталог runner)")
+    parser.add_argument("--rap", help="личный .rap пользователя (16 байт) для NPDRM-SELF; только временный каталог runner")
     parser.add_argument("--out", required=True, help="временный каталог для результатов лифтинга")
     parser.add_argument("--jobs", type=int, default=2)
     args = parser.parse_args()
@@ -1446,6 +1451,9 @@ def main() -> int:
     unfself_tool = Path(args.unfself_tool).resolve()
     decrypt_tool = Path(args.decrypt_tool).resolve() if args.decrypt_tool else None
     keys = Path(args.keys).resolve() if args.keys else None
+    rap = Path(args.rap).resolve() if args.rap else None
+    if rap is not None and (not rap.is_file() or rap.stat().st_size != 16):
+        raise SystemExit("--rap: ожидается файл .rap ровно 16 байт (личный файл лицензии пользователя)")
     output_root = Path(args.out).resolve()
     output_root.mkdir(parents=True, exist_ok=True)
     (output_root / "modules").mkdir(parents=True, exist_ok=True)
@@ -1488,7 +1496,7 @@ def main() -> int:
     for record, kind in ppu_records:
         module, elf_path = _process_ppu_module(
             record, kind, extracted_root, output_root, ps3recomp,
-            unfself_tool, decrypt_tool, keys, args.jobs, occupied)
+            unfself_tool, decrypt_tool, keys, args.jobs, occupied, rap=rap)
         modules.append(module)
         if kind == "EBOOT" and elf_path:
             eboot_elf = elf_path
