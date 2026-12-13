@@ -29,6 +29,19 @@ def load_json(path: Path) -> dict | list | None:
         return None
 
 
+def _merge_operand_counters(blocks) -> dict:
+    """Sum per-module ``{operand: count}`` diagnostics, most frequent first."""
+    totals: dict[str, int] = {}
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        for key, value in block.items():
+            count = _nonnegative_int(value)
+            if count:
+                totals[str(key)] = totals.get(str(key), 0) + count
+    return dict(sorted(totals.items(), key=lambda item: (-item[1], item[0]))[:16])
+
+
 def _nonnegative_int(value: object) -> int:
     if isinstance(value, bool):
         return 0
@@ -75,6 +88,8 @@ def collect(directory: Path) -> dict:
                                          for m in modules if isinstance(m, dict)),
         "unsupported_spr": sum(_nonnegative_int(m.get("unsupported_spr_count"))
                                 for m in modules if isinstance(m, dict)),
+        "unsupported_spr_operands": _merge_operand_counters(
+            m.get("unsupported_spr_operands") for m in modules if isinstance(m, dict)),
         "missing_continuations": sum(_nonnegative_int(m.get("missing_continuation_count"))
                                       for m in modules if isinstance(m, dict)),
         "relocations_failed": sum(1 for m in modules

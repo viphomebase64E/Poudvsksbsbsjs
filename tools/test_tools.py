@@ -1125,7 +1125,7 @@ def test_pamf_symbol_candidate_stays_unresolved_until_verified_overlay_nid_is_re
 
 def test_hle_symbol_candidate_database_has_hash_valid_names_for_all_known_imports():
     candidates = recompile_game.load_hle_symbol_candidates()
-    assert len(candidates) == 42
+    assert len(candidates) == 85   # 42 Ice Age + 43 Contrast (round 8)
     assert candidates[("cellgcmSys".casefold(), "15BAE46B")]["symbol"] == "_cellGcmInitBody"
     assert candidates[("celll10n".casefold(), "A298CAD2")]["symbol"] == "l10n_convert_str"
     assert candidates[("cellsail", "3A2D806C")]["symbol"] == "cellSailFutureGet"
@@ -1895,3 +1895,77 @@ def test_pkg_variant_mode_records_md5_mismatch_without_blocking(tmp_path):
                             allow_md5_mismatch=True)
     assert guard["analysis_complete"] is False
     assert any("не тот титул" in b for b in guard["analysis_blockers"])
+
+
+# ---------------------------------------------------------------------------
+# Contrast (NPUB31364) NID research + SPR diagnostics (round 8)
+# ---------------------------------------------------------------------------
+
+def test_contrast_unresolved_import_names_validate():
+    """The 43 Contrast unresolved imports carry hash-validated names.
+
+    Each name was recovered by searching the PS3 NID hash preimage over the
+    RPCS3 module-source name space; the loader already rejects any entry whose
+    NID does not match compute_ps3_nid(symbol), so merely loading the table is
+    the proof. The sets below are the exact unresolved-import NID list of the
+    first fully-decrypted Contrast run (49126071419).
+    """
+    from hle_nid_symbols import load_hle_symbol_candidates
+    candidates = load_hle_symbol_candidates()
+    expected = {
+        "cellPngDec": {"48436B2D"},
+        "cellSpurs": {"73E06F91", "8A85674D"},
+        "cellSysutil": {"918288FB", "B53C54FA", "D3790A86"},
+        "sceNpTrophy": {"BAEDF689"},
+        "sysPrxForUser": {"26090058", "409AD939", "45FE2FCE", "4643BA6E",
+                          "4F7172C9", "A330AD84", "AA6D9BFF", "B257540B",
+                          "DC578057", "DD3B27AC", "E0DA8EFD", "EF68C17C"},
+        "sys_fs": {"2796FDF3", "6D3BB15B", "967A162B", "B1840B53", "BEF554A4"},
+        "sys_io": {"FF0A21B7"},
+        "sys_net": {"13EFE7F5", "1F953B9F", "28E208BB", "3B27C780", "3F09E20A",
+                    "5A045BD1", "6005CDE1", "64F66D35", "6DB6E8CD", "71F4C717",
+                    "88F03575", "9647570B", "9C056962", "B0A59804", "C94F6939",
+                    "DABBC2C0", "DC751B40", "FBA04F37"},
+    }
+    total = 0
+    for library, nids in expected.items():
+        for nid in nids:
+            key = (library.lower(), nid)
+            assert key in candidates, f"{library}:{nid} без имени"
+            symbol = candidates[key]["symbol"]
+            assert compute_ps3_nid(symbol) == nid, f"{library}:{nid} {symbol}"
+            total += 1
+    assert total == 43
+
+
+def test_lifter_spr_tb_overlay_covers_tbl_encoding():
+    """mfspr TBL/TBU (268/269) must lift to the same clock mftb/mftbu use."""
+    import hle_overlays
+    new = hle_overlays.LIFTER_SPR_TB_NEW
+    assert 'if s in ("TBL", "268"):' in new
+    assert 'if s in ("TBU", "269"):' in new
+    assert "ctx->gpr[{g}] = ppu_timebase_now();" in new
+    assert "(ppu_timebase_now() >> 32)" in new
+    old, new_pair = hle_overlays.LIFTER_FILE_OVERLAYS[0].replacements[-1]
+    assert "if spr_field is None:" in old
+    assert "if spr_field is None:" in new_pair
+    # mtspr to the time base must stay an explicit unsupported marker (2
+    # occurrences in the new text) plus the shared fallback (1 more)
+    assert new_pair.count("unsupported SPR") == 3
+
+
+def test_unsupported_spr_operand_diagnostics_extract():
+    line = "        /* mfspr r3, 268: unsupported SPR -- no-op */;"
+    match = recompile_game.UNSUPPORTED_SPR_OPERANDS.search(line)
+    assert match is not None
+    assert match.group(1).strip() == "mfspr r3, 268"
+    assert recompile_game.UNSUPPORTED_SPR.search(line)
+
+
+def test_recomp_stats_merges_spr_operand_counters():
+    merged = recomp_stats._merge_operand_counters([
+        {"mfspr r3, 268": 3, "mfspr r4, 269": 1},
+        {"mfspr r3, 268": 2},
+        None,
+    ])
+    assert merged == {"mfspr r3, 268": 5, "mfspr r4, 269": 1}

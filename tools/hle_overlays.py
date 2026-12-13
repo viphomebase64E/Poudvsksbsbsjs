@@ -658,16 +658,42 @@ LIFTER_FALLTHROUGH_EMIT_NEW = (
     '                lines.append(f"        /* missing continuation 0x{func.fallthrough_to:08X}: halt */ return;")\n'
 )
 
+LIFTER_SPR_TB_OLD = (
+    "            if spr_field is None:\n"
+    '                return f"/* {mn} {insn.operands}: unsupported SPR -- no-op */;"\n'
+)
+LIFTER_SPR_TB_NEW = (
+    "            # TBL/TBU (SPR 268/269) are the registers the mftb/mftbu aliases\n"
+    "            # below read: the PowerPC architecture defines mftb as mfspr TBL\n"
+    "            # and mftbu as mfspr TBU. The raw encodings therefore produce the\n"
+    "            # same runtime clock reads the aliases emit (one global monotonic\n"
+    "            # timebase; see the mftb comment further down). A WRITE to the\n"
+    "            # time base is not a user-mode operation on the Cell PPU, so\n"
+    "            # mtspr 268/269 stays unsupported and keeps failing the gate\n"
+    "            # loudly instead of being silently dropped.\n"
+    '            if s in ("TBL", "268"):\n'
+    '                if mn == "mfspr":\n'
+    '                    return f"ctx->gpr[{g}] = ppu_timebase_now();"\n'
+    '                return f"/* {mn} {insn.operands}: unsupported SPR -- no-op */;"\n'
+    '            if s in ("TBU", "269"):\n'
+    '                if mn == "mfspr":\n'
+    '                    return f"ctx->gpr[{g}] = (ppu_timebase_now() >> 32);"\n'
+    '                return f"/* {mn} {insn.operands}: unsupported SPR -- no-op */;"\n'
+    "            if spr_field is None:\n"
+    '                return f"/* {mn} {insn.operands}: unsupported SPR -- no-op */;"\n'
+)
+
 LIFTER_FILE_OVERLAYS = (
     FileOverlay(
         path="tools/ppu_lifter.py",
         base_sha256="471c73de98e35df4255cdab7bd6a4bb7cab59c70164565d0453a6281f384947d",
-        patched_sha256="4b3847580572a4a8b575249fd56e2876de0144c2566000784541e69d0a4efc79",
+        patched_sha256="771085b9cc6ecf787f1ef75c79e02d53f3bc3823bef75fb1b43cca579d1c4041",
         replacements=(
             (LIFTER_MCRFS_EMIT_OLD, LIFTER_MCRFS_EMIT_NEW),
             (LIFTER_FALLTHROUGH_REGISTER_OLD, LIFTER_FALLTHROUGH_REGISTER_NEW),
             (LIFTER_FALLTHROUGH_REPAIR_OLD, LIFTER_FALLTHROUGH_REPAIR_NEW),
             (LIFTER_FALLTHROUGH_EMIT_OLD, LIFTER_FALLTHROUGH_EMIT_NEW),
+            (LIFTER_SPR_TB_OLD, LIFTER_SPR_TB_NEW),
         ),
     ),
 )

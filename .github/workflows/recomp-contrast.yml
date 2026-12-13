@@ -461,6 +461,10 @@ jobs:
                 f"functions={ppu.get('functions_emitted', 0)}/{ppu.get('functions_found', 0)}; "
                 f"missing={ppu.get('missing_functions', 0)}; failed_modules={ppu.get('failed_modules', 0)}; "
                 f"TODO={ppu.get('unsupported_instructions', 0)}")
+          spr_ops = ppu.get("unsupported_spr_operands", {})
+          if spr_ops:
+              print("::notice title=Unsupported SPR operands::"
+                    + escape(", ".join(f"{k} x{v}" for k, v in spr_ops.items())))
           print("::notice title=SPU inventory::"
                 f"candidates={spu.get('candidates', 0)}; registered={spu.get('registered', 0)}; "
                 f"unsupported={spu.get('unsupported', 0)}; complete={spu.get('inventory_complete', False)}; "

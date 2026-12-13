@@ -46,6 +46,7 @@ TODO_ADDRESS = re.compile(r"\[addr=0x([0-9A-Fa-f]{8})\]")
 # stream, so the remaining TODO population is genuine unsupported semantics.
 PPU_DATA_MARKER = re.compile(r"/\*\s*ppu-data\s+primary=0x([0-9A-Fa-f]{2})\s*\*/")
 UNSUPPORTED_SPR = re.compile(r"unsupported SPR\s*--\s*no-op", re.IGNORECASE)
+UNSUPPORTED_SPR_OPERANDS = re.compile(r"/\*\s*([^:*]+?):\s*unsupported SPR", re.IGNORECASE)
 CONTINUATION_ADDRESS = re.compile(r"missing continuation\s+(0x[0-9A-Fa-f]+)", re.IGNORECASE)
 # Exact fixed-word ATTN pattern in QEMU's generic PPC decode table at
 # 7223ad1c9ba358d5ead37c5b536061dfe2b3257c. Diagnostic only; not PS3 semantics.
@@ -975,6 +976,7 @@ def scan_lift_output(output_dir: Path, expected_addresses: set[int]) -> dict:
         raise PipelineError("ppu_lifter не создал C/C++-файлы")
     emitted: set[int] = set()
     todo_count = encoded_todo_count = unsupported_spr_count = missing_cont_count = external_count = 0
+    unsupported_spr_operands = Counter()
     todo_mnemonics: Counter[str] = Counter()
     ppu_data_count = 0
     ppu_data_primaries: Counter[str] = Counter()
@@ -1045,8 +1047,12 @@ def scan_lift_output(output_dir: Path, expected_addresses: set[int]) -> dict:
                 for data in PPU_DATA_MARKER.finditer(line):
                     ppu_data_count += 1
                     ppu_data_primaries[f"op{data.group(1).upper()}"] += 1
-                if UNSUPPORTED_SPR.search(line):
+                spr_hit = UNSUPPORTED_SPR.search(line)
+                if spr_hit:
                     unsupported_spr_count += 1
+                    operands = UNSUPPORTED_SPR_OPERANDS.search(line)
+                    if operands:
+                        unsupported_spr_operands[operands.group(1).strip()] += 1
                 continuation = CONTINUATION_ADDRESS.search(line)
                 if continuation:
                     missing_cont_count += 1
@@ -1118,6 +1124,8 @@ def scan_lift_output(output_dir: Path, expected_addresses: set[int]) -> dict:
         "unsupported_instruction_rpcs3_invalid_count": (
             todo_rpcs3_invalid_count if _rpcs3_name is not None else None),
         "unsupported_spr_count": unsupported_spr_count,
+        "unsupported_spr_operands": dict(
+            unsupported_spr_operands.most_common(16)),
         "missing_continuation_count": missing_cont_count,
         "unresolved_external_target_count": external_count,
         "source_files": len(source_files),
@@ -1403,7 +1411,11 @@ def _process_ppu_module(record: dict, module_kind: str, extracted_root: Path,
             suffix = f" ({'; '.join(details)})" if details else ""
             problems.append(f"TODO-инструкций: {metrics['unsupported_instruction_count']}{suffix}")
         if metrics["unsupported_spr_count"]:
-            problems.append(f"неподдержанных SPR: {metrics['unsupported_spr_count']}")
+            detail = metrics.get("unsupported_spr_operands", {})
+            rendered = ", ".join(f"{k} x{v}" for k, v in detail.items()) if detail else ""
+            problems.append(
+                f"неподдержанных SPR: {metrics['unsupported_spr_count']}"
+                + (f" ({rendered})" if rendered else ""))
         if metrics["missing_continuation_count"]:
             problems.append(
                 f"потерянных продолжений: {metrics['missing_continuation_count']}")
