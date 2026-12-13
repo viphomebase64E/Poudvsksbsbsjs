@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Палитра Contrast: тёмный нуар, золото, слоновая кость, фиолет. -->
+<resources>
+    <color name="contrastBgTop">#14121A</color>
+    <color name="contrastBgBottom">#1D1926</color>
+    <color name="contrastCard">#221C2E</color>
+    <color name="contrastGold">#D8B45A</color>
+    <color name="contrastViolet">#7B5CB8</color>
+    <color name="contrastText">#F2ECDD</color>
+    <color name="contrastDim">#9B8FA8</color>
+</resources>

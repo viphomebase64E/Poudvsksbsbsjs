@@ -1,0 +1,602 @@
+package kz.inurasi.contrast;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.util.List;
+
+/**
+ * Лаунчер Contrast: выбор СВОЕГО PKG через SAF → проверка → установка → PLAY.
+ *
+ * Визуальный стиль — свой (нуар/ар-деко Contrast), не копия Ice Age 3:
+ * собственные цвета, заголовок-монограмма, лаконичные карточки. Из Ice Age 3
+ * взята только техника: рисование UI кодом, строки-циклы настроек, фоновые
+ * потоки установки с колбэками на главный поток.
+ *
+ * Процесс пользователя (промпт, раздел 3): SELECT GAME → SAF → автоматическая
+ * проверка (Title ID/Content ID/размер/MD5) → подготовка файлов → PLAY.
+ */
+public class ContrastLauncherActivity extends Activity {
+
+    // ---- Палитра Contrast: тёмный нуар, золото, слоновая кость -------------
+    private static final int COL_BG_TOP = 0xFF14121A;
+    private static final int COL_BG_BOT = 0xFF1D1926;
+    private static final int COL_CARD = 0xFF221C2E;
+    private static final int COL_TEXT = 0xFFF2ECDD;
+    private static final int COL_DIM = 0xFF9B8FA8;
+    private static final int COL_GOLD = 0xFFD8B45A;
+    private static final int COL_VIOLET = 0xFF7B5CB8;
+    private static final int COL_RING = 0x33D8B45A;
+    private static final int COL_GOOD = 0xFF79B98A;
+    private static final int COL_BAD = 0xFFC25B4E;
+
+    private File ext, gameDir, iniFile, logFile;
+    private TextView statusLine, checkLine, phaseLine, gameTitle;
+    private ProgressBar progress;
+    private Button selectBtn, playBtn;
+    private boolean installing = false;
+    private static final int REQ_PICK_PKG = 201;
+
+    private float dp(float v) {
+        return getResources().getDisplayMetrics().density * v;
+    }
+
+    private GradientDrawable pill(int fill, float radiusDp, int strokeDp, int strokeColor) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeDp > 0) {
+            g.setStroke((int) dp(strokeDp), strokeColor);
+        }
+        return g;
+    }
+
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(pill(COL_CARD, 16, 1, COL_RING));
+        int p = (int) dp(14);
+        box.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, (int) dp(10), 0, 0);
+        parent.addView(box, lp);
+        TextView head = new TextView(this);
+        head.setText(title.toUpperCase());
+        head.setTextColor(COL_GOLD);
+        head.setTextSize(12);
+        head.setLetterSpacing(0.18f);
+        box.addView(head);
+        return box;
+    }
+
+    private TextView row(LinearLayout parent, String label, View.OnClickListener click) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextColor(COL_TEXT);
+        t.setTextSize(15);
+        int v = (int) dp(11);
+        t.setPadding(0, v, 0, v);
+        if (click != null) {
+            t.setBackground(pill(0x11000000, 10, 0, 0));
+            t.setOnClickListener(click);
+        }
+        parent.addView(t, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        return t;
+    }
+
+    private void stylePrimary(Button b) {
+        b.setTextColor(0xFF1A1420);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setAllCaps(false);
+        b.setBackground(pill(COL_GOLD, 28, 0, 0));
+        int v = (int) dp(15);
+        b.setPadding(0, v, 0, v);
+    }
+
+    private void styleGhost(Button b) {
+        b.setTextColor(COL_GOLD);
+        b.setAllCaps(false);
+        b.setBackground(pill(0x00000000, 26, 1, COL_GOLD));
+        int v = (int) dp(13);
+        b.setPadding(0, v, 0, v);
+    }
+
+    // ---- жизненный цикл ------------------------------------------------------
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        ext = getExternalFilesDir(null);
+        gameDir = ext == null ? null : new File(ext, "game");
+        iniFile = ext == null ? null : new File(ext, ContrastGame.INI_FILE);
+        logFile = ext == null ? null : new File(ext, "logs/last_run_err.txt");
+        buildUi();
+        if (ext == null) {
+            setStatus("Внешнее хранилище недоступно.", COL_BAD);
+            playBtn.setEnabled(false);
+            selectBtn.setEnabled(false);
+            return;
+        }
+        refreshStatus();
+    }
+
+    /** Есть ли уже подготовленные файлы игры. */
+    private boolean gameReady() {
+        if (gameDir == null) {
+            return false;
+        }
+        File eboot = new File(gameDir, "USRDIR/EBOOT.BIN");
+        File elf = new File(gameDir, "USRDIR/EBOOT.elf");
+        return eboot.isFile() || elf.isFile();
+    }
+
+    private void refreshStatus() {
+        if (gameReady()) {
+            setStatus("Игра подготовлена: " + gameDir.getAbsolutePath(), COL_GOOD);
+            checkLine.setText("Файл проверен при установке. «Проверить файлы» — повторно.");
+            playBtn.setEnabled(true);
+        } else {
+            setStatus("Файл игры не выбран.", COL_DIM);
+            checkLine.setText("Нужен ваш PKG Contrast (NPUB31364).");
+            playBtn.setEnabled(false);
+        }
+    }
+
+    private void setStatus(String text, int color) {
+        statusLine.setText(text);
+        statusLine.setTextColor(color);
+    }
+
+    // ---- UI -------------------------------------------------------------------
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackground(pill(COL_BG_TOP, 0, 0, 0));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) dp(16);
+        root.setPadding(pad, pad, pad, pad);
+        root.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM, new int[]{COL_BG_TOP, COL_BG_BOT}));
+        scroll.addView(root, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        setContentView(scroll);
+
+        // Заголовок: монограмма + имя игры
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(header, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        android.widget.ImageView logo = new android.widget.ImageView(this);
+        logo.setImageResource(R.drawable.contrast_logo);
+        int logoSize = (int) dp(56);
+        header.addView(logo, new LinearLayout.LayoutParams(logoSize, logoSize));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        int titlePad = (int) dp(12);
+        titles.setPadding(titlePad, 0, 0, 0);
+        header.addView(titles, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        gameTitle = new TextView(this);
+        gameTitle.setText("CONTRAST");
+        gameTitle.setTextColor(COL_GOLD);
+        gameTitle.setTextSize(26);
+        gameTitle.setLetterSpacing(0.22f);
+        gameTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        titles.addView(gameTitle);
+        TextView sub = new TextView(this);
+        sub.setText("PlayStation 3 · NPUB31364 · Android Port");
+        sub.setTextColor(COL_DIM);
+        sub.setTextSize(12);
+        sub.setLetterSpacing(0.08f);
+        titles.addView(sub);
+
+        // Карточка «Игра»
+        LinearLayout game = card(root, "Игра");
+        statusLine = new TextView(this);
+        statusLine.setTextSize(15);
+        game.addView(statusLine);
+        checkLine = new TextView(this);
+        checkLine.setTextColor(COL_DIM);
+        checkLine.setTextSize(13);
+        game.addView(checkLine);
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(1000);
+        progress.setVisibility(View.GONE);
+        game.addView(progress, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        phaseLine = new TextView(this);
+        phaseLine.setTextColor(COL_DIM);
+        phaseLine.setTextSize(13);
+        game.addView(phaseLine);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        blp.setMargins(0, (int) dp(12), (int) dp(6), 0);
+        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+        blp2.setMargins((int) dp(6), (int) dp(12), 0, 0);
+        game.addView(buttons);
+        selectBtn = new Button(this);
+        selectBtn.setText("SELECT GAME");
+        styleGhost(selectBtn);
+        buttons.addView(selectBtn, blp);
+        playBtn = new Button(this);
+        playBtn.setText("PLAY");
+        stylePrimary(playBtn);
+        buttons.addView(playBtn, blp2);
+        selectBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pickGameFile();
+            }
+        });
+        playBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(ContrastLauncherActivity.this, ContrastActivity.class));
+            }
+        });
+
+        // Карточка «Графика»
+        LinearLayout gfx = card(root, "Графика");
+        final TextView scaleRow = row(gfx, "", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleRenderScale();
+            }
+        });
+        final TextView qualityRow = row(gfx, "", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleQuality();
+            }
+        });
+        final TextView fpsRow = row(gfx, "", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleFps();
+            }
+        });
+        renderRows.put("scale", scaleRow);
+        renderRows.put("quality", qualityRow);
+        renderRows.put("fps", fpsRow);
+
+        // Карточка «Управление»
+        LinearLayout padCard = card(root, "Управление");
+        final TextView sizeRow = row(padCard, "", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleButtonSize();
+            }
+        });
+        final TextView opacityRow = row(padCard, "", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleOpacity();
+            }
+        });
+        final TextView layoutRow = row(padCard, "", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleLayout();
+            }
+        });
+        renderRows.put("size", sizeRow);
+        renderRows.put("opacity", opacityRow);
+        renderRows.put("layout", layoutRow);
+        row(padCard, "Геймпад: подключается по Bluetooth,\nкнопки сопоставляются автоматически", null)
+                .setTextColor(COL_DIM);
+
+        // Карточка «Диагностика»
+        LinearLayout diag = card(root, "Диагностика");
+        row(diag, "Проверить файлы игры", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                verifyFiles();
+            }
+        });
+        row(diag, "Лог последнего запуска", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showLog();
+            }
+        });
+        TextView version = row(diag, "Версия: " + appVersion(), null);
+        version.setTextColor(COL_DIM);
+
+        renderSettings();
+    }
+
+    private final java.util.Map<String, TextView> renderRows = new java.util.HashMap<>();
+
+    // ---- настройки (contrast.ini) ---------------------------------------------
+
+    private static final String[] SCALES = {"100%", "85%", "75%", "50%"};
+    private static final String[] SCALE_VALUES = {"1.00", "0.85", "0.75", "0.50"};
+    private static final String[] QUALITY = {"Низкое", "Стандарт", "Красивое"};
+    private static final String[] QUALITY_SCALE = {"0.50", "0.75", "1.00"};
+    private static final String[] BTN_SIZES = {"100%", "115%", "130%", "85%"};
+    private static final String[] OPACITIES = {"100%", "75%", "50%"};
+    private static final String[] LAYOUTS = {"простая", "полная"};
+
+    private int indexOf(String value, String[] list, int fallback) {
+        for (int i = 0; i < list.length; i++) {
+            if (list[i].equals(value)) {
+                return i;
+            }
+        }
+        return fallback;
+    }
+
+    private void renderSettings() {
+        String scale = ContrastGame.get(iniFile, "RSX_SCALE", "0.75");
+        renderRows.get("scale").setText("Масштаб рендера: "
+                + SCALES[indexOf(scale, SCALE_VALUES, 2)]);
+        String quality = ContrastGame.get(iniFile, "IC_QUALITY", "1");
+        renderRows.get("quality").setText("Качество: "
+                + QUALITY[indexOf(quality, new String[]{"0", "1", "2"}, 1)]);
+        String fps = ContrastGame.get(iniFile, "IA3_FPS", "1");
+        renderRows.get("fps").setText("Счётчик FPS: " + ("1".equals(fps) ? "вкл" : "выкл"));
+        String size = ContrastGame.get(iniFile, "IA3_TOUCH_SCALE", "100%");
+        renderRows.get("size").setText("Размер кнопок: "
+                + BTN_SIZES[indexOf(size, BTN_SIZES, 0)]);
+        String opacity = ContrastGame.get(iniFile, "IA3_TOUCH_OPACITY", "100%");
+        renderRows.get("opacity").setText("Прозрачность кнопок: "
+                + OPACITIES[indexOf(opacity, OPACITIES, 0)]);
+        String layout = ContrastGame.get(iniFile, "IC_TOUCH_LAYOUT", "простая");
+        renderRows.get("layout").setText("Раскладка: "
+                + LAYOUTS[indexOf(layout, LAYOUTS, 0)]);
+    }
+
+    private void cycleRenderScale() {
+        String scale = ContrastGame.get(iniFile, "RSX_SCALE", "0.75");
+        int next = (indexOf(scale, SCALE_VALUES, 2) + 1) % SCALE_VALUES.length;
+        ContrastGame.set(iniFile, "RSX_SCALE", SCALE_VALUES[next]);
+        renderSettings();
+    }
+
+    private void cycleQuality() {
+        String quality = ContrastGame.get(iniFile, "IC_QUALITY", "1");
+        int next = (indexOf(quality, new String[]{"0", "1", "2"}, 1) + 1) % QUALITY.length;
+        ContrastGame.set(iniFile, "IC_QUALITY", Integer.toString(next));
+        // Качество реально задаёт масштаб рендера — тот же ключ RSX_SCALE
+        ContrastGame.set(iniFile, "RSX_SCALE", QUALITY_SCALE[next]);
+        renderSettings();
+    }
+
+    private void toggleFps() {
+        String fps = ContrastGame.get(iniFile, "IA3_FPS", "1");
+        ContrastGame.set(iniFile, "IA3_FPS", "1".equals(fps) ? "0" : "1");
+        renderSettings();
+    }
+
+    private void cycleButtonSize() {
+        String size = ContrastGame.get(iniFile, "IA3_TOUCH_SCALE", "100%");
+        int next = (indexOf(size, BTN_SIZES, 0) + 1) % BTN_SIZES.length;
+        ContrastGame.set(iniFile, "IA3_TOUCH_SCALE", BTN_SIZES[next]);
+        renderSettings();
+    }
+
+    private void cycleOpacity() {
+        String opacity = ContrastGame.get(iniFile, "IA3_TOUCH_OPACITY", "100%");
+        int next = (indexOf(opacity, OPACITIES, 0) + 1) % OPACITIES.length;
+        ContrastGame.set(iniFile, "IA3_TOUCH_OPACITY", OPACITIES[next]);
+        renderSettings();
+    }
+
+    private void toggleLayout() {
+        String layout = ContrastGame.get(iniFile, "IC_TOUCH_LAYOUT", "простая");
+        int next = (indexOf(layout, LAYOUTS, 0) + 1) % LAYOUTS.length;
+        ContrastGame.set(iniFile, "IC_TOUCH_LAYOUT", LAYOUTS[next]);
+        renderSettings();
+    }
+
+    // ---- выбор файла и установка ----------------------------------------------
+
+    private void pickGameFile() {
+        if (installing) {
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                "application/octet-stream", "application/x-playstation-package", "*/*"});
+        startActivityForResult(intent, REQ_PICK_PKG);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_PICK_PKG || resultCode != RESULT_OK || data == null
+                || data.getData() == null) {
+            return;
+        }
+        final Uri uri = data.getData();
+        String name = queryDisplayName(uri);
+        if (name != null && !name.toLowerCase().endsWith(".pkg")) {
+            setStatus("Это не PKG-файл (" + name + ").", COL_BAD);
+            return;
+        }
+        startInstall(uri, name == null ? "game.pkg" : name);
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try {
+            android.database.Cursor cursor = getContentResolver().query(
+                    uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (cursor != null) {
+                try {
+                    if (cursor.moveToFirst()) {
+                        return cursor.getString(0);
+                    }
+                } finally {
+                    cursor.close();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private void startInstall(final Uri uri, final String displayName) {
+        installing = true;
+        playBtn.setEnabled(false);
+        progress.setVisibility(View.VISIBLE);
+        progress.setProgress(0);
+        phaseLine.setText("Проверяю файл…");
+        setStatus("Файл: " + displayName, COL_TEXT);
+        checkLine.setText("Разбор контейнера…");
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final PkgInstaller.PkgInfo info =
+                            PkgInstaller.inspect(ContrastLauncherActivity.this, uri, displayName);
+                    final List<String> problems = PkgInstaller.quickVerify(info);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!problems.isEmpty()) {
+                                installing = false;
+                                progress.setVisibility(View.GONE);
+                                setStatus("Файл не принят: " + problems.get(0), COL_BAD);
+                                checkLine.setText("Выберите свой PKG Contrast (NPUB31364).");
+                                return;
+                            }
+                            checkLine.setText("Проверки пройдены: " + info.titleId
+                                    + " · " + info.contentId);
+                            runInstallation(uri);
+                        }
+                    });
+                } catch (Exception err) {
+                    final String message = err.getMessage() == null
+                            ? err.toString() : err.getMessage();
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            installing = false;
+                            progress.setVisibility(View.GONE);
+                            setStatus("Не удалось прочитать PKG: " + message, COL_BAD);
+                        }
+                    });
+                }
+            }
+        }, "contrast-inspect").start();
+    }
+
+    private void runInstallation(Uri uri) {
+        PkgInstaller.installAsync(this, uri, gameDir, true, new PkgInstaller.Listener() {
+            private String phase = "";
+
+            @Override
+            public void onPhase(String message) {
+                phase = message;
+                phaseLine.setText(message);
+            }
+
+            @Override
+            public void onProgress(long done, long total) {
+                if (total > 0) {
+                    progress.setProgress((int) (1000L * done / total));
+                    phaseLine.setText(phase + "  " + (done / (1024 * 1024))
+                            + "/" + (total / (1024 * 1024)) + " МБ");
+                }
+            }
+
+            @Override
+            public void onDone(String summary) {
+                installing = false;
+                progress.setVisibility(View.GONE);
+                phaseLine.setText(summary);
+                refreshStatus();
+            }
+
+            @Override
+            public void onError(String message) {
+                installing = false;
+                progress.setVisibility(View.GONE);
+                setStatus("Ошибка: " + message, COL_BAD);
+                phaseLine.setText("Можно повторить: файлы не готовы целиком, "
+                        + "повторная установка продолжит с места обрыва.");
+            }
+        });
+    }
+
+    // ---- диагностика -----------------------------------------------------------
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception unknown) {
+            return "?";
+        }
+    }
+
+    private void verifyFiles() {
+        if (gameDir == null || !gameReady() || installing) {
+            setStatus("Сначала установите игру (SELECT GAME).", COL_DIM);
+            return;
+        }
+        progress.setVisibility(View.VISIBLE);
+        PkgInstaller.verifyInstalledAsync(gameDir, new PkgInstaller.Listener() {
+            @Override
+            public void onPhase(String message) {
+                phaseLine.setText(message);
+            }
+
+            @Override
+            public void onProgress(long done, long total) {
+                if (total > 0) {
+                    progress.setProgress((int) (1000L * done / total));
+                }
+            }
+
+            @Override
+            public void onDone(String summary) {
+                progress.setVisibility(View.GONE);
+                setStatus(summary, COL_GOOD);
+            }
+
+            @Override
+            public void onError(String message) {
+                progress.setVisibility(View.GONE);
+                setStatus(message, COL_BAD);
+            }
+        });
+    }
+
+    private void showLog() {
+        String tail = PkgInstaller.tailLog(logFile, 40);
+        phaseLine.setText(tail == null ? "Логов пока нет." : "Лог: см. ниже");
+        if (tail != null) {
+            android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Лог последнего запуска")
+                    .setMessage(tail)
+                    .setPositiveButton("Закрыть", null)
+                    .create();
+            dialog.show();
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Экран игры — полноэкранный, без заголовка; лаунчер рисует UI кодом. -->
+    <style name="AppTheme" parent="android:Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@color/contrastBgTop</item>
+        <item name="android:colorBackground">@color/contrastBgTop</item>
+    </style>
+</resources>
