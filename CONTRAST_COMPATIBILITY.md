@@ -13,12 +13,13 @@
 | Title ID | `NPUB31364` | сверяется при SELECT GAME (on-device + `pkg_analyzer.py`) |
 | Content ID | `UP4133-NPUB31364_00-CONTRASTGAME0001` | сверяется |
 | Размер PKG | `899578848` байт | сверяется |
-| MD5 PKG | `D9CF42D8E7F824C4730304BA54F095DE` | сверяется при установке |
-| Ревизия PKG / keystream | ожидается «finalized» (retail) | ❌ НЕ подтверждено реальным файлом (auto-detect пробует finalized/debug) |
-| EBOOT формат | retail NPDRM SELF | ❌ НЕ подтверждён; key revision определится на Этапе 1 |
-| APP_VER / версия игры | TBD | заполнить после реального PKG |
-| EBOOT SHA-256 | TBD | заполнить после реального PKG (в `compat/contrast_profiles.json`) |
-| Модули PRX/SPU | TBD | инвентарь после реального PKG |
+| MD5 PKG | `D9CF42D8E7F824C4730304BA54F095DE` | сверяется; реальный файл с ссылки задания дал `DE70FEE391D22C9CD7F2BA61043E662B` — «файл-вариант» (см. ниже) |
+| Ревизия PKG / keystream | retail (finalized) | ✅ подтверждено (`pkg_revision 0x8000`, auto-detect finalized) |
+| EBOOT формат | retail NPDRM SELF | ✅ SELF v2 `key_rev=0x001C` `type=NPDRM` `auth_id=0x1010000001000003`, NPDRM licence 2 (local) |
+| APP_VER / версия игры | из PARAM.SFO реального PKG | ✅ PARAM.SFO разобран (Title/APP_VER валидны — блокеров нет) |
+| EBOOT SHA-256 | TBD | заполнить после успешного лифтинга (в `compat/contrast_profiles.json`) |
+| Модули PRX/SPU | инвентарь реального PKG | PPU 1/1 (EBOOT.BIN); PRX нет; SPU-кандидатов 0 (для ET_EXEC без export-таблицы отсутствие требует отдельного подтверждения) |
+| Данные игры | EDAT-банки `COOKEDPS3/*.XXX.EDAT` (Unreal cooked) | ✅ список SHA-256 посчитан (`contrast-bank-sha256.txt`, эталон для устройства) |
 
 ## Другие версии
 
@@ -35,9 +36,28 @@
 | TECNO Spark Go 1 (arm64, Android 14 Go, 3 GB) | цель проекта; замеры pending |
 | Другие arm64 (Mali/Adreno) | Vulkan-движок генеричен (опыт Ice Age 3); подтверждать тестами |
 
+## Файл-вариант (наблюдение B-017)
+
+Файл по ссылке из задания (проверен только в CI по D2, в песочницу не скачивался):
+идентичность **подтверждена** (Title ID, Content ID, размер 899578848 ровно, PARAM.SFO,
+EBOOT), но MD5 `DE70FEE3…` ≠ эталону `D9CF42D8…` из задания. Режим «вариант» фиксирует
+расхождение в `pkg-report.json → file_variant`; эталон в `config/contrast.json` не меняется.
+Возможны две разные сборки одного титула (например, оригинал PSN и free-сборка).
+
+## Лицензия NPDRM (блокер лифтинга)
+
+EBOOT защищён NPDRM licence 2 (local): klicensee выводится из **личного .rap владельца**
+(16 байт, `rap_to_rif`, RPCS3 `key_vault.cpp`). Без файла лицензии код не расшифровывается —
+обход DRM запрещён условиями проекта и не выполняется. Если файл пользователя — free-сборка
+(NPDRM type 3), расшифровка идёт опубликованным `NP_klic_free` без личных файлов.
+Цепочка готова: `decrypt_self.py --rap` + `rap2rifkey.py` (MIT `SamiEnazi/infamous2-port@bb088e18`)
++ `RAP_KEY` из `RPCS3/rpcs3@4e688e77` (сверяется по `RAP_KEY_SHA256`); selftest NPDRM проходит.
+
 ## Известные ограничения
 
 - До прохождения гейта рекомпиляции (Этап 2) играбельность не утверждается.
+- Данные игры (EDAT) расшифровываются рантаймом (`edat.c`, sidecar `<file>.rifkey`/`PS3_RIF_KEY`);
+  на устройстве потребуется тот же .rap пользователя (SAF, файл не покидает телефон).
 - Настройки графики/управления пишутся в `contrast.ini`; их влияние на игру
   подтверждается вместе с интеграцией рантайма (фаза 3/4).
 - «1–2 минуты до PLAY» — цель; на реальном замере ещё не подтверждена.
