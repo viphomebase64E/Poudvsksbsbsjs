@@ -1057,17 +1057,6 @@ SYSPRX_REG_NEW = (
     '}\n'
 )
 
-PPU_SYSPRX_FILE_OVERLAYS = (
-    FileOverlay(
-        path="runtime/ppu/ppu_sysprx.cpp",
-        base_sha256="b2f95c2e1ea25d20b071915d17247f159aa8147b40669854057946b024891bcb",
-        patched_sha256="72b5e8d72e407f94b09a1c39cad012b78d7b8d9a4ae1afc819f59399eed54209",
-        replacements=(
-            (SYSPRX_IMPL_ANCHOR_OLD, SYSPRX_IMPL_NEW),
-            (SYSPRX_REG_ANCHOR_OLD, SYSPRX_REG_NEW),
-        ),
-    ),
-)
 
 FS_FILE_OVERLAYS = (
     FileOverlay(
@@ -1870,7 +1859,7 @@ s32 sys_prx_register_library(const void* library)
     FileOverlay(
         path="runtime/ppu/ppu_sysprx.cpp",
         base_sha256="162db66a7c9190ad3ca04664c8da34366a1e6449e1d5cd625609779c495112df",
-        patched_sha256="b2f95c2e1ea25d20b071915d17247f159aa8147b40669854057946b024891bcb",
+        patched_sha256="72b5e8d72e407f94b09a1c39cad012b78d7b8d9a4ae1afc819f59399eed54209",
         replacements=(
             (
             r"""    ps3_hle_register_ctx(ps3_compute_nid("sys_time_get_system_time"), "sys_time_get_system_time", sys_time_get_system_time);
@@ -1890,6 +1879,8 @@ s32 sys_prx_register_library(const void* library)
     /* Lightweight mutex family (guards global/singleton init in the CRT). */
 """,
             ),
+            (SYSPRX_IMPL_ANCHOR_OLD, SYSPRX_IMPL_NEW),
+            (SYSPRX_REG_ANCHOR_OLD, SYSPRX_REG_NEW),
         ),
     ),
 )
@@ -3193,7 +3184,6 @@ def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     for spec in OVERLAY_SPECS:
         _apply_file_overlays(root, spec.overlays)
     _apply_file_overlays(root, NET_FILE_OVERLAYS)
-    _apply_file_overlays(root, PPU_SYSPRX_FILE_OVERLAYS)
     _apply_file_overlays(root, FS_FILE_OVERLAYS)
     _apply_file_overlays(root, LIFTER_FILE_OVERLAYS)
     _apply_file_overlays(root, SDK_ANDROID_FILE_OVERLAYS)
