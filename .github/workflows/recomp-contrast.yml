@@ -84,8 +84,7 @@ jobs:
             echo "источник .rap: repository_dispatch payload"
             echo "CONTRAST_RAP_URL=$PAYLOAD_RAP_URL" >> "$GITHUB_ENV"
           else
-            echo "::error::Нужен личный .rap пользователя для NPUB31364 (16 байт): NPDRM EBOOT (licence 2) расшифровывается только лицензией владельца. Задайте secret CONTRAST_RAP_URL или dispatch-input rap_url. Файл никогда не попадает в Git/APK/артефакты (D4)."
-            exit 2
+            echo "::warning::.rap не предоставлен: продолжаем без него. Для сборок с free-лицензией (NPDRM type 3) он не нужен; для licence 2 (как у файла с CDN) понадобится secret CONTRAST_RAP_URL или dispatch-input rap_url (личный файл лицензии пользователя, 16 байт; никогда не попадает в Git/APK/артефакты, D4)."
           fi
 
       - name: Проверка формата ссылки без сетевого обращения
@@ -104,10 +103,13 @@ jobs:
           kind = "MEGA" if ("mega.nz" in url or "mega.co.nz" in url) else "прямой URL"
           print(f"формат ссылки PKG принят ({kind})")
           rap = os.environ.get("CONTRAST_RAP_URL", "")
-          if not rap.startswith(("https://", "http://")) or any(ch.isspace() for ch in rap):
-              print("::error::CONTRAST_RAP_URL должен быть http(s)-URL без пробелов")
-              sys.exit(2)
-          print("формат ссылки .rap принят")
+          if rap:
+              if not rap.startswith(("https://", "http://")) or any(ch.isspace() for ch in rap):
+                  print("::error::CONTRAST_RAP_URL должен быть http(s)-URL без пробелов")
+                  sys.exit(2)
+              print("формат ссылки .rap принят")
+          else:
+              print("::warning::.rap не передан — допустимо для free-лицензии")
           PY
 
       - name: Checkout ps3recomp (зафиксированный commit)
@@ -182,8 +184,9 @@ jobs:
           if not magic_ok or size < 0xC0:
               raise SystemExit(2)
           PY
-          curl -fL --retry 3 --retry-delay 5 --silent --show-error \
-            -o "$RUN_DIR/game/contrast.rap" "$CONTRAST_RAP_URL"
+          if [ -n "$CONTRAST_RAP_URL" ]; then
+            curl -fL --retry 3 --retry-delay 5 --silent --show-error \
+              -o "$RUN_DIR/game/contrast.rap" "$CONTRAST_RAP_URL"
           python3 - <<'PY'
           import os, sys
           p = os.path.join(os.environ["RUN_DIR"], "game", "contrast.rap")
@@ -193,6 +196,9 @@ jobs:
               sys.exit(2)
           print("::notice::личный .rap принят (16 байт; содержимое и хеш не логируются)")
           PY
+          else
+            echo "::notice::.rap не запрашивался — free-лицензионный путь"
+          fi
 
       - name: Анализ PKG (Этап 1)
         id: pkg
@@ -337,7 +343,7 @@ jobs:
             --unfself-tool deps/ps3recomp/tools/unfself.py \
             --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py \
             --keys "$RUNNER_TEMP/contrast-self-keys.txt" \
-            --rap "$RUN_DIR/game/contrast.rap" \
+            $([ -f "$RUN_DIR/game/contrast.rap" ] && echo "--rap $RUN_DIR/game/contrast.rap") \
             --out "$RUN_DIR/recompiled" \
             --jobs 2 2>&1 | tee "$RUN_DIR/recomp-console.log"
 
