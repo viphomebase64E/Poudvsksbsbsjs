@@ -383,7 +383,8 @@ def load_expectations(config_path: Path) -> dict:
 
 
 def analyze_pkg(path: Path, extract_dir: Path | None = None,
-                expected: dict | None = None, want_md5: bool = False) -> dict:
+                expected: dict | None = None, want_md5: bool = False,
+                extract_all: bool = False) -> dict:
     reader = PkgReader(path)
     try:
         reader.parse_table()
@@ -544,7 +545,7 @@ def analyze_pkg(path: Path, extract_dir: Path | None = None,
                 if parts is None:
                     continue
                 relative = "/".join(parts)
-                if relative not in extract_targets:
+                if relative not in extract_targets and not extract_all:
                     continue
                 destination = (root / Path(*parts)).resolve()
                 if destination != root and root not in destination.parents:
@@ -631,6 +632,8 @@ def main(argv=None) -> int:
     parser.add_argument("--json-out", default="pkg-report.json", help="JSON-отчёт")
     parser.add_argument("--extract-dir",
                         help="Извлечь PARAM.SFO, EBOOT, PRX и standalone SPU-кандидаты")
+    parser.add_argument("--extract-all", action="store_true",
+                        help="Извлечь ВСЕ безопасные записи PKG (не только модули)")
     parser.add_argument("--expect-config",
                         help="JSON с ожиданиями игры (config/contrast.json)")
     parser.add_argument("--md5", action="store_true",
@@ -646,7 +649,8 @@ def main(argv=None) -> int:
             if not source.is_file():
                 raise FileNotFoundError(f"файл PKG не найден: {source}")
             print(f"[pkg] Исследование {source.name} ({source.stat().st_size} байт)")
-            reports.append(analyze_pkg(source, extract_dir, expected, args.md5))
+            reports.append(analyze_pkg(source, extract_dir, expected, args.md5,
+                                       extract_all=args.extract_all))
     except (OSError, ValueError, struct.error) as exc:
         print(f"[pkg] Ошибка: {exc}", file=sys.stderr)
         return 2

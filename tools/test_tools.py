@@ -1789,3 +1789,52 @@ def test_contrast_config_matches_task_constants_without_urls():
             if key.endswith("_url") or "key" in key.lower() and key != "title_id":
                 assert key in ("notes",), f"приватное поле {key} в публичном конфиге"
     assert "MEGA_LINK" not in json.dumps(config)
+
+
+def test_pkg_extract_all_mode_writes_every_safe_entry(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+        "USRDIR/DATA/BANK.000": b"bank-bytes",
+        "../evil.txt": b"hostile",
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    only = tmp_path / "only-modules"
+    report = pka.analyze_pkg(pkg, extract_dir=only)
+    assert not (only / "USRDIR/DATA/BANK.000").exists()
+    full = tmp_path / "everything"
+    report2 = pka.analyze_pkg(pkg, extract_dir=full, extract_all=True)
+    assert (full / "USRDIR/DATA/BANK.000").read_bytes() == b"bank-bytes"
+    assert (full / "PARAM.SFO").is_file()
+    # враждебное имя не извлекается и в режиме extract_all
+    assert not list(full.rglob("evil*"))
+    assert report["extraction"]["files"] == 2   # PARAM.SFO + EBOOT (модули)
+    assert report2["extraction"]["files"] == 3  # + банк
+
+
+def test_pkg_report_feeds_recompile_lift_interface(tmp_path):
+    """Отчёт pkg_analyzer принимается входом recompile_game (Stage 2): извлечённые
+    модули проходят safe_extract_record с проверкой SHA-256 из отчёта."""
+    import recompile_game
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    out = tmp_path / "extracted"
+    report = pka.analyze_pkg(pkg, extract_dir=out)
+    assert report["analysis_complete"] is True
+    eboot_record = report["eboot"]
+    resolved = recompile_game.safe_extract_record(eboot_record, out,
+                                                  eboot_record["sha256"])
+    assert resolved.is_file()
+    assert resolved.read_bytes() == CONTRAST_EBOOT
+    # несовпадение хеша — fail-closed
+    try:
+        recompile_game.safe_extract_record(eboot_record, out, "0" * 64)
+    except recompile_game.PipelineError:
+        pass
+    else:
+        raise AssertionError("ожидался PipelineError при несовпадении SHA-256")
