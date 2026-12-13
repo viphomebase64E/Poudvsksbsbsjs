@@ -7,6 +7,8 @@ name: "Recompilation Contrast (PPU/SPU)"
 
 on:
   workflow_dispatch: {}
+  repository_dispatch:
+    types: [contrast-recomp]
   push:
     branches:
       - arena/a4450e6a-poudvsksbsbsjs
@@ -44,18 +46,28 @@ jobs:
       - name: Checkout проекта
         uses: actions/checkout@v7
 
-      - name: Проверка наличия приватной ссылки на PKG
+      - name: Источник ссылки на PKG (secret предпочтителен)
+        id: pkg-url
         env:
-          CONTRAST_PKG_URL: ${{ secrets.CONTRAST_PKG_URL }}
+          SECRET_URL: ${{ secrets.CONTRAST_PKG_URL }}
+          PAYLOAD_URL: ${{ github.event.client_payload.pkg_url }}
         run: |
-          if [ -z "$CONTRAST_PKG_URL" ]; then
-            echo "::error::Добавьте GitHub Actions secret CONTRAST_PKG_URL (ваша ссылка на PKG Contrast; MEGA или https). Ссылка намеренно не хранится в публичном репозитории (D12)."
+          if [ -n "$PAYLOAD_URL" ]; then
+            echo "::add-mask::$PAYLOAD_URL"
+          fi
+          if [ -n "$SECRET_URL" ]; then
+            echo "источник: secret CONTRAST_PKG_URL (D12)"
+            echo "::add-mask::$SECRET_URL"
+            echo "CONTRAST_PKG_URL=$SECRET_URL" >> "$GITHUB_ENV"
+          elif [ -n "$PAYLOAD_URL" ]; then
+            echo "источник: repository_dispatch payload (разовый канал до установки secret)"
+            echo "CONTRAST_PKG_URL=$PAYLOAD_URL" >> "$GITHUB_ENV"
+          else
+            echo "::error::Нет ссылки на PKG: задайте GitHub Actions secret CONTRAST_PKG_URL (ваша ссылка на PKG Contrast; MEGA или https). Ссылка намеренно не хранится в публичном репозитории (D12)."
             exit 2
           fi
 
       - name: Проверка формата ссылки без сетевого обращения
-        env:
-          CONTRAST_PKG_URL: ${{ secrets.CONTRAST_PKG_URL }}
         run: |
           python3 - <<'PY'
           import os, sys
@@ -110,8 +122,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/contrast-recomp-$GITHUB_RUN_ID"
 
       - name: Загрузка PKG пользователя
-        env:
-          CONTRAST_PKG_URL: ${{ secrets.CONTRAST_PKG_URL }}
         run: |
           umask 077
           mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp"
