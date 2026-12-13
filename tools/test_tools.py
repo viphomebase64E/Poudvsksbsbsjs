@@ -1447,3 +1447,345 @@ def test_fs_digest_compare_device_list_mode(tmp_path, capsys):
 def test_fs_digest_compare_requires_a_source():
     with pytest.raises(SystemExit):
         fdc.main(["--iso", "whatever.txt"])
+
+
+# --- Contrast NPUB31364: PS3 PKG (tools/pkg_analyzer.py) ------------------------
+
+import pkg_analyzer as pka
+
+
+def _build_sfo(values: dict) -> bytes:
+    """Синтетический PARAM.SFO (PSF LE) из строки key->str."""
+    items = list(values.items())
+    key_blob = b""
+    key_offsets = []
+    for key, _ in items:
+        key_offsets.append(len(key_blob))
+        key_blob += key.encode("ascii") + b"\x00"
+    key_start = 0x14 + 0x10 * len(items)
+    data_start = key_start + len(key_blob)
+    while data_start % 4:
+        key_blob += b"\x00"
+        data_start += 1
+    rows = b""
+    data_blob = b""
+    for index, (_, value) in enumerate(items):
+        raw = value.encode("utf-8") + b"\x00"
+        rows += struct.pack("<HHIII", key_offsets[index], 0x0204, len(raw), len(raw),
+                            len(data_blob))
+        data_blob += raw
+    header = b"\x00PSF" + struct.pack("<IIII", 0x00000101, key_start, data_start, len(items))
+    return header + rows + key_blob + data_blob
+
+
+def _build_pkg(entries: dict, *, rev=1, pkg_type=1,
+               content_id="UP4133-NPUB31364_00-CONTRASTGAME0001",
+               riv=b"\x00" * 15 + b"\x01", qa=b"\x42" * 16, key=None,
+               kind="finalized") -> bytes:
+    """Синтетический PS3 PKG: таблица+имена+файлы зашифрованы keystream'ом."""
+    items = list(entries.items())
+    name_blob = b"".join(name.encode("ascii") for name, _ in items)
+    table_size = 0x20 * len(items)
+    payload = b"".join(blob for _, blob in items)
+    rows = bytearray()
+    name_cursor = 0
+    file_cursor = table_size + len(name_blob)
+    for name, blob in items:
+        raw_name = name.encode("ascii")
+        rows += struct.pack(">IIQQII", table_size + name_cursor, len(raw_name),
+                            file_cursor, len(blob), 0, 0)
+        name_cursor += len(raw_name)
+        file_cursor += len(blob)
+    plain = bytes(rows) + name_blob + payload
+    use_key = key or pka.PS3_GPKG_KEY
+    ks = pka.generate_keystream(kind, riv, qa, 0, (len(plain) + 15) // 16, key=use_key)
+    enc = bytes(a ^ b for a, b in zip(plain, ks))
+    header = bytearray(0x80)
+    header[0:4] = b"\x7fPKG"
+    struct.pack_into(">HH", header, 4, rev, pkg_type)
+    struct.pack_into(">I", header, 0x14, len(items))
+    struct.pack_into(">Q", header, 0x18, 0x80 + len(enc))
+    struct.pack_into(">Q", header, 0x20, 0x80)
+    struct.pack_into(">Q", header, 0x28, len(enc))
+    cid = content_id.encode("ascii")[:0x30]
+    header[0x30:0x30 + len(cid)] = cid
+    header[0x60:0x70] = qa
+    header[0x70:0x80] = riv
+    return bytes(header) + enc
+
+
+CONTRAST_SFO = {
+    "TITLE_ID": "NPUB31364",
+    "TITLE": "Contrast",
+    "APP_VER": "01.00",
+}
+CONTRAST_EBOOT = b"SCE\x00" + bytes(range(60))
+# ELF32 big-endian, e_machine=0x17 (SPU) — как ждёт iso_analyzer._is_spu_elf
+SPU_ELF_PREFIX = (b"\x7fELF\x01\x02\x01" + b"\x00" * 9 +
+                  b"\x00\x01\x00\x17" + b"\x00" * 44)
+
+
+def test_aes128_block_matches_fips197_vector(monkeypatch):
+    key = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
+    block = bytes.fromhex("00112233445566778899aabbccddeeff")
+    want = bytes.fromhex("69c4e0d86a7b0430d8cdb78070b4c55a")
+    monkeypatch.setattr(pka, "_HAVE_PYCRYPTO", False)  # чистый-python путь
+    assert pka.aes128_encrypt_block(key, block) == want
+    if pka._AES is not None:  # кросс-проверка с pycryptodome, если установлен
+        monkeypatch.setattr(pka, "_HAVE_PYCRYPTO", True)
+        assert pka.aes128_encrypt_block(key, block) == want
+
+
+def test_pkg_reader_parses_finalized_contrast_package():
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+        "USRDIR/DATA/BANK.000": b"bank-data" * 32,
+    })
+    # PkgReader работает с файлом: фикстура пишется во временный файл
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        reader = pka.PkgReader(pka.Path(handle.name))
+        entries = reader.parse_table()
+        assert reader.keystream_kind == "finalized"
+        assert reader.content_id == "UP4133-NPUB31364_00-CONTRASTGAME0001"
+        assert [e.name for e in entries] == [
+            "PARAM.SFO", "USRDIR/EBOOT.BIN", "USRDIR/DATA/BANK.000"]
+        sfo = pka.parse_param_sfo(reader.read_entry(entries[0]))
+        assert sfo["TITLE_ID"] == "NPUB31364"
+        assert reader.read_entry(entries[2], 9) == b"bank-data"
+        # seekable keystream: чтение середины файла совпадает с полным байтом
+        full = reader.read_entry(entries[2])
+        assert reader.read_entry_range(entries[2], 4, 8) == full[4:12]
+        reader.close()
+
+
+def test_pkg_reader_uses_debug_keystream_for_rev0():
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)},
+                      rev=0, kind="debug", qa=b"\x11" * 16)
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        reader = pka.PkgReader(pka.Path(handle.name))
+        entries = reader.parse_table()
+        assert reader.keystream_kind == "debug"
+        assert entries[0].name == "PARAM.SFO"
+        reader.close()
+
+
+def test_pkg_rejects_non_pkg_and_psp_type():
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(b"not a package at all" * 16)
+        handle.flush()
+        try:
+            pka.PkgReader(pka.Path(handle.name))
+        except ValueError as exc:
+            assert "не является PS3 PKG" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для не-PKG")
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)}, pkg_type=2)
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        try:
+            pka.PkgReader(pka.Path(handle.name))
+        except ValueError as exc:
+            assert "PSP" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для pkg_type=2")
+
+
+def test_pkg_truncated_file_is_detected():
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)})[:-64]
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        try:
+            pka.PkgReader(pka.Path(handle.name))
+        except ValueError as exc:
+            assert "обрезан" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для обрезанного PKG")
+
+
+def test_pkg_table_never_decrypts_with_wrong_key():
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)},
+                      key=bytes(range(16)), kind="finalized")
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        reader = pka.PkgReader(pka.Path(handle.name))
+        try:
+            reader.parse_table()
+        except ValueError as exc:
+            assert "не расшифровалась" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для чужого ключа")
+        reader.close()
+
+
+def test_pkg_expectations_match_is_complete(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    import hashlib
+    expected = {
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size": len(blob),
+        "pkg_md5": hashlib.md5(blob).hexdigest(),
+    }
+    report = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert report["analysis_complete"] is True
+    assert report["analysis_blockers"] == []
+    assert report["title_id"] == "NPUB31364"
+    assert report["region"]["value"] == "North America"
+    assert report["verification"]["title_id_ok"] is True
+    assert report["verification"]["content_id_ok"] is True
+    assert report["verification"]["pkg_size_ok"] is True
+    assert report["verification"]["pkg_md5_ok"] is True
+
+
+def test_pkg_expectations_mismatches_become_blockers(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    expected = {
+        "title_id": "NPEB01847",       # другой титул
+        "content_id": "UP4133-NPUB31364_00-WRONGCONTENT01",
+        "pkg_size": len(blob) + 1,
+        "pkg_md5": "0" * 32,
+    }
+    report = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert report["analysis_complete"] is False
+    assert report["verification"]["title_id_ok"] is False
+    assert report["verification"]["content_id_ok"] is False
+    assert report["verification"]["pkg_size_ok"] is False
+    assert report["verification"]["pkg_md5_ok"] is False
+    joined = "; ".join(report["analysis_blockers"])
+    assert "не тот титул" in joined
+    assert "не совпадает" in joined
+    assert "повреждён" in joined
+
+
+def test_pkg_extraction_writes_modules_and_blocks_traversal(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+        "USRDIR/sound.spu.elf": SPU_ELF_PREFIX + b"spu-code",
+        "../evil.txt": b"hostile",
+        "USRDIR/DATA/BANK.000": b"bank",
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    out = tmp_path / "extracted"
+    report = pka.analyze_pkg(pkg, extract_dir=out)
+    assert (out / "PARAM.SFO").is_file()
+    assert (out / "USRDIR/EBOOT.BIN").read_bytes() == CONTRAST_EBOOT
+    assert (out / "USRDIR/sound.spu.elf").is_file()
+    assert report["unsafe_names"] == 1
+    assert not (out / "evil.txt").exists()
+    assert not list(tmp_path.glob("evil.txt"))
+    # обычные data-файлы в Stage 1 не извлекаются — только модули
+    assert not (out / "USRDIR/DATA/BANK.000").exists()
+    assert report["spu_candidates"] and report["spu_candidates"][0]["spu_elf"] is True
+    assert report["eboot"]["kind"].startswith("PS3 SELF/SCE")
+
+
+def test_pkg_analysis_blockers_for_missing_sfo_or_eboot(tmp_path):
+    blob = _build_pkg({"USRDIR/DATA/BANK.000": b"bank"})
+    pkg = tmp_path / "nosfo.pkg"
+    pkg.write_bytes(blob)
+    report = pka.analyze_pkg(pkg)
+    assert report["analysis_complete"] is False
+    assert any("PARAM.SFO" in item for item in report["analysis_blockers"])
+    assert any("EBOOT.BIN" in item for item in report["analysis_blockers"])
+
+    blob2 = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO),
+                        "USRDIR/EBOOT.BIN": b"NOTSELF" + b"\x00" * 64})
+    pkg2 = tmp_path / "badeboot.pkg"
+    pkg2.write_bytes(blob2)
+    report2 = pka.analyze_pkg(pkg2)
+    assert any("неподтверждённый формат" in item for item in report2["analysis_blockers"])
+
+
+def test_pkg_analyzer_cli_end_to_end(tmp_path, capsys):
+    import hashlib
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    config = tmp_path / "contrast.json"
+    config.write_text(json.dumps({
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size_bytes": len(blob),
+        "pkg_md5": hashlib.md5(blob).hexdigest(),
+    }), encoding="utf-8")
+    rc = pka.main([str(pkg), "--expect-config", str(config),
+                   "--out", str(tmp_path / "report.md"),
+                   "--json-out", str(tmp_path / "report.json"),
+                   "--extract-dir", str(tmp_path / "x"), "--md5"])
+    assert rc == 0
+    assert (tmp_path / "report.md").stat().st_size > 0
+    assert json.loads((tmp_path / "report.json").read_text())[0]["analysis_complete"] is True
+
+    # повреждённый PKG (битый MD5) -> exit 1 с блокерами
+    config.write_text(json.dumps({
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size_bytes": len(blob),
+        "pkg_md5": "F" * 32,
+    }), encoding="utf-8")
+    rc = pka.main([str(pkg), "--expect-config", str(config),
+                   "--out", str(tmp_path / "report2.md"),
+                   "--json-out", str(tmp_path / "report2.json")])
+    assert rc == 1
+    # не-PKG -> exit 2
+    bad = tmp_path / "bad.pkg"
+    bad.write_bytes(b"garbage")
+    rc = pka.main([str(bad), "--out", str(tmp_path / "r3.md"),
+                   "--json-out", str(tmp_path / "r3.json")])
+    assert rc == 2
+
+
+def test_safe_entry_parts_rejects_hostile_names():
+    assert pka.safe_entry_parts("USRDIR/EBOOT.BIN") == ["USRDIR", "EBOOT.BIN"]
+    assert pka.safe_entry_parts("USRDIR\\DATA\\A") == ["USRDIR", "DATA", "A"]
+    assert pka.safe_entry_parts("./a//b") == ["a", "b"]
+    assert pka.safe_entry_parts("../evil") is None
+    assert pka.safe_entry_parts("a/../../evil") is None
+    assert pka.safe_entry_parts("/etc/passwd") is None
+    assert pka.safe_entry_parts("C:/windows/x") is None
+    assert pka.safe_entry_parts("..") is None
+    assert pka.safe_entry_parts("   ") is None
+
+
+def test_contrast_config_matches_task_constants_without_urls():
+    config = json.loads((Path(__file__).parents[1] / "config/contrast.json").read_text(encoding="utf-8"))
+    assert config["title_id"] == "NPUB31364"
+    assert config["content_id"] == "UP4133-NPUB31364_00-CONTRASTGAME0001"
+    assert config["pkg_size_bytes"] == 899578848
+    assert config["pkg_md5"] == "D9CF42D8E7F824C4730304BA54F095DE"
+    profile = json.loads((Path(__file__).parents[1] / "compat/contrast_profiles.json").read_text(encoding="utf-8"))
+    for source in (config, *[item for item in profile["profiles"]]):
+        for key, value in source.items():
+            if isinstance(value, str):
+                assert "http" not in value.lower() or key == "notes", f"{key} не должен нести URL"
+            if key.endswith("_url") or "key" in key.lower() and key != "title_id":
+                assert key in ("notes",), f"приватное поле {key} в публичном конфиге"
+    assert "MEGA_LINK" not in json.dumps(config)

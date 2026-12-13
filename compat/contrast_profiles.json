@@ -1,0 +1,17 @@
+{
+  "profiles": [
+    {
+      "name": "npub31364-usa-pkg",
+      "status": "pending-user-file",
+      "title_id": "NPUB31364",
+      "region": "USA",
+      "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+      "pkg_size_bytes": 899578848,
+      "pkg_md5": "D9CF42D8E7F824C4730304BA54F095DE",
+      "eboot_sha256": null,
+      "app_ver": null,
+      "modules": [],
+      "notes": "Заполняется после анализа реального PKG пользователя (Этап 1/2 через CI или on-device). Другие регионы (NPEB/NPJB) и другие версии не считаются совместимыми без отдельной проверки структуры, EBOOT и хешей модулей."
+    }
+  ]
+}
