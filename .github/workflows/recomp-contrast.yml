@@ -136,7 +136,19 @@ jobs:
             echo "::error::PKG не загрузился (файл отсутствует или пуст). Проверьте, что ссылка живая."
             exit 2
           fi
-          echo "загружено: $(stat -c%s "${PKG_FILES[0]}") байт"
+          PKG_PATH="${PKG_FILES[0]}"; export PKG_PATH
+          python3 - <<'PY'
+          import os
+          p = os.environ["PKG_PATH"]
+          size = os.path.getsize(p)
+          with open(p, "rb") as f:
+              head = f.read(16)
+          magic_ok = head[:4] == b"\x7fPKG"
+          level = "notice" if magic_ok else "error"
+          print(f"::{level}::загружено {size} байт; первые байты: {head.hex()}; магия PKG: {'да' if magic_ok else 'НЕТ'}")
+          if not magic_ok or size < 0xC0:
+              raise SystemExit(2)
+          PY
 
       - name: Анализ PKG (Этап 1)
         id: pkg
@@ -147,13 +159,21 @@ jobs:
             echo "Ожидался ровно один PKG; найдено: ${#PKG_FILES[@]}"
             exit 2
           fi
+          set +e
           python tools/pkg_analyzer.py "${PKG_FILES[0]}" \
             --expect-config config/contrast.json \
             --md5 \
             --out docs/PKG_ANALYSIS.md \
             --json-out pkg-report.json \
             --extract-dir "$RUN_DIR/extracted" \
-            --extract-all
+            --extract-all 2>&1 | tee "$RUN_DIR/logs/stage1.log"
+          st=$?
+          set -e
+          if [ $st -ne 0 ]; then
+            echo "::error::Этап 1 завершился кодом $st; хвост вывода:"
+            tail -n 8 "$RUN_DIR/logs/stage1.log" | sed 's/^/::error::/'
+            exit $st
+          fi
           cat docs/PKG_ANALYSIS.md
 
       - name: "SHA-256 банков USRDIR (эталон целостности данных устройства)"
