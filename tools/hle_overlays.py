@@ -713,6 +713,124 @@ LIFTER_FILE_OVERLAYS = (
 # with its verified base->patched sha pair.
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# cellFs (runtime/ppu/ppu_fs.cpp) verified overlay: the two silent CELL_OK
+# placeholders in the fs registry become real host-backed implementations.
+# cellFsRmdir mirrors cellFsUnlink's guest/host translation and errno mapping;
+# cellFsUtime models the SDK CellFsUtimbuf (two big-endian s64 seconds) with
+# host utime/_utime. Registered already by ppu_fs_register; this overlay fixes
+# BEHAVIOR, and hle_runtime_inventory audits the registry afterwards.
+# ---------------------------------------------------------------------------
+FS_INCLUDE_OLD = (
+    '#include "sdata_decrypt.h"   /* SDATA/EDAT (NPD) decryption for cellFsSdataOpen */\n'
+)
+FS_INCLUDE_NEW = (
+    '#include "sdata_decrypt.h"   /* SDATA/EDAT (NPD) decryption for cellFsSdataOpen */\n'
+    "#ifdef _WIN32\n"
+    "#include <sys/utime.h>    /* _utime/_utimbuf for cellFsUtime */\n"
+    "#else\n"
+    "#include <utime.h>        /* utime/utimbuf for cellFsUtime */\n"
+    "#endif\n"
+)
+FS_RMDIR_OLD = (
+    "static void cellFsRmdir(ppu_context* ctx)  { ctx->gpr[3] = CELL_OK; }\n"
+)
+FS_RMDIR_NEW = (
+    "static void cellFsRmdir(ppu_context* ctx)\n"
+    "{\n"
+    "    /* Real rmdir over the mapped game directory -- the previous one-line\n"
+    "     * CELL_OK lied to the title: callers (save-data rotation, cache\n"
+    "     * refresh) then believed the directory was gone while it stayed on\n"
+    "     * disk, and the next create raced against the leftover tree. */\n"
+    "    const uint32_t address = (uint32_t)ctx->gpr[3];\n"
+    "    if (!address) { ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)CELL_EINVAL; return; }\n"
+    "    if (ppu_vm_size && address >= ppu_vm_size) {\n"
+    "        ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)CELL_EFAULT; return;\n"
+    "    }\n"
+    "    char guest[1024], host[1100];\n"
+    "    guest_strcpy(guest, address, sizeof guest);\n"
+    "    host_path(host, sizeof host, guest);\n"
+    "#ifdef _WIN32\n"
+    "    const int result = _rmdir(host);\n"
+    "#else\n"
+    "    const int result = rmdir(host);\n"
+    "#endif\n"
+    "    uint32_t error = CELL_OK;\n"
+    "    if (result != 0) {\n"
+    "        switch (errno) {\n"
+    "        case ENOENT:    error = CELL_ENOENT; break;\n"
+    "        case ENOTDIR:   error = CELL_ENOTDIR; break;\n"
+    "        case EACCES:    error = CELL_EACCES; break;\n"
+    "        case EPERM:     error = CELL_EPERM; break;\n"
+    "        case EBUSY:     error = CELL_EBUSY; break;\n"
+    "        case ENOTEMPTY: error = CELL_ENOTEMPTY; break;\n"
+    "        case EEXIST:    error = CELL_EEXIST; break;\n"
+    "        default:        error = CELL_EIO; break;\n"
+    "        }\n"
+    "    }\n"
+    "    ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)error;\n"
+    "}\n"
+)
+FS_UTIME_OLD = (
+    "static void cellFsUtime(ppu_context* ctx) { ctx->gpr[3] = CELL_OK; }   /* timestamps are not modelled */\n"
+)
+FS_UTIME_NEW = (
+    "static void cellFsUtime(ppu_context* ctx)\n"
+    "{\n"
+    "    /* cellFsUtime(path, CellFsUtimbuf*): the SDK struct is two big-endian\n"
+    "     * s64 seconds (actime, modtime; sys_fs.h, 16 bytes). Timestamps ARE\n"
+    "     * modelled now -- the old one-line CELL_OK told the title its stamp\n"
+    "     * landed while the host file kept its real mtime, so save browsers\n"
+    "     * sorted by \"modified\" against files that never moved. */\n"
+    "    const uint32_t address = (uint32_t)ctx->gpr[3];\n"
+    "    const uint32_t timep   = (uint32_t)ctx->gpr[4];\n"
+    "    if (!address || !timep) { ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)CELL_EFAULT; return; }\n"
+    "    if (ppu_vm_size && (address >= ppu_vm_size || timep + 16ull > ppu_vm_size)) {\n"
+    "        ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)CELL_EFAULT; return;\n"
+    "    }\n"
+    "    char guest[1024], host[1100];\n"
+    "    guest_strcpy(guest, address, sizeof guest);\n"
+    "    host_path(host, sizeof host, guest);\n"
+    "    const int64_t atime = (int64_t)vm_read64(timep);\n"
+    "    const int64_t mtime = (int64_t)vm_read64(timep + 8);\n"
+    "#ifdef _WIN32\n"
+    "    struct _utimbuf ut;\n"
+    "    ut.actime  = (time_t)atime;\n"
+    "    ut.modtime = (time_t)mtime;\n"
+    "    const int result = _utime(host, &ut);\n"
+    "#else\n"
+    "    struct utimbuf ut;\n"
+    "    ut.actime  = (time_t)atime;\n"
+    "    ut.modtime = (time_t)mtime;\n"
+    "    const int result = utime(host, &ut);\n"
+    "#endif\n"
+    "    uint32_t error = CELL_OK;\n"
+    "    if (result != 0) {\n"
+    "        switch (errno) {\n"
+    "        case ENOENT:  error = CELL_ENOENT; break;\n"
+    "        case ENOTDIR: error = CELL_ENOTDIR; break;\n"
+    "        case EACCES:  error = CELL_EACCES; break;\n"
+    "        case EPERM:   error = CELL_EPERM; break;\n"
+    "        default:      error = CELL_EIO; break;\n"
+    "        }\n"
+    "    }\n"
+    "    ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)error;\n"
+    "}\n"
+)
+
+FS_FILE_OVERLAYS = (
+    FileOverlay(
+        path="runtime/ppu/ppu_fs.cpp",
+        base_sha256="3fb3b32d1dafda42c6aa7bb0271cd6e221e439291c967d7a646441d244e884d1",
+        patched_sha256="0e53b08964abfa7b875fcbb7b7aa54dd9260c39baa8ae5820b87419917da72f7",
+        replacements=(
+            (FS_INCLUDE_OLD, FS_INCLUDE_NEW),
+            (FS_RMDIR_OLD, FS_RMDIR_NEW),
+            (FS_UTIME_OLD, FS_UTIME_NEW),
+        ),
+    ),
+)
+
 SDK_ANDROID_FILE_OVERLAYS = ()   # upstream (soyjxck fork) absorbed the fiber/affinity/pad-touch/audio fixes
 
 
@@ -2703,6 +2821,7 @@ def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     root = Path(ps3recomp_root).resolve()
     for spec in OVERLAY_SPECS:
         _apply_file_overlays(root, spec.overlays)
+    _apply_file_overlays(root, FS_FILE_OVERLAYS)
     _apply_file_overlays(root, LIFTER_FILE_OVERLAYS)
     _apply_file_overlays(root, SDK_ANDROID_FILE_OVERLAYS)
     return HLE_OVERLAY_NIDS

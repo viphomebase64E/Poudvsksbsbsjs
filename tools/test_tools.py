@@ -1032,14 +1032,37 @@ def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
     sysprx.write_text("\n".join(source_lines) + "\n", encoding="utf-8")
     main = root / "templates/project/main.cpp"
     main.parent.mkdir(parents=True, exist_ok=True)
-    main_lines = ["void ppu_sysprx_register(void);", "int main() {"]
+    main_lines = ["void ppu_sysprx_register(void);", "void ppu_fs_register(void);",
+                  "int main() {"]
     if include_boot_call:
         main_lines.append("    ppu_sysprx_register();")
+        main_lines.append("    ppu_fs_register();")
     main_lines.extend(["    return 0;", "}"])
     main.write_text("\n".join(main_lines) + "\n", encoding="utf-8")
+    fs = root / "runtime/ppu/ppu_fs.cpp"
+    fs_registrations = [
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsRmdir"), "cellFsRmdir", cellFsRmdir);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsSdataOpenByFd"), '
+        '"cellFsSdataOpenByFd", cellFsSdataOpenByFd);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsFsync"), "cellFsFsync", cellFsFsync);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsUtime"), "cellFsUtime", cellFsUtime);',
+        '    ps3_hle_register_ctx(0xB1840B53u, "cellFsSdataOpen", cellFsSdataOpen);',
+    ]
+    fs_source_lines = [
+        "static void cellFsRmdir(void* ctx) { (void)ctx; }",
+        "static void cellFsSdataOpenByFd(void* ctx) { (void)ctx; }",
+        "static void cellFsFsync(void* ctx) { (void)ctx; }",
+        "static void cellFsUtime(void* ctx) { (void)ctx; }",
+        "static void cellFsSdataOpen(void* ctx) { (void)ctx; }",
+        'extern "C" void ppu_fs_register(void) {',
+        *fs_registrations,
+        "}",
+    ]
+    fs.write_text("\n".join(fs_source_lines) + "\n", encoding="utf-8")
     cmake = root / "templates/project/CMakeLists.txt"
     cmake.write_text(
-        'set(SOURCES "${PS3RECOMP_DIR}/runtime/ppu/ppu_sysprx.cpp")\n',
+        'set(SOURCES "${PS3RECOMP_DIR}/runtime/ppu/ppu_sysprx.cpp"\n'
+        '            "${PS3RECOMP_DIR}/runtime/ppu/ppu_fs.cpp")\n',
         encoding="utf-8",
     )
 
@@ -1051,9 +1074,12 @@ def test_runtime_hle_inventory_counts_only_wired_audited_implementations(tmp_pat
 
     expected = {
         "15BAE46B", "24A1EA07", "350D454E", "744680A2", "8461E528", "AFF080A4",
+        # audited cellFs registry (round 8): real host-backed handlers.
+        # cellFsSdataOpenByFd (6D3BB15B) stays out: its body is an ENOSYS stub.
+        "2796FDF3", "967A162B", "BEF554A4", "B1840B53",
     }
     assert inventory.complete is True
-    assert inventory.source_registration_count == 7
+    assert inventory.source_registration_count == 12
     assert inventory.nids == expected
     # These two runtime registrations target a generic unconditional-success
     # placeholder and must not make their imports look implemented.

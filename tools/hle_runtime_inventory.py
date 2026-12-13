@@ -1,9 +1,11 @@
 """Audit selected, boot-wired HLE registrations from the pinned ps3recomp runtime.
 
 The generated C handler table does not include context-aware handlers registered
-from C++ runtime code. This module admits only six source-audited registrations
-that are wired into the pinned project template and have non-stub implementations.
-Generic success placeholders (for example ``crt_ok``) are deliberately excluded.
+from C++ runtime code. This module admits only source-audited registrations that are wired into the
+pinned project template and have non-stub implementations: six sysprx handlers
+plus the cellFs registry entries verified in round 8 (real host-backed
+behavior). Generic success placeholders (for example ``crt_ok``,
+``hle_net_zero``) are deliberately excluded.
 """
 from __future__ import annotations
 
@@ -41,8 +43,33 @@ _AUDITED_HANDLERS = {
     "AFF080A4": ("sys_ppu_thread_exit", "hle_ppu_thread_exit"),
 }
 
+# The fs registry (runtime/ppu/ppu_fs.cpp, ppu_fs_register) is the second
+# boot-wired registration surface: it must fully parse like the sysprx one, and
+# only these source-audited, non-placeholder implementations count. The
+# B1840B53 entry is a literal-NID registration (the exported symbol's NID does
+# not hash-match the friendly name), so no name-hash consistency check applies
+# to it -- name and handler still must match exactly.
+# cellFsSdataOpenByFd (6D3BB15B) is registered but its pinned body is still an
+# honest CELL_ENOSYS stub (MSELF member open is not implemented); it stays
+# unresolved until a real implementation lands, per the no-stub policy.
+_AUDITED_FS_HANDLERS = {
+    "2796FDF3": ("cellFsRmdir", "cellFsRmdir"),
+    "967A162B": ("cellFsFsync", "cellFsFsync"),
+    "BEF554A4": ("cellFsUtime", "cellFsUtime"),
+}
+_AUDITED_FS_LITERAL_NIDS = {
+    "B1840B53": ("cellFsSdataOpen", "cellFsSdataOpen"),
+}
+
+# Unconditional-success placeholders: a registration whose target is one of
+# these can never satisfy an audited import, whatever its name claims.
+_PLACEHOLDER_HANDLERS = frozenset({"crt_ok", "hle_net_zero", "hle_net_wouldblock"})
+
 _REGISTRATION_FUNCTION = re.compile(
     r'extern\s+"C"\s+void\s+ppu_sysprx_register\s*\(\s*void\s*\)\s*\{'
+)
+_FS_REGISTRATION_FUNCTION = re.compile(
+    r'extern\s+"C"\s+void\s+ppu_fs_register\s*\(\s*void\s*\)\s*\{'
 )
 _CALL_START = re.compile(r"\bps3_hle_register_ctx\s*\(")
 _REGISTRATION = re.compile(
@@ -114,50 +141,21 @@ def _empty_inventory(errors: list[str], source_registration_count: int = 0) -> R
     return RuntimeHleInventory(frozenset(), source_registration_count, False, tuple(errors))
 
 
-def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
-    """Return only audited, boot-wired context-handler NIDs from ps3_sysprx.
-
-    The whole direct registration list in ``ppu_sysprx_register`` must parse,
-    each allowed handler must match its name/NID/implementation, the template
-    must call the registration function, and CMake must compile the source.
-    Any drift or incomplete evidence fails closed and contributes no NIDs.
-    """
-    source_path = ps3recomp_root / "runtime" / "ppu" / "ppu_sysprx.cpp"
-    main_path = ps3recomp_root / "templates" / "project" / "main.cpp"
-    cmake_path = ps3recomp_root / "templates" / "project" / "CMakeLists.txt"
-    try:
-        raw_source = source_path.read_text(encoding="utf-8")
-        raw_main = main_path.read_text(encoding="utf-8")
-        raw_cmake = cmake_path.read_text(encoding="utf-8")
-    except OSError:
-        return _empty_inventory(["pinned ps3recomp runtime HLE source inventory is unavailable"])
-
-    source = _without_c_comments(raw_source)
-    main = _without_c_comments(raw_main)
-    cmake = raw_cmake
-    errors: list[str] = []
-
-    definitions = list(_REGISTRATION_FUNCTION.finditer(source))
+def _parse_registry(source: str, registry_re, label: str):
+    """Parse one ``ps3_hle_register_ctx`` registry; fail closed on any drift."""
+    definitions = list(registry_re.finditer(source))
     if len(definitions) != 1:
-        return _empty_inventory(["ppu_sysprx_register definition is missing or ambiguous"])
+        return [], 0, [f"{label} definition is missing or ambiguous"]
     definition = definitions[0]
     body = source[definition.end():]
     if not body.rstrip().endswith("}"):
-        return _empty_inventory(["ppu_sysprx_register body is not safely bounded"])
-
+        return [], 0, [f"{label} body is not safely bounded"]
     call_count = len(_CALL_START.findall(body))
     registrations = list(_REGISTRATION.finditer(body))
     if call_count == 0 or call_count != len(registrations):
-        return _empty_inventory(
-            ["ppu_sysprx_register contains an unparsed context-handler registration"],
-            call_count,
-        )
+        return [], call_count, [f"{label} contains an unparsed context-handler registration"]
 
-    if len(re.findall(r"\bppu_sysprx_register\s*\(\s*\)\s*;", main)) != 1:
-        errors.append("template project does not call ppu_sysprx_register exactly once")
-    if cmake.count("runtime/ppu/ppu_sysprx.cpp") != 1:
-        errors.append("template project does not compile ppu_sysprx.cpp exactly once")
-
+    errors: list[str] = []
     parsed: list[_Registration] = []
     definitions_before_registry = source[:definition.start()]
     for match in registrations:
@@ -181,27 +179,98 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
 
     if len(parsed) != call_count:
         errors.append("runtime context-handler registration inventory is incomplete")
+    return parsed, call_count, errors
 
-    allowlist_errors: list[str] = []
-    for nid, (expected_name, expected_handler) in _AUDITED_HANDLERS.items():
+
+def _check_allowlist(parsed: list[_Registration], audited: dict, *,
+                     literal: dict | None = None, hashed_only: frozenset | None = None,
+                     definitions_for_check: str = ""):
+    """Every audited entry must match exactly one non-placeholder registration."""
+    errors: list[str] = []
+    literal = literal or {}
+    hashed_only = hashed_only if hashed_only is not None else frozenset(audited)
+    for nid, (expected_name, expected_handler) in {**audited, **literal}.items():
         matches = [item for item in parsed if item.nid == nid]
         if len(matches) != 1:
-            allowlist_errors.append("an audited runtime HLE registration is missing or duplicated")
+            errors.append("an audited runtime HLE registration is missing or duplicated")
             continue
         item = matches[0]
         if item.name != expected_name or item.handler != expected_handler:
-            allowlist_errors.append("an audited runtime HLE registration changed its name or handler")
-        if compute_ps3_nid(expected_name) != nid:
-            allowlist_errors.append("an audited runtime HLE registration has an inconsistent NID")
-        if item.handler == "crt_ok":
-            allowlist_errors.append("a generic success placeholder cannot satisfy an audited HLE import")
-    errors.extend(allowlist_errors)
+            errors.append("an audited runtime HLE registration changed its name or handler")
+        if nid in hashed_only and compute_ps3_nid(expected_name) != nid:
+            errors.append("an audited runtime HLE registration has an inconsistent NID")
+        if item.handler in _PLACEHOLDER_HANDLERS:
+            errors.append("a generic success placeholder cannot satisfy an audited HLE import")
+        # A one-line ``{ ctx->gpr[3] = CELL_OK; }`` body is a silent-success
+        # placeholder under any name (cellFsRmdir/cellFsUtime shipped exactly
+        # that shape before the round-8 fs overlay).
+        if re.search(
+                rf"\b{re.escape(item.handler)}\s*\([^;{{}}]*\)\s*\{{"
+                rf"\s*ctx->gpr\[3\]\s*=\s*CELL_OK\s*;\s*\}}",
+                definitions_for_check):
+            errors.append("a generic success placeholder cannot satisfy an audited HLE import")
+    return errors
+
+
+def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
+    """Return only audited, boot-wired context-handler NIDs.
+
+    Two registries are parsed: ``ppu_sysprx_register`` (CRT/thread/net) and
+    ``ppu_fs_register`` (cellFs over the game directory). The whole direct
+    registration list of each must parse, every allow-listed handler must match
+    its name/NID/implementation, the template must call both registration
+    functions, and CMake must compile both sources. Any drift or incomplete
+    evidence fails closed and contributes no NIDs.
+    """
+    source_path = ps3recomp_root / "runtime" / "ppu" / "ppu_sysprx.cpp"
+    fs_path = ps3recomp_root / "runtime" / "ppu" / "ppu_fs.cpp"
+    main_path = ps3recomp_root / "templates" / "project" / "main.cpp"
+    cmake_path = ps3recomp_root / "templates" / "project" / "CMakeLists.txt"
+    try:
+        raw_source = source_path.read_text(encoding="utf-8")
+        raw_fs = fs_path.read_text(encoding="utf-8")
+        raw_main = main_path.read_text(encoding="utf-8")
+        raw_cmake = cmake_path.read_text(encoding="utf-8")
+    except OSError:
+        return _empty_inventory(["pinned ps3recomp runtime HLE source inventory is unavailable"])
+
+    source = _without_c_comments(raw_source)
+    fs_source = _without_c_comments(raw_fs)
+    main = _without_c_comments(raw_main)
+    cmake = raw_cmake
+    errors: list[str] = []
+
+    parsed, call_count, parse_errors = _parse_registry(
+        source, _REGISTRATION_FUNCTION, "ppu_sysprx_register")
+    fs_parsed, fs_call_count, fs_parse_errors = _parse_registry(
+        fs_source, _FS_REGISTRATION_FUNCTION, "ppu_fs_register")
+    errors.extend(parse_errors)
+    errors.extend(fs_parse_errors)
+    total_calls = call_count + fs_call_count
+
+    if len(re.findall(r"\bppu_sysprx_register\s*\(\s*\)\s*;", main)) != 1:
+        errors.append("template project does not call ppu_sysprx_register exactly once")
+    if len(re.findall(r"\bppu_fs_register\s*\(\s*\)\s*;", main)) != 1:
+        errors.append("template project does not call ppu_fs_register exactly once")
+    if cmake.count("runtime/ppu/ppu_sysprx.cpp") != 1:
+        errors.append("template project does not compile ppu_sysprx.cpp exactly once")
+    if cmake.count("runtime/ppu/ppu_fs.cpp") != 1:
+        errors.append("template project does not compile ppu_fs.cpp exactly once")
+
+    errors.extend(_check_allowlist(parsed, _AUDITED_HANDLERS,
+                                   definitions_for_check=source))
+    errors.extend(_check_allowlist(
+        fs_parsed, _AUDITED_FS_HANDLERS,
+        literal=_AUDITED_FS_LITERAL_NIDS,
+        hashed_only=frozenset(_AUDITED_FS_HANDLERS),
+        definitions_for_check=fs_source))
 
     if errors:
-        return _empty_inventory(errors, call_count)
+        return _empty_inventory(errors, total_calls)
+    nids = frozenset(_AUDITED_HANDLERS) | frozenset(_AUDITED_FS_HANDLERS) | frozenset(_AUDITED_FS_LITERAL_NIDS)
     return RuntimeHleInventory(
-        nids=frozenset(_AUDITED_HANDLERS),
-        source_registration_count=call_count,
+        nids=nids,
+        source_registration_count=total_calls,
         complete=True,
         errors=(),
     )
