@@ -409,7 +409,8 @@ def load_expectations(config_path: Path) -> dict:
 
 def analyze_pkg(path: Path, extract_dir: Path | None = None,
                 expected: dict | None = None, want_md5: bool = False,
-                extract_all: bool = False) -> dict:
+                extract_all: bool = False,
+                allow_md5_mismatch: bool = False) -> dict:
     reader = PkgReader(path)
     try:
         reader.parse_table()
@@ -552,9 +553,19 @@ def analyze_pkg(path: Path, extract_dir: Path | None = None,
                 verification["pkg_md5_ok"] = (
                     actual_md5 == str(expected["pkg_md5"]).upper())
                 if not verification["pkg_md5_ok"]:
-                    blockers.append(
-                        f"MD5 PKG {actual_md5} не совпадает с ожидаемым "
-                        f"{str(expected['pkg_md5']).upper()} — файл повреждён или не тот")
+                    if allow_md5_mismatch:
+                        # Режим «вариант» (прецедент B-017): файл с
+                        # подтверждённой идентичностью, иной дайджест
+                        # фиксируется как наблюдение, эталон не меняется.
+                        report["file_variant"] = {
+                            "digest_variant": True,
+                            "expected_md5": str(expected["pkg_md5"]).upper(),
+                            "actual_md5": actual_md5,
+                        }
+                    else:
+                        blockers.append(
+                            f"MD5 PKG {actual_md5} не совпадает с ожидаемым "
+                            f"{str(expected['pkg_md5']).upper()} — файл повреждён или не тот")
 
         report["verification"] = verification
         report["analysis_complete"] = bool(
@@ -666,6 +677,9 @@ def main(argv=None) -> int:
     parser.add_argument("--json-out", default="pkg-report.json", help="JSON-отчёт")
     parser.add_argument("--extract-dir",
                         help="Извлечь PARAM.SFO, EBOOT, PRX и standalone SPU-кандидаты")
+    parser.add_argument("--allow-md5-mismatch", action="store_true",
+                        help="режим вариант: идентичность строго, иной MD5 "
+                             "фиксируется в file_variant (эталон не меняется)")
     parser.add_argument("--extract-all", action="store_true",
                         help="Извлечь ВСЕ безопасные записи PKG (не только модули)")
     parser.add_argument("--expect-config",
@@ -684,7 +698,8 @@ def main(argv=None) -> int:
                 raise FileNotFoundError(f"файл PKG не найден: {source}")
             print(f"[pkg] Исследование {source.name} ({source.stat().st_size} байт)")
             reports.append(analyze_pkg(source, extract_dir, expected, args.md5,
-                                       extract_all=args.extract_all))
+                                       extract_all=args.extract_all,
+                                       allow_md5_mismatch=args.allow_md5_mismatch))
     except (OSError, ValueError, struct.error) as exc:
         print(f"[pkg] Ошибка: {exc}", file=sys.stderr)
         return 2

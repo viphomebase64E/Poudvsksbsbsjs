@@ -12,6 +12,10 @@ on:
         description: "Разовый канал до установки secret CONTRAST_PKG_URL (маскируется; secret предпочтителен, D12)"
         required: false
         default: ""
+      file_mode:
+        description: "эталон = строгий MD5 из config/contrast.json; вариант = идентичность строго (Title/Content ID/размер), иной MD5 фиксируется как наблюдение (B-017)"
+        required: false
+        default: "эталон"
   repository_dispatch:
     types: [contrast-recomp]
 
@@ -152,8 +156,14 @@ jobs:
 
       - name: Анализ PKG (Этап 1)
         id: pkg
+        env:
+          FILE_MODE: ${{ inputs.file_mode }}
         run: |
           shopt -s nullglob
+          MODE="${FILE_MODE:-эталон}"
+          MODE_FLAG=""
+          if [ "$MODE" = "вариант" ]; then MODE_FLAG="--allow-md5-mismatch"; fi
+          echo "режим проверки файла: $MODE"
           PKG_FILES=("$RUN_DIR"/game/*.pkg)
           if [ "${#PKG_FILES[@]}" -ne 1 ]; then
             echo "Ожидался ровно один PKG; найдено: ${#PKG_FILES[@]}"
@@ -166,7 +176,7 @@ jobs:
             --out docs/PKG_ANALYSIS.md \
             --json-out pkg-report.json \
             --extract-dir "$RUN_DIR/extracted" \
-            --extract-all 2>&1 | tee "$RUN_DIR/logs/stage1.log"
+            --extract-all $MODE_FLAG 2>&1 | tee "$RUN_DIR/logs/stage1.log"
           st=${PIPESTATUS[0]}
           set -e
           if [ $st -ne 0 ]; then
@@ -175,7 +185,14 @@ jobs:
             exit $st
           fi
           cat docs/PKG_ANALYSIS.md
-
+          python3 - <<'PY'
+          import json
+          rep = json.load(open("pkg-report.json"))
+          rep = rep[0] if isinstance(rep, list) else rep
+          fv = rep.get("file_variant")
+          if fv:
+              print("::warning::Файл-вариант: идентичность подтверждена, MD5 %s != эталону %s (наблюдение зафиксировано, эталон в config не изменён)" % (fv["actual_md5"], fv["expected_md5"]))
+          PY
       - name: "SHA-256 банков USRDIR (эталон целостности данных устройства)"
         if: steps.pkg.outcome == 'success'
         run: |

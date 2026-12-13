@@ -1862,3 +1862,36 @@ def test_pkg_extraction_handles_directory_marker_entries(tmp_path):
         assert (out / "USRDIR/DATA/BANK.000").read_bytes() == b"bank-bytes"
         # маркер-каталог не считается извлечённым файлом
         assert report["extraction"]["files"] == 3  # PARAM.SFO + EBOOT + BANK
+
+
+def test_pkg_variant_mode_records_md5_mismatch_without_blocking(tmp_path):
+    """Режим вариант (B-017): идентичность строго, иной MD5 — наблюдение."""
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    expected = {
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size": len(blob),
+        "pkg_md5": "0" * 32,
+    }
+    # строгий режим — блокер
+    strict = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert strict["analysis_complete"] is False
+    assert any("MD5" in b for b in strict["analysis_blockers"])
+    # режим вариант — наблюдение, анализ завершён
+    variant = pka.analyze_pkg(pkg, expected=expected, want_md5=True,
+                              allow_md5_mismatch=True)
+    assert variant["analysis_complete"] is True
+    assert variant["verification"]["pkg_md5_ok"] is False
+    assert variant["file_variant"]["digest_variant"] is True
+    assert variant["file_variant"]["actual_md5"]
+    # идентичность остаётся строгой и в режиме вариант
+    wrong = dict(expected, title_id="BLES00000")
+    guard = pka.analyze_pkg(pkg, expected=wrong, want_md5=True,
+                            allow_md5_mismatch=True)
+    assert guard["analysis_complete"] is False
+    assert any("не тот титул" in b for b in guard["analysis_blockers"])
