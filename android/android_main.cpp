@@ -345,12 +345,15 @@ extern "C" int SDL_main(int argc, char** argv)
     chmod((logs + "/last_run_err.txt").c_str(), 0666);
     LOGI("files: %s; game log: %s/last_run_err.txt", F.c_str(), logs.c_str());
 
-    apply_ini(F + "/iceage3.ini");
+    // Настройки пишет лаунчер в contrast.ini (iceage3.ini — прежнее имя).
+    if (exists(F + "/contrast.ini")) apply_ini(F + "/contrast.ini");
+    else apply_ini(F + "/iceage3.ini");
 
     const std::string eboot = F + "/game/PS3_GAME/USRDIR/EBOOT.elf";
     if (!exists(eboot)) {
-        fprintf(stderr, "no %s: put your decrypted game/ folder there first "
-                        "(see android/README.md)\n", eboot.c_str());
+        fprintf(stderr, "no %s: install the game in the launcher (SELECT GAME) "
+                        "and enter the password (RAP) there — PLAY decrypts "
+                        "EBOOT.BIN into EBOOT.elf (D8)\n", eboot.c_str());
         LOGE("no %s", eboot.c_str());
         return 1;
     }

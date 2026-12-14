@@ -298,6 +298,12 @@ jobs:
           print("::notice::rap2rifkey.py установлен (SamiEnazi/infamous2-port@bb088e18, MIT); RAP_KEY сверен по SHA-256 (RPCS3/rpcs3@4e688e77)")
           PY
           python deps/demons-souls-recomp/tools/decrypt_self.py --selftest
+          # Парный тест D8: C++-порт (тот же код, что JNI в APK) против эталона
+          g++ -O2 -DIA3_INSTALL_TOOL -o "$RUNNER_TEMP/ia3tool" android/native/install_iso.cpp -lz
+          "$RUNNER_TEMP/ia3tool" selftest
+          python tools/test_self_npdrm.py \
+            --ia3tool "$RUNNER_TEMP/ia3tool" \
+            --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py
 
       - name: Получение SELF-ключей во временный каталог runner
         run: |
@@ -410,7 +416,11 @@ jobs:
           LIBCXX=$NDK/toolchains/llvm/prebuilt/$IA3_NDK_HOST/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so
           [ -f "$LIBCXX" ] || { echo "::error::нет libc++_shared.so"; exit 2; }
           cp -f "$LIBCXX" "$J/"
-          # libia3install.so НЕ нужен: PkgInstaller контраста — чистый Java (D11).
+          # libia3install.so — D8-дешифратор EBOOT.BIN → EBOOT.elf личным
+          # .rap владельца (D17); тот же код проходит парный тест
+          # tools/test_self_npdrm.py на этом же ране.
+          [ -f "$IA3_BUILD/libia3install.so" ] || { echo "::error::нет libia3install.so (D8)"; exit 2; }
+          "$STRIP" --strip-debug -o "$J/libia3install.so" "$IA3_BUILD/libia3install.so"
           # SDL Java-слой (org.libsdl.app) копируется сюда же из базового дерева.
           SDL_JAVA="$ROOT/android/app/src/main/java/org/libsdl/app"
           [ -d "$SDL_JAVA" ] || { echo "::error::нет SDL Java слоя (build_deps.sh)"; exit 2; }

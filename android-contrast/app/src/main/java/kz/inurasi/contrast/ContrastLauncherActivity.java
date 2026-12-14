@@ -18,6 +18,7 @@ import android.widget.TextView;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Лаунчер Contrast: выбор СВОЕГО PKG через SAF → проверка → установка → PLAY.
@@ -50,6 +51,9 @@ public class ContrastLauncherActivity extends Activity {
     private Button selectBtn, playBtn;
     private boolean installing = false;
     private static final int REQ_PICK_PKG = 201;
+    private static final int REQ_PICK_RAP = 202;
+    /** Личный .rap владельца (D17): память + files/exdata (0600), не логи. */
+    private byte[] rapBytes;
 
     private float dp(float v) {
         return getResources().getDisplayMetrics().density * v;
@@ -126,6 +130,7 @@ public class ContrastLauncherActivity extends Activity {
         gameDir = ext == null ? null : new File(ext, "game");
         iniFile = ext == null ? null : new File(ext, ContrastGame.INI_FILE);
         logFile = ext == null ? null : new File(ext, "logs/last_run_err.txt");
+        rapBytes = ext == null ? null : readRapFile();
         buildUi();
         if (ext == null) {
             setStatus("Внешнее хранилище недоступно.", COL_BAD);
@@ -138,18 +143,27 @@ public class ContrastLauncherActivity extends Activity {
 
     /** Есть ли уже подготовленные файлы игры. */
     private boolean gameReady() {
-        if (gameDir == null) {
-            return false;
-        }
-        File eboot = new File(gameDir, "USRDIR/EBOOT.BIN");
-        File elf = new File(gameDir, "USRDIR/EBOOT.elf");
-        return eboot.isFile() || elf.isFile();
+        return ebootElf().isFile();
+    }
+
+    /** EBOOT.BIN — распакованный, но ещё зашифрованный (до D8). */
+    private File ebootBin() {
+        return new File(gameDir, "PS3_GAME/USRDIR/EBOOT.BIN");
+    }
+
+    /** EBOOT.elf — расшифрованный (D8), его грузит нативный рантайм. */
+    private File ebootElf() {
+        return new File(gameDir, "PS3_GAME/USRDIR/EBOOT.elf");
     }
 
     private void refreshStatus() {
-        if (gameReady()) {
+        if (ebootElf().isFile()) {
             setStatus("Игра подготовлена: " + gameDir.getAbsolutePath(), COL_GOOD);
             checkLine.setText("Файл проверен при установке. «Проверить файлы» — повторно.");
+            playBtn.setEnabled(true);
+        } else if (ebootBin().isFile()) {
+            setStatus("Установлено. Для запуска нужен пароль (RAP).", COL_GOLD);
+            checkLine.setText("Нажмите PLAY и введите пароль — лицензию владельца (файл .rap).");
             playBtn.setEnabled(true);
         } else {
             setStatus("Файл игры не выбран.", COL_DIM);
@@ -254,7 +268,7 @@ public class ContrastLauncherActivity extends Activity {
         playBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(ContrastLauncherActivity.this, ContrastActivity.class));
+                onBtnPlay();
             }
         });
 
@@ -429,11 +443,24 @@ public class ContrastLauncherActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK_PKG || resultCode != RESULT_OK || data == null
-                || data.getData() == null) {
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
             return;
         }
         final Uri uri = data.getData();
+        if (requestCode == REQ_PICK_RAP) {
+            byte[] rap = readRapBytes(uri);
+            if (rap == null) {
+                setStatus("Не удалось прочитать .rap (нужно ровно 16 байт).", COL_BAD);
+                return;
+            }
+            rapBytes = rap;
+            writeRapFile();
+            runDecryptFlow(true);
+            return;
+        }
+        if (requestCode != REQ_PICK_PKG) {
+            return;
+        }
         String name = queryDisplayName(uri);
         if (name != null && !name.toLowerCase().endsWith(".pkg")) {
             setStatus("Это не PKG-файл (" + name + ").", COL_BAD);
@@ -507,7 +534,10 @@ public class ContrastLauncherActivity extends Activity {
     }
 
     private void runInstallation(Uri uri) {
-        PkgInstaller.installAsync(this, uri, gameDir, true, new PkgInstaller.Listener() {
+        // Раскладка PS3: корень PKG == содержимое PS3_GAME (D12), поэтому
+        // записи USRDIR/… ложатся в game/PS3_GAME/USRDIR/… — ровно там, где
+        // нативный boot берёт EBOOT (android_main.cpp).
+        PkgInstaller.installAsync(this, uri, new File(gameDir, "PS3_GAME"), true, new PkgInstaller.Listener() {
             private String phase = "";
 
             @Override
@@ -544,6 +574,181 @@ public class ContrastLauncherActivity extends Activity {
         });
     }
 
+    // ---- пароль (RAP, D17) и D8-расшифровка ----------------------------------
+
+    private void onBtnPlay() {
+        if (ebootElf().isFile()) {
+            startActivity(new Intent(ContrastLauncherActivity.this, ContrastActivity.class));
+        } else if (ebootBin().isFile()) {
+            showRapDialog();
+        } else {
+            setStatus("Сначала установите игру (SELECT GAME).", COL_DIM);
+        }
+    }
+
+    /** Диалог пароля: hex-ввод или выбор файла .rap (своя лицензия, D17). */
+    private void showRapDialog() {
+        final android.widget.EditText input = new android.widget.EditText(this);
+        input.setHint("32 hex-символа пароля (ваш .rap)");
+        input.setSingleLine(true);
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Пароль (RAP)")
+                .setMessage("Личный файл лицензии владельца (16 байт). "
+                        + "Используется только для расшифровки вашей копии (D17).")
+                .setView(input)
+                .setPositiveButton("Применить", null)
+                .setNeutralButton("Файл .rap…", null)
+                .setNegativeButton("Отмена", null)
+                .create();
+        dialog.show();
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                byte[] rap = parseRapHex(input.getText().toString());
+                if (rap == null) {
+                    input.setError("Нужно 32 hex-символа (16 байт)");
+                    return;
+                }
+                dialog.dismiss();
+                rapBytes = rap;
+                writeRapFile();
+                runDecryptFlow(true);
+            }
+        });
+        dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                startActivityForResult(intent, REQ_PICK_RAP);
+            }
+        });
+    }
+
+    /** D8: расшифровка EBOOT.BIN → EBOOT.elf, затем (опционально) запуск. */
+    private void runDecryptFlow(final boolean startAfter) {
+        if (installing || rapBytes == null || rapBytes.length != 16) {
+            setStatus("Нужен пароль (RAP) — 16 байт.", COL_BAD);
+            return;
+        }
+        installing = true;
+        progress.setVisibility(View.VISIBLE);
+        PkgInstaller.decryptEbootAsync(gameDir, rapBytes, new PkgInstaller.Listener() {
+            @Override
+            public void onPhase(String message) {
+                phaseLine.setText(message);
+            }
+
+            @Override
+            public void onProgress(long done, long total) {
+            }
+
+            @Override
+            public void onDone(String summary) {
+                installing = false;
+                progress.setVisibility(View.GONE);
+                phaseLine.setText(summary);
+                refreshStatus();
+                if (startAfter) {
+                    startActivity(new Intent(ContrastLauncherActivity.this, ContrastActivity.class));
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                installing = false;
+                progress.setVisibility(View.GONE);
+                setStatus(message, COL_BAD);
+                phaseLine.setText("Можно повторить: введите пароль ещё раз (PLAY).");
+            }
+        });
+    }
+
+    private static byte[] parseRapHex(String text) {
+        String s = text.trim().toLowerCase(Locale.US).replace(" ", "").replace("0x", "");
+        if (s.length() != 32) {
+            return null;
+        }
+        byte[] out = new byte[16];
+        for (int i = 0; i < 16; i++) {
+            int hi = Character.digit(s.charAt(i * 2), 16);
+            int lo = Character.digit(s.charAt(i * 2 + 1), 16);
+            if (hi < 0 || lo < 0) {
+                return null;
+            }
+            out[i] = (byte) ((hi << 4) | lo);
+        }
+        return out;
+    }
+
+    private File rapFile() {
+        return new File(ext, "exdata/" + ContrastGame.CONTENT_ID + ".rap");
+    }
+
+    private byte[] readRapBytes(Uri uri) {
+        try {
+            java.io.InputStream in = getContentResolver().openInputStream(uri);
+            try {
+                byte[] buf = new byte[17];
+                int n = 0, got;
+                while (n < buf.length && (got = in.read(buf, n, buf.length - n)) > 0) {
+                    n += got;
+                }
+                return n == 16 ? java.util.Arrays.copyOf(buf, 16) : null;
+            } finally {
+                in.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private byte[] readRapFile() {
+        File f = rapFile();
+        if (!f.isFile() || f.length() != 16) {
+            return null;
+        }
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            try {
+                byte[] buf = new byte[16];
+                int n = 0, got;
+                while (n < 16 && (got = in.read(buf, n, 16 - n)) > 0) {
+                    n += got;
+                }
+                return n == 16 ? buf : null;
+            } finally {
+                in.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void writeRapFile() {
+        if (ext == null || rapBytes == null || rapBytes.length != 16) {
+            return;
+        }
+        try {
+            File f = rapFile();
+            //noinspection ResultOfMethodCallIgnored
+            f.getParentFile().mkdirs();
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try {
+                out.write(rapBytes);
+            } finally {
+                out.close();
+            }
+            try {
+                android.system.Os.chmod(f.getAbsolutePath(), 0600);
+            } catch (Exception ignored) {
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     // ---- диагностика -----------------------------------------------------------
 
     private String appVersion() {
@@ -555,12 +760,12 @@ public class ContrastLauncherActivity extends Activity {
     }
 
     private void verifyFiles() {
-        if (gameDir == null || !gameReady() || installing) {
+        if (gameDir == null || installing || !(ebootBin().isFile() || ebootElf().isFile())) {
             setStatus("Сначала установите игру (SELECT GAME).", COL_DIM);
             return;
         }
         progress.setVisibility(View.VISIBLE);
-        PkgInstaller.verifyInstalledAsync(gameDir, new PkgInstaller.Listener() {
+        PkgInstaller.verifyInstalledAsync(new File(gameDir, "PS3_GAME"), new PkgInstaller.Listener() {
             @Override
             public void onPhase(String message) {
                 phaseLine.setText(message);

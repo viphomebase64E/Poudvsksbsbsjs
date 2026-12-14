@@ -185,3 +185,27 @@ QEMU/Linux: SPR 32 не определён). Фиктивные значения
 билд-гейт с диагностикой операндов (recompile_game.py, «неподдержанных SPR»),
 тихая stale-читка не поставляется. Матчинг «mftb raw» (268/269) закрыт ранее
 (оверлей раунда 8).
+
+## D20 (2026-12-14): D8 реализован на устройстве; раскладка on-device — PS3_GAME
+
+- **Решение:** полный цикл на устройстве: лаунчер распаковывает PKG в
+  `files/game/PS3_GAME/…` (корень PKG — содержимое PS3_GAME; записи `USRDIR/…`
+  → `game/PS3_GAME/USRDIR/…` — ровно там, где нативный boot берёт EBOOT),
+  пароль (личный .rap владельца, 16 байт) вводится в приложении (hex-пароль
+  или выбор файла .rap; хранится только в `files/exdata` 0600, маскируется —
+  D17, никаких иных каналов), нативный D8-дешифратор
+  (`install_iso.cpp`/`libia3install.so`, общий с ледяным Installer) расшифровывает
+  `PS3_GAME/USRDIR/EBOOT.BIN → EBOOT.elf` цепочкой decrypt_self.py
+  (rap_to_rif → klicensee → NP_klic_key → метаданные → сегменты) с публичными
+  константами RPCS3 (`ContrastGame.SELF_KEYS_TEXT`, пины key_vault.cpp/.h как
+  в tools/fetch_keys.py). Лаунчер читает `contrast.ini` (натив раньше ждал
+  `iceage3.ini`). Качество кода закрыто парным тестом
+  `tools/test_self_npdrm.py`: ia3tool == decrypt_self.py == ожидаемый ELF
+  байт-в-байт, неверный .rap отклонён (fail-closed); тест встроен в workflow
+  (шаг проверки дешифратора), JNI-секция компилируется с настоящим jni.h,
+  ia3tool selftest покрывает rap_to_rif-векторы эталона.
+- **Причина:** рантайм загружает EBOOT.elf в гостевую память (ppu_load_elf) —
+  без D8 игра не стартует; рассинхрон раскладки (`game/USRDIR` вместо
+  `game/PS3_GAME/USRDIR`, EBOOT.BIN вместо EBOOT.elf, `contrast.ini` против
+  `iceage3.ini`) был причиной ошибки «no …/PS3_GAME/USRDIR/EBOOT.elf» на
+  устройстве. Подделка RAP/RIF и обход активации не выполнялись (D14/D17).

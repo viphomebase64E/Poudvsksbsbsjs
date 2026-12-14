@@ -39,11 +39,29 @@ import javax.crypto.spec.SecretKeySpec;
  *   - «debug» (rev 0): SHA-1-keystream из QA-digest (как RPCS3 PKGLoader).
  *
  * Юридические границы (D14): это открытие контейнера файла пользователя.
- * Никаких RAP/RIF, подделки лицензий и обхода активации здесь нет.
- * Расшифровка SELF/NPDRM (EBOOT.BIN → EBOOT.elf) — отдельный этап (D8),
- * подключается позже; здесь она НЕ имитируется.
+ * Подделки лицензий и обхода активации здесь нет.
+ * Расшифровка SELF/NPDRM (EBOOT.BIN → EBOOT.elf, этап D8) выполняется
+ * ТОЛЬКО личным .rap владельца (D17) через нативный D8-дешифратор
+ * (install_iso.cpp / libia3install.so) с публичными константами RPCS3 —
+ * тем же кодом, что и в CI (парный тест tools/test_self_npdrm.py).
  */
 public final class PkgInstaller {
+
+    static {
+        // D8-дешифратор SELF/NPDRM (общий с ледяным Installer, тот же код
+        // проходит самотест ia3tool selftest и парный тест на CI).
+        System.loadLibrary("ia3install");
+    }
+
+    /**
+     * D8: EBOOT.BIN (NPDRM SELF) → EBOOT.elf. keysText — публичные константы
+     * (ContrastGame.SELF_KEYS_TEXT), rap — личный .rap владельца, ровно
+     * 16 байт (D17). Коды: 0 = успех; 12 = нет SELF-ключа; 13 = расшифровка
+     * не дала корректный ELF (неверный пароль/лицензия); 17 = NPDRM-цепочке
+     * не хватает ключа; прочие — ошибки чтения/записи.
+     */
+    private static native int decryptSelfFile(String inPath, String outPath,
+                                              String keysText, byte[] rap);
 
     /** Публичная константа контейнера retail PS3 PKG (не DRM-ключ титула). */
     static final byte[] PS3_GPKG_KEY = hex("2e7b71d7c9c9a14ea3221f188828b8f8");
@@ -522,7 +540,8 @@ public final class PkgInstaller {
                     }
                     summary = "Готово: извлечено " + written + " файлов, пропущено "
                             + skipped + " (уже готовы)" + (unsafe > 0
-                            ? ", небезопасных имён пропущено: " + unsafe : "");
+                            ? ", небезопасных имён пропущено: " + unsafe : "")
+                            + ". Нажмите PLAY и введите пароль (RAP) для расшифровки EBOOT.";
                 } catch (Throwable t) {
                     error = t.getMessage() == null ? t.toString() : t.getMessage();
                 } finally {
@@ -775,6 +794,57 @@ public final class PkgInstaller {
         } catch (Exception unreadable) {
             return "лог не читается: " + unreadable.getMessage();
         }
+    }
+
+    /**
+     * D8-расшифровка установленного EBOOT.BIN → EBOOT.elf (D17: личный .rap
+     * владельца, 16 байт). Пишет EBOOT.elf рядом с EBOOT.BIN
+     * (game/PS3_GAME/USRDIR/), затем проверяет форму ELF (ia3_check_elf).
+     */
+    public static void decryptEbootAsync(final File gameDir, final byte[] rap,
+                                         final Listener listener) {
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (rap == null || rap.length != 16) {
+                        throw new IOException("нужен пароль (RAP): ровно 16 байт");
+                    }
+                    File bin = new File(gameDir, "PS3_GAME/USRDIR/EBOOT.BIN");
+                    File elf = new File(gameDir, "PS3_GAME/USRDIR/EBOOT.elf");
+                    if (!bin.isFile()) {
+                        throw new IOException("нет " + bin.getAbsolutePath()
+                                + " — сначала установите игру (SELECT GAME)");
+                    }
+                    final String phase = "D8: расшифровка EBOOT.BIN → EBOOT.elf…";
+                    main.post(new Runnable() { @Override public void run() { listener.onPhase(phase); } });
+                    int rc = decryptSelfFile(bin.getAbsolutePath(), elf.getAbsolutePath(),
+                            ContrastGame.SELF_KEYS_TEXT, rap);
+                    if (rc != 0) {
+                        String msg;
+                        switch (rc) {
+                            case 12: msg = "нет SELF-ключа для этой версии EBOOT"; break;
+                            case 13: msg = "расшифровка не дала корректный ELF — неверный пароль (RAP)?"; break;
+                            case 17: msg = "NPDRM-цепочке не хватает ключа (конфигурация D8)"; break;
+                            default: msg = "ошибка D8-дешифратора (код " + rc + ")";
+                        }
+                        // EBOOT.elf пишется только атомарно (tmp → rename), при
+                        // ошибке его не было и нет — прежний файл не трогаем.
+                        throw new IOException(msg);
+                    }
+                    final String done = "EBOOT.elf готов (" + elf.length() + " байт) — игра готова к запуску.";
+                    main.post(new Runnable() { @Override public void run() { listener.onDone(done); } });
+                } catch (final Exception error) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            listener.onError("Ошибка: " + error.getMessage());
+                        }
+                    });
+                }
+            }
+        }, "pkg-decrypt").start();
     }
 
     /** Проверка файлов игры (перехэширование по install-state.json). */

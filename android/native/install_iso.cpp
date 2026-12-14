@@ -20,12 +20,16 @@
  *
  *   IA3_INSTALL_TOOL         plain CLI for host/CI: `selftest`,
  *                            `iso-selftest`, `self-decrypt IN -o OUT --keys
- *                            FILE`, `iso-extract ISO DEST [--movies]`. The
- *                            CI decrypts the title's EBOOT.BIN with this
- *                            tool and compares it byte-for-byte with the
- *                            decrypt_self.py output the lift consumed.
+ *                            FILE [--rap FILE.rap]`, `iso-extract ISO DEST
+ *                            [--movies]`.  The CI decrypts the title's
+ *                            EBOOT.BIN with this tool and compares it
+ *                            byte-for-byte with the decrypt_self.py output
+ *                            the lift consumed.  `--rap` passes the owner's
+ *                            own 16-byte .rap for an NPDRM SELF (decision
+ *                            D17: personal licence only, never forged).
  *   otherwise (__ANDROID__)  the JNI entry points the launcher's Installer
- *                            class calls (install/decrypt/progress).
+ *                            class calls (install/decrypt/progress) and the
+ *                            Contrast PkgInstaller's decryptSelfFile (D8).
  */
 #include <ctype.h>
 #include <errno.h>
@@ -587,6 +591,15 @@ static void keyfile_parse(KeyFile* k, const char* text) {
         if (hex_decode(erk, sk->erk, 32, &l) != 0 || l != 32 ||
             hex_decode(riv, sk->riv, 16, &l) != 0 || l != 16) k->nkeys--;
     }
+    /* the trailing [name] key= block (e.g. rap_key) is finished here too */
+    if (in_block && key[0] && !erk[0] && !riv[0] && k->nnamed < 16) {
+        NamedKey* nk = &k->named[k->nnamed++];
+        snprintf(nk->name, sizeof nk->name, "%s", blockname);
+        size_t l;
+        nk->val = (uint8_t*)malloc(512);
+        if (hex_decode(key, nk->val, 512, &l) != 0) { k->nnamed--; free(nk->val); }
+        else nk->len = l;
+    }
 }
 
 static int keyfile_self_key(const KeyFile* k, const char* ptype, uint32_t rev,
@@ -598,6 +611,13 @@ static int keyfile_self_key(const KeyFile* k, const char* ptype, uint32_t rev,
             return 0;
         }
     return -1;
+}
+
+/* The [name] key= blocks of the key file (NP_klic_key, NP_klic_free, rap_key). */
+static const NamedKey* keyfile_named(const KeyFile* k, const char* name) {
+    for (int i = 0; i < k->nnamed; i++)
+        if (strcmp(k->named[i].name, name) == 0) return &k->named[i];
+    return NULL;
 }
 
 typedef struct {
@@ -655,9 +675,57 @@ static int sce_metadata(const uint8_t* d, size_t dlen, uint64_t off, uint64_t he
     return 0;
 }
 
-/* decrypt_self.py's Self.to_elf: build the ELF in memory. */
+/* rap2rifkey.py's rap_to_rif (the public RPCS3 Crypto/key_vault.cpp
+ * conversion, MIT tools/rap2rifkey.py, SamiEnazi/infamous2-port@bb088e18):
+ * AES-128-ECB decrypt of the owner's .rap under the RAP key, then five
+ * rounds of the P-box / E1 / E2 mixing. Used only for the owner's own
+ * licence file (decision D17), never to forge one. */
+static const uint8_t RIF_PBOX[16] = {
+    0x0C, 0x03, 0x06, 0x04, 0x01, 0x0B, 0x0F, 0x08,
+    0x02, 0x07, 0x00, 0x05, 0x0A, 0x0E, 0x0D, 0x09};
+static const uint8_t RIF_E1[16] = {
+    0xA9, 0x3E, 0x1F, 0xD6, 0x7C, 0x55, 0xA3, 0x29,
+    0xB7, 0x5F, 0xDD, 0xA6, 0x2A, 0x95, 0xC7, 0xA5};
+static const uint8_t RIF_E2[16] = {
+    0x67, 0xD4, 0x5D, 0xA3, 0x29, 0x6D, 0x00, 0x6A,
+    0x4E, 0x7C, 0x53, 0x7B, 0xF5, 0x53, 0x8C, 0x74};
+
+static void rap_to_rif(const uint8_t rap[16], const uint8_t rap_key[16],
+                       uint8_t out[16]) {
+    AesCtx c;
+    aes_key_setup(&c, rap_key, 128);
+    aes_decrypt_block(&c, rap, out);
+    for (int round = 0; round < 5; round++) {
+        int i;
+        for (i = 0; i < 16; i++) {
+            uint8_t p = RIF_PBOX[i];
+            out[p] ^= RIF_E1[p];
+        }
+        for (i = 15; i > 0; i--) {
+            uint8_t p = RIF_PBOX[i], pp = (uint8_t)RIF_PBOX[i - 1];
+            out[p] ^= out[pp];
+        }
+        unsigned o = 0;
+        for (i = 0; i < 16; i++) {
+            uint8_t p = RIF_PBOX[i];
+            unsigned kc = ((unsigned)out[p] - o) & 0xFF;
+            unsigned ec2 = RIF_E2[p];
+            if (o != 1 || kc != 0xFF) {
+                o = (kc < ec2) ? 1u : 0u;
+                out[p] = (uint8_t)((kc - ec2) & 0xFF);
+            } else if (kc == 0xFF) {
+                out[p] = (uint8_t)((kc - ec2) & 0xFF);
+            } else {
+                out[p] = (uint8_t)kc;
+            }
+        }
+    }
+}
+
+/* decrypt_self.py's Self.to_elf: build the ELF in memory.  */
 int ia3_self_decrypt_buffer(const uint8_t* d, size_t dlen, const char* keys_text,
-                            uint8_t** out, size_t* outlen, const char** errmsg) {
+                            uint8_t** out, size_t* outlen, const char** errmsg,
+                            const uint8_t* rap, size_t rap_len) {
     g_err = NULL;
     *errmsg = NULL;
     KeyFile kf;
@@ -703,6 +771,61 @@ int ia3_self_decrypt_buffer(const uint8_t* d, size_t dlen, const char* keys_text
     memcpy(info, d + 0x20 + meta_off, 0x40);
     const char* ptype = program_type_name(program_type);
     if (!(key_revision & KEY_REV_DEBUG)) {
+        /* decrypt_self.py's klicensee(): a PSN SELF (NPDRM) wraps the
+         * metadata key twice more -- klicensee under NP_klic_key (ECB), then
+         * the metadata info under klicensee (CBC, zero IV). Licence 1/2
+         * klicensee comes from the owner's own .rap (rap_to_rif); licence 3
+         * (free) from the published NP_klic_free. A disc SELF has no NPD
+         * control block and skips this entirely. */
+        uint8_t klic[16];
+        int have_klic = 0;
+        uint64_t ctrl_off = be64(d + 0x58), ctrl_size = be64(d + 0x60);
+        if (ctrl_off && ctrl_size && ctrl_off + ctrl_size <= dlen) {
+            const uint8_t* ctrl = d + ctrl_off;
+            const uint8_t* npd = NULL;
+            for (uint64_t i = 0; i + 4 <= ctrl_size; i++)
+                if (memcmp(ctrl + i, "NPD\0", 4) == 0) { npd = ctrl + i; break; }
+            if (npd) {
+                uint64_t ni = (uint64_t)(npd - ctrl);
+                if (ni + 0x40 > ctrl_size) {
+                    *errmsg = "NPDRM control info truncated"; return 17;
+                }
+                uint32_t lic = be32(npd + 8);
+                if (lic == 1 || lic == 2) {
+                    const NamedKey* rk = keyfile_named(&kf, "rap_key");
+                    if (!rap || rap_len != 16 || !rk || rk->len != 16) {
+                        *errmsg = "NPDRM licence 1/2: the owner's .rap (16 bytes) and rap_key are needed";
+                        return 17;
+                    }
+                    rap_to_rif(rap, rk->val, klic);
+                    have_klic = 1;
+                } else if (lic == 3) {
+                    const NamedKey* nk = keyfile_named(&kf, "NP_klic_free");
+                    if (!nk || nk->len != 16) {
+                        *errmsg = "NPDRM licence 3: no NP_klic_free in the key file";
+                        return 17;
+                    }
+                    memcpy(klic, nk->val, 16);
+                    have_klic = 1;
+                } else {
+                    *errmsg = "unknown NPDRM licence type";
+                    return 17;
+                }
+            }
+        }
+        if (have_klic) {
+            const NamedKey* nk = keyfile_named(&kf, "NP_klic_key");
+            if (!nk || nk->len != 16) {
+                *errmsg = "no NP_klic_key in the key file"; return 17;
+            }
+            AesCtx kc;
+            aes_key_setup(&kc, nk->val, 128);
+            uint8_t k[16], zeroiv[16] = {0};
+            aes_decrypt_block(&kc, klic, k);
+            AesCtx c0;
+            aes_key_setup(&c0, k, 128);
+            aes_cbc(&c0, zeroiv, info, 64, info, 1);
+        }
         uint8_t erk[32], riv[16];
         if (keyfile_self_key(&kf, ptype, key_revision, erk, riv) != 0) {
             *errmsg = iso_errstr(12); return 12;
@@ -903,7 +1026,7 @@ static int ia3_self_decrypt_extent(int fd, uint32_t lba, uint32_t size, int prx,
     if (size >= 4 && memcmp(d, "\177ELF", 4) == 0) rc = 14;
     else {
         uint8_t* o = NULL; size_t olen = 0; const char* err = NULL;
-        rc = ia3_self_decrypt_buffer(d, size, kt, &o, &olen, &err);
+        rc = ia3_self_decrypt_buffer(d, size, kt, &o, &olen, &err, NULL, 0);
         if (rc == 0) {
             int bad = ia3_check_elf(o, olen, prx);
             if (bad) rc = bad;
@@ -1000,6 +1123,77 @@ Java_kz_inurasi_iceage3_Installer_selfDecrypt(JNIEnv* env, jclass, jlong h,
     if (in) env->ReleaseStringUTFChars(inIsoPath, in);
     if (outp) env->ReleaseStringUTFChars(outElfPath, outp);
     if (keys) env->ReleaseStringUTFChars(keysPath, keys);
+    return (jint)rc;
+}
+
+/* Contrast (kz.inurasi.contrast): the D8 step -- decrypt the installed
+ * game/PS3_GAME/USRDIR/EBOOT.BIN (an NPDRM SELF) into EBOOT.elf with the
+ * owner's own .rap (decision D17: the licence file of the owner, nothing
+ * else). keysText: the scetool-format public key constants; rap: exactly
+ * 16 bytes or null. Returns 0, the ia3_self_decrypt_buffer code, or 13
+ * (the decrypted ELF does not look right -- wrong licence/password). */
+extern "C" JNIEXPORT jint JNICALL
+Java_kz_inurasi_contrast_PkgInstaller_decryptSelfFile(JNIEnv* env, jclass,
+    jstring inPath, jstring outPath, jstring keysText, jbyteArray rap) {
+    if (!inPath || !outPath || !keysText) return 6;
+    const char* in = env->GetStringUTFChars(inPath, NULL);
+    const char* outp = env->GetStringUTFChars(outPath, NULL);
+    const char* kt = env->GetStringUTFChars(keysText, NULL);
+    uint8_t rapb[16];
+    size_t rap_len = 0;
+    if (rap && env->GetArrayLength(rap) == 16) {
+        env->GetByteArrayRegion(rap, 0, 16, (jbyte*)rapb);
+        rap_len = 16;
+    }
+    int rc = 6;
+    if (in && outp && kt) {
+        FILE* fi = fopen(in, "rb");
+        if (!fi) {
+            rc = 9;
+        } else {
+            uint8_t* d = NULL;
+            size_t dlen = 0, cap = 0;
+            for (;;) {
+                if (dlen + (1u << 20) > cap) {
+                    cap = cap ? cap * 2 : (1u << 20);
+                    uint8_t* q = (uint8_t*)realloc(d, cap);
+                    if (!q) { free(d); fclose(fi); d = NULL; break; }
+                    d = q;
+                }
+                size_t got = fread(d + dlen, 1, cap - dlen, fi);
+                dlen += got;
+                if (got == 0) break;
+            }
+            fclose(fi);
+            if (d) {
+                uint8_t* o = NULL;
+                size_t olen = 0;
+                const char* err = NULL;
+                rc = ia3_self_decrypt_buffer(d, dlen, kt, &o, &olen, &err,
+                                             rap_len ? rapb : NULL, rap_len);
+                if (rc == 0) {
+                    rc = ia3_check_elf(o, olen, 0);
+                    if (rc == 0) {
+                        char tmp[4096];
+                        snprintf(tmp, sizeof tmp, "%s.tmp", outp);
+                        FILE* fo = fopen(tmp, "wb");
+                        if (!fo || fwrite(o, 1, olen, fo) != olen) {
+                            rc = 6;
+                            if (fo) { fclose(fo); unlink(tmp); }
+                        } else {
+                            fclose(fo);
+                            if (rename(tmp, outp) != 0) { unlink(tmp); rc = 6; }
+                        }
+                    }
+                }
+                free(o);
+                free(d);
+            }
+        }
+    }
+    if (in) env->ReleaseStringUTFChars(inPath, in);
+    if (outp) env->ReleaseStringUTFChars(outPath, outp);
+    if (kt) env->ReleaseStringUTFChars(keysText, kt);
     return (jint)rc;
 }
 #endif /* __ANDROID__ */
@@ -1215,6 +1409,28 @@ static int selftest(void) {
     if (memcmp(ct, want256, 16) != 0) { printf("FAIL: AES-256 ECB vector\n"); fail = 1; }
     aes_decrypt_block(&c, ct, rt);
     if (memcmp(rt, pt, 16) != 0) { printf("FAIL: AES-256 ECB round trip\n"); fail = 1; }
+    {   /* rap_to_rif against rap2rifkey.py vectors (synthetic rap_key, not
+         * the real RAP_KEY): rap / key / rif */
+        static const uint8_t vecs[3][3][16] = {
+            {{0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF},
+             {0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F},
+             {0x42,0x06,0x7C,0x36,0xD9,0x8D,0x24,0xA6,0x5A,0xB6,0xBD,0x9B,0xA4,0x6E,0xE0,0xC5}},
+            {{0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,0x00},
+             {0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F},
+             {0xDE,0x35,0x73,0x0E,0x3F,0xB3,0x4F,0xD2,0xEC,0x41,0x3E,0xF8,0x63,0x2C,0x4B,0x3D}},
+            {{0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF,0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF},
+             {0x00,0x01,0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F},
+             {0xA4,0xFE,0xCE,0x8D,0xB4,0x50,0x99,0x11,0xC2,0xB6,0x29,0xFE,0x6B,0x7A,0xE8,0x3F}},
+        };
+        for (int v = 0; v < 3; v++) {
+            uint8_t got[16];
+            rap_to_rif(vecs[v][0], vecs[v][1], got);
+            if (memcmp(got, vecs[v][2], 16) != 0) {
+                printf("FAIL: rap_to_rif vector %d\n", v);
+                fail = 1;
+            }
+        }
+    }
     {
         /* NIST SP800-38A F.5.1 CTR-AES128.Encrypt, blocks 1-2 */
         uint8_t key[16] = {0x2b,0x7e,0x15,0x16,0x28,0xae,0xd2,0xa6,0xab,0xf7,0x15,0x88,0x09,0xcf,0x4f,0x3c};
@@ -1247,7 +1463,7 @@ static int selftest(void) {
         char keytext[512];
         build_fake_self(&blob, &blob_len, &want, &want_len, keytext, sizeof keytext);
         uint8_t* got = NULL; size_t got_len = 0; const char* err = NULL;
-        int rc = ia3_self_decrypt_buffer(blob, blob_len, keytext, &got, &got_len, &err);
+        int rc = ia3_self_decrypt_buffer(blob, blob_len, keytext, &got, &got_len, &err, NULL, 0);
         if (rc != 0) { printf("FAIL: synthetic SELF decrypt: %s (rc=%d)\n", err, rc); fail = 1; }
         else if (got_len != want_len || memcmp(got, want, want_len) != 0) {
             printf("FAIL: synthetic SELF round trip differs (got %zu, want %zu)\n", got_len, want_len);
@@ -1375,7 +1591,7 @@ static int iso_selftest(void) {
     eb = read_all("/tmp/ia3-iso-extract/game/PS3_GAME/USRDIR/EBOOT.BIN", &eb_len);
     if (!eb) { printf("FAIL: extracted EBOOT.BIN unreadable\n"); return 1; }
     uint8_t* got = NULL; size_t got_len = 0; const char* err = NULL;
-    rc = ia3_self_decrypt_buffer(eb, eb_len, keytext, &got, &got_len, &err);
+    rc = ia3_self_decrypt_buffer(eb, eb_len, keytext, &got, &got_len, &err, NULL, 0);
     if (rc || got_len != want_len || memcmp(got, want, want_len) != 0) {
         printf("FAIL: extracted-SELF decrypt (%s, rc=%d)\n", err, rc); fail = 1;
     }
@@ -1415,17 +1631,18 @@ static int iso_selftest(void) {
 int main(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr,
-                "usage: ia3tool selftest | iso-selftest | self-decrypt IN -o OUT --keys FILE | "
+                "usage: ia3tool selftest | iso-selftest | self-decrypt IN -o OUT --keys FILE [--rap FILE] | "
                 "iso-extract ISO DEST [--movies]\n");
         return 2;
     }
     if (strcmp(argv[1], "selftest") == 0) return selftest();
     if (strcmp(argv[1], "iso-selftest") == 0) return iso_selftest();
     if (strcmp(argv[1], "self-decrypt") == 0) {
-        const char* in = NULL, *out = NULL, *keys = NULL;
+        const char* in = NULL, *out = NULL, *keys = NULL, *rap_path = NULL;
         for (int i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "-o") && i + 1 < argc) out = argv[++i];
             else if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[++i];
+            else if (!strcmp(argv[i], "--rap") && i + 1 < argc) rap_path = argv[++i];
             else if (!in) in = argv[i];
         }
         if (!in || !out || !keys) { fprintf(stderr, "self-decrypt needs IN, -o OUT, --keys FILE\n"); return 2; }
@@ -1434,9 +1651,15 @@ int main(int argc, char** argv) {
         if (!d) { fprintf(stderr, "error: cannot read %s\n", in); return 1; }
         char* kt = read_text(keys);
         if (!kt) { fprintf(stderr, "error: cannot read the key file %s\n", keys); return 1; }
+        size_t rap_len = 0;
+        uint8_t* rap = NULL;
+        if (rap_path) {
+            rap = read_all(rap_path, &rap_len);
+            if (!rap || rap_len != 16) { fprintf(stderr, "error: --rap expects a 16-byte .rap file\n"); return 1; }
+        }
         if (dlen >= 4 && memcmp(d, "\177ELF", 4) == 0) { fprintf(stderr, "error: already a plain ELF\n"); return 1; }
         uint8_t* o = NULL; size_t olen = 0; const char* err = NULL;
-        int rc = ia3_self_decrypt_buffer(d, dlen, kt, &o, &olen, &err);
+        int rc = ia3_self_decrypt_buffer(d, dlen, kt, &o, &olen, &err, rap, rap_len);
         if (rc) { fprintf(stderr, "error: %s\n", err ? err : iso_errstr(rc)); return 1; }
         int prx = strlen(in) > 5 && (strcasecmp(in + strlen(in) - 5, ".sprx") == 0 ||
                                      strcasecmp(in + strlen(in) - 4, ".prx") == 0);
