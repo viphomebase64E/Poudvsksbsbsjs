@@ -1624,6 +1624,17 @@ def main() -> int:
             if detail:
                 message += ": " + detail.splitlines()[-1]
             errors.append(message)
+            # Fail-visible per-program facts (the run summary prints manifest
+            # errors as annotations, which is the only reliable channel).
+            for program in spu_result["programs"]:
+                if not isinstance(program, dict) or program.get("status") == "registered":
+                    continue
+                errors.append("SPU program {sha} entry={entry} size={size} status={status}{reason}".format(
+                    sha=str(program.get("sha256", ""))[:8],
+                    entry=hex(program["entry"]) if isinstance(program.get("entry"), int) else "?",
+                    size=program.get("size", "?"),
+                    status=program.get("status", "?"),
+                    reason="; " + str(program.get("reason", "")) if program.get("reason") else ""))
     else:
         spu_result["errors"].append("нет извлечённых ELF для сканирования встроенных SPU-образов")
         errors.append("нет входных ELF для SPU-сканера; отсутствие SPU-кода не подтверждено")
