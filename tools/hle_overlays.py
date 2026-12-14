@@ -3235,6 +3235,185 @@ def _plan_new_file_overlay(root: Path, overlay: FileOverlay,
     return pending
 
 
+# ---------------------------------------------------------------------------
+# The fork runtime side of the HLE handler surface (the Stage 3 link).
+#
+# The pin-side NET/FS/PPU_IMPORTS groups carry the handlers the certified
+# Stage 2 table wires (the 9 NID: cellKbRead, cellOskDialogSetKeyLayoutOption,
+# cellOskDialogSetDeviceMask, cellPngDecExtCreate,
+# cellSpursLFQueueDetachLv2EventQueue, _cellSpursLFQueuePushBody,
+# cellStorageDataImport; plus sys_net_get_sockinfo and the ps3_fs_fd_path fd
+# helper the PRX loader consults). The NDK build compiles the FORK's runtime,
+# so the same handler surface must exist there too (run 49244376263: ld.lld
+# "undefined symbol" for exactly those names at the libmain.so link). The pin
+# pairs anchor on the fork's own content for every file except cellSysutil.c
+# (the fork diverges inside the pin pair's span -- its three insertions are
+# re-based below) and sceNpTrophy.c, which the fork already implements (its
+# trophy-pack sceNpTrophyGetTrophyIcon needs nothing added).
+# ---------------------------------------------------------------------------
+
+HLE_RUNTIME_SDK_SHA256 = {
+    "libs/spurs/cellSpurs.c":
+        ("7bf0c39f4dd54106902a3e633d7d8b235ac540fba89bbff43834307f0b5d94e3",
+         "99e399b7c8c637f772c404c7e2d2069456e35409063083b7f52dc776ea653cd1"),
+    "libs/spurs/cellSpurs.h":
+        ("4827cbb2be53945d19e90b27c87617f9739932a32fdcd0de42ccfd7f9ef63b8c",
+         "fa0e724eaff226d1a8540db5f244c55fce5ef61348353963952a091512875364"),
+    "libs/input/cellKb.c":
+        ("ea28edf70c3e121d6dde0c4b49fd55f9ef241bb6c058ae32a31482151c78699a",
+         "6c50518df9993fa462fe0cba8bbc31027038b5d274f05d50cb09cc98b8586a39"),
+    "libs/input/cellKb.h":
+        ("0fec9ac4f0e9b5b99caf9bcbce44c7864c8a921494454dd04967e237f9b25252",
+         "cbeb6621d3b061571c0b7b666e21a8342920911a6b1a4dbdcd822f266d4ee6a0"),
+    "libs/codec/cellPngDec.c":
+        ("7df1bfed294a2d47a65219d54f0e9a99cc55e1354a82201640508b6b1d69def6",
+         "384ee59cde64777078206a1520ae2a728bef2f655342f926c523983520903b9d"),
+    "libs/codec/cellPngDec.h":
+        ("40ecb52e2ff276f06bdee08c4bc241e83a7133df443b8ab18014b1557ace1ea5",
+         "c61f20512c01592cf94490dc3bb34a06fb89d40ac0309798f82cdc56b8af6fcd"),
+    "libs/misc/cellOskDialog.c":
+        ("612629a305963b38947b66c1bc32b54ce8527c18abb0484472abc17555461fc5",
+         "43579f1e0b32e7f126732ac5cb95303f13f9f9d56b949a23d18ae84d3acedd30"),
+    "libs/misc/cellOskDialog.h":
+        ("3b69dce76561815a5859c0277c5f5390d6f53ee285bf13629921a9704ec94b5d",
+         "86ec54c56053995286f6db3e037ea1801c50c177a99621bbab9d2b88258a3644"),
+    "libs/system/cellSysutil.h":
+        ("06420d5f16c938fc6d64ba53428987409f4c63fa6501d6e29af313a5e186766d",
+         "57e88d120d0dc2a7a341b4dab08bf99b7c7664958ea6b8f06dc8be335117abe0"),
+    "libs/network/sysNet.c":
+        ("a688873af79988400a0b089ac120bc46a2ac4037a55555b88de6124ff8b526cd",
+         "3cba620b7f83c20778b894c35d3f9bf89d6da88055c9081ecedc8bbe3eb9f850"),
+    "runtime/ppu/ppu_fs.cpp":
+        ("46a20b9f8642702ab4d46f7b7a5a6d3043fe8030b9a9b368c0a71785b32b5f33",
+         "bf3a4e661efa70c6f11104cc10e457a7bfa51e5edc94564c83d4bbeb3a979949"),
+    "libs/system/cellSysutil.c":
+        ("d79a7bb78bd25eaa83f9a2a0505f9dbce5d3e0363efc93e91e24afe260426d31",
+         "cc6505939433331c5e7538ea4c10023c31d8e4538045c4c18b829a980a5bab23"),
+    "runtime/ppu/ppu_sysprx.cpp":
+        ("fe109a87645a6dd030552485ccc8b719f4461eaab7f7bdf7fc626e8bf7c06cab",
+         "88212c0f4632cde730af71229fdcfcba2786529330375b6b4c88b678b6e34f4c"),
+}
+
+
+def _pin_pairs(group: tuple, path: str):
+    """The replacement tuples a pin-side group carries for `path`."""
+    for overlay in group:
+        if overlay.path == path:
+            return overlay.replacements
+    raise KeyError(path)
+
+
+def _hle_runtime_cellsysutil_pairs():
+    """Re-base the pin's cellSysutil.c pair onto the fork's file.
+
+    The pin pair is one giant replace with exactly three insertions (the
+    cellFs.h include, the vm_read8/vm_read32 externs, and the
+    cellStorageDataImport handler). The fork's cellSysutil.c diverges inside
+    that span (win32_dirent, ps3_sysutil_language, syscache), so the pin
+    anchor cannot hit; the same three insertions are applied at their fork
+    sites instead (each anchor unique on the fork; the composed handler text
+    is the pin's, byte for byte)."""
+    _, new = _pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/system/cellSysutil.c")[0]
+    start = new.index("/* ---------------------------------------------------------------------------\n"
+                      " * Storage data import")
+    end = new.index("return CELL_OK;", start) + len("return CELL_OK;")
+    storage = new[start:end]
+    return (
+        ('#include "cellSysutil.h"\n#include "ps3emu/guest_call.h"',
+         '#include "cellSysutil.h"\n#include "cellFs.h"\n#include "ps3emu/guest_call.h"'),
+        ('extern void vm_write32(uint64_t addr, uint32_t v);',
+         'extern void vm_write32(uint64_t addr, uint32_t v);\n'
+         'extern uint8_t vm_read8(uint64_t addr);\n'
+         'extern uint32_t vm_read32(uint64_t addr);'),
+        ('    exit(0);\n#ifdef _WIN32\n    return 0;\n#else\n    return NULL;\n#endif\n}',
+         '    exit(0);\n#ifdef _WIN32\n    return 0;\n#else\n    return NULL;\n#endif\n}\n\n'
+         + storage + '\n}'),
+    )
+
+
+def _hle_runtime_sysprx_registry_pair():
+    """The module-registry definition, appended after the RUNTIME overlays.
+
+    include/ps3emu/module.h declares g_ps3_module_registry as "the single
+    global registry instance (defined in exactly one TU)"; the fork tree
+    ships the type and the inline accessors but no definition, and
+    prx_load_by_name resolves modules through it (run 49244376263: ld.lld
+    undefined g_ps3_module_registry). This is that one definition."""
+    anchor = ('ps3_hle_register_ctx(ps3_compute_nid("_sys_spu_printf_finalize"),'
+              '   "_sys_spu_printf_finalize",   sys_spu_printf_finalize);\n}\n')
+    return (anchor,
+            anchor + '\n/* The single global module registry instance '
+            '(include/ps3emu/module.h: "defined in exactly one TU"). */\n'
+            'ps3_module_registry g_ps3_module_registry;\n')
+
+
+HLE_RUNTIME_FILE_OVERLAYS = (
+    FileOverlay(path="libs/spurs/cellSpurs.c",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/spurs/cellSpurs.c"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/spurs/cellSpurs.c"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/spurs/cellSpurs.c")),
+    FileOverlay(path="libs/spurs/cellSpurs.h",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/spurs/cellSpurs.h"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/spurs/cellSpurs.h"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/spurs/cellSpurs.h")),
+    FileOverlay(path="libs/input/cellKb.c",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/input/cellKb.c"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/input/cellKb.c"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/input/cellKb.c")),
+    FileOverlay(path="libs/input/cellKb.h",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/input/cellKb.h"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/input/cellKb.h"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/input/cellKb.h")),
+    FileOverlay(path="libs/codec/cellPngDec.c",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/codec/cellPngDec.c"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/codec/cellPngDec.c"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/codec/cellPngDec.c")),
+    FileOverlay(path="libs/codec/cellPngDec.h",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/codec/cellPngDec.h"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/codec/cellPngDec.h"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/codec/cellPngDec.h")),
+    FileOverlay(path="libs/misc/cellOskDialog.c",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/misc/cellOskDialog.c"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/misc/cellOskDialog.c"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/misc/cellOskDialog.c")),
+    FileOverlay(path="libs/misc/cellOskDialog.h",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/misc/cellOskDialog.h"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/misc/cellOskDialog.h"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/misc/cellOskDialog.h")),
+    FileOverlay(path="libs/system/cellSysutil.h",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/system/cellSysutil.h"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/system/cellSysutil.h"][1],
+                replacements=_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "libs/system/cellSysutil.h")),
+    FileOverlay(path="libs/system/cellSysutil.c",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/system/cellSysutil.c"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/system/cellSysutil.c"][1],
+                replacements=_hle_runtime_cellsysutil_pairs()),
+    # sysNet.c: the pin pairs plus one fork-only plumbing insert -- bionic
+    # (unlike the glibc surfaces the lift fixtures built on) does not pull
+    # <sys/ioctl.h> in transitively, and sys_net_get_sockinfo measures the
+    # host socket's receive queue through ioctl/FIONREAD.
+    FileOverlay(path="libs/network/sysNet.c",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["libs/network/sysNet.c"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["libs/network/sysNet.c"][1],
+                replacements=(*_pin_pairs(NET_FILE_OVERLAYS, "libs/network/sysNet.c"),
+                              ('    #include <sys/time.h>',
+                               '    #include <sys/time.h>\n'
+                               '    #include <sys/ioctl.h>   /* ioctl/FIONREAD -- the recv queue */'))),
+    # ppu_fs.cpp: chained after RUNTIME_COMPAT (fdref) -- FS first, then the
+    # PPU_IMPORTS ByFd handler that sits on the SDATA stub FS creates.
+    FileOverlay(path="runtime/ppu/ppu_fs.cpp",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["runtime/ppu/ppu_fs.cpp"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["runtime/ppu/ppu_fs.cpp"][1],
+                replacements=(*_pin_pairs(FS_FILE_OVERLAYS, "runtime/ppu/ppu_fs.cpp"),
+                              *_pin_pairs(PPU_IMPORTS_FILE_OVERLAYS, "runtime/ppu/ppu_fs.cpp"))),
+    # ppu_sysprx.cpp: chained after the RUNTIME group (the registry
+    # definition lands on that group's final text).
+    FileOverlay(path="runtime/ppu/ppu_sysprx.cpp",
+                base_sha256=HLE_RUNTIME_SDK_SHA256["runtime/ppu/ppu_sysprx.cpp"][0],
+                patched_sha256=HLE_RUNTIME_SDK_SHA256["runtime/ppu/ppu_sysprx.cpp"][1],
+                replacements=(_hle_runtime_sysprx_registry_pair(),)),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -3932,6 +4111,13 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     # this file's exact content (base 4094e411...), so the same verified pairs
     # apply to both trees.
     _apply_file_overlays(root, SPU_LIFTER_FILE_OVERLAYS)
+    # The certified Stage 2 handler surface (the 9 NID, sys_net_get_sockinfo,
+    # the ps3_fs_fd_path helper and the module-registry definition) lives in
+    # the pin-side NET/FS/PPU_IMPORTS groups; the fork build links those
+    # handlers into libmain.so as well (run 49244376263: ld.lld undefined
+    # symbols). ppu_fs.cpp chains on RUNTIME_COMPAT, ppu_sysprx.cpp on
+    # RUNTIME -- see HLE_RUNTIME_SDK_SHA256.
+    _apply_file_overlays(root, HLE_RUNTIME_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -3953,14 +4139,20 @@ def main() -> int:
             # re-check of every post-patch state.
             apply_runtime_sdk_overlays(args.ps3recomp)
             root = Path(args.ps3recomp).resolve()
-            for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS):
-                if _sha256((root / overlay.path).read_bytes()) != overlay.patched_sha256:
+            # Post-patch states: a file several groups touch carries the last
+            # group's state (ppu_fs.cpp: RUNTIME_COMPAT -> FS -> PPU_IMPORTS;
+            # ppu_sysprx.cpp: RUNTIME -> the registry definition).
+            final_states = {}
+            for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
+                            *HLE_RUNTIME_FILE_OVERLAYS):
+                final_states[overlay.path] = overlay.patched_sha256
+            for path, patched in sorted(final_states.items()):
+                if _sha256((root / path).read_bytes()) != patched:
                     raise HleOverlayError(
                         "the runtime SDK overlay is not at its verified "
-                        f"post-patch state ({overlay.path})")
+                        f"post-patch state ({path})")
             print("Verified runtime SDK overlays: "
-                  + ", ".join(o.path for o in (*RUNTIME_FILE_OVERLAYS,
-                                               *RUNTIME_COMPAT_FILE_OVERLAYS)))
+                  + ", ".join(sorted(final_states)))
             return 0
         nids = apply_verified_hle_overlays(args.ps3recomp)
         verify_hle_overlay_runtime(args.ps3recomp)
