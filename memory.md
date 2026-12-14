@@ -53,3 +53,5 @@
 **Баги попутно исправлены:** EOF-флюш keyfile_parse терял последний [name]-блок (rap_key и т.п.) — добавлен; delete старого EBOOT.elf при ошибке убран (не трогать прежний).
 
 **Статус:** изменено: ContrastGame.java, PkgInstaller.java, ContrastLauncherActivity.java, android_main.cpp, install_iso.cpp, workflow, tools/test_self_npdrm.py (новый), DECISIONS.md (D20), CONTRAST_STATUS.md. Следующее: коммит → dispatch полного цикла → Release → пользователь: SELECT GAME → PLAY → ввести пароль (RAP) → игра.
+
+**Доставка:** коммит `af2fa05` → ран **49342115189 SUCCESS** (33 шага; шаг «Проверка SELF-дешифратора и NPDRM-модуля» зелёный — парный тест на CI) → Release **`contrast-beta-af2fa0554a`** (app-release.apk 244 767 084 B, включает libia3install.so). Пользователь: переустановить APK → SELECT GAME → PLAY → ввести пароль (hex .rap 32 символа ИЛИ выбрать файл .rap) → расшифровка → запуск.
