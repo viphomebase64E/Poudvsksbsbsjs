@@ -99,8 +99,9 @@ MIT-upstream rap2rifkey (D17). Отдельный файл .rap не требу�
 2. ~~Сетевой батч (18 BSD)~~ — выполнено (017f830).
 3. ~~SPU: классификатор `.word`~~ — выполнено (8e8c2e6; inventory 5/5).
 4. **Гейт Stage 2 ЗАКРЫТ (ран 49230031490, SUCCESS: TODO=0, unresolved=0,
-   SPU complete)** → Stage 3 (Android Runtime по плану Ice Age, форк
-   soyjxck@7c346c0a). Отчёт — после полного завершения (5 пунктов).
+   SPU complete)** → Stage 3: workflow `build-contrast-apk.yml` (2026-12-16)
+   — полный цикл recomp gate → libmain.so (форк soyjxck@7c346c0a) →
+   подписанный APK android-contrast/. Отчёт — после полного завершения (5 пунктов).
    (`build-contrast-apk.yml`): контрастный лаунчер + PkgInstaller готовы.
 2. Параллельно (не блокируется): Touch Controls + Gamepad в `android-contrast/`
    (перенос логики TouchControls из Ice Age 3).

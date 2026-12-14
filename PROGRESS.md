@@ -442,3 +442,12 @@
   конвейер apply_verified_hle_overlays даёт 14/14 patched-хэшей (проверено).
   Аудит 9 NID в hle_runtime_inventory (nids=49). Тесты: pytest 105/105,
   test_ppu_fs_imports PASS, синтаксис 6/6, скан gen_hle_nids 8/8 (локально).
+
+- **2026-12-16 — Stage 3 запущен: build-contrast-apk.yml (recomp gate → libmain.so → APK).**
+  Полный цикл по плану Ice Age для контраста: PKG-гейт (Этап 1) → лифтинг PPU/SPU →
+  строгий Stage 2 гейт (жёсткая остановка до NDK) → SDL3+glslang arm64 → libmain.so
+  (runtime SDK soyjxck@7c346c0a, оверлеи форка применяет build_so.sh через
+  `tools/hle_overlays.py --target android-runtime`) → jniLibs+SDL Java в
+  android-contrast/ → подписанный release APK (apksigner + zipalign 16 KB) →
+  beta Release `contrast-beta-<sha>`. libia3install.so не требуется: PkgInstaller
+  контраста — чистый Java (D11/D14). SPR-вопрос закрыт (D19).
