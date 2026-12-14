@@ -3922,6 +3922,16 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, SDK_ANDROID_FILE_OVERLAYS)
     _apply_file_overlays(root, RUNTIME_FILE_OVERLAYS)
     _apply_file_overlays(root, RUNTIME_COMPAT_FILE_OVERLAYS)
+    # The NDK build RE-lifts the title's SPU programs at configure time with
+    # PS3RECOMP_DIR's own tools (android/native/CMakeLists.txt:
+    # ps3recomp_generate_spu -> tools/build_spu_workloads.py -> spu_lifter.py),
+    # so the fork's spu_lifter must carry the same data-word classifier as the
+    # lift side: without it every unreachable pool inside an SPU function is
+    # lifted as code and the generated inventory stays incomplete (run
+    # 49241655302: "SPU generation incomplete"). The fork and the pin share
+    # this file's exact content (base 4094e411...), so the same verified pairs
+    # apply to both trees.
+    _apply_file_overlays(root, SPU_LIFTER_FILE_OVERLAYS)
 
 
 def main() -> int:
