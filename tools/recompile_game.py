@@ -1631,13 +1631,18 @@ def main() -> int:
                     continue
                 diagnostics = program.get("diagnostics") if isinstance(program.get("diagnostics"), dict) else {}
                 uns = diagnostics.get("unsupported") if isinstance(diagnostics.get("unsupported"), dict) else {}
-                errors.append("SPU program {sha} entry={entry} size={size} status={status}{reason}{uns}".format(
+                starts = {s for s, _ in diagnostics.get("functions", []) if isinstance(s, int)}
+                want = {x for x in (diagnostics.get("call_targets", []) + diagnostics.get("branch_targets", []))
+                        if isinstance(x, int)}
+                missing = sorted(want - starts)
+                errors.append("SPU program {sha} entry={entry} size={size} status={status}{reason}{uns}{missing}".format(
                     sha=str(program.get("sha256", ""))[:8],
                     entry=hex(program["entry"]) if isinstance(program.get("entry"), int) else "?",
                     size=program.get("size", "?"),
                     status=program.get("status", "?"),
                     reason="; " + str(program.get("reason", "")) if program.get("reason") else "",
-                    uns="; uns=" + ",".join(f"{k}:{v}" for k, v in sorted(uns.items())) if uns else ""))
+                    uns="; uns=" + ",".join(f"{k}:{v}" for k, v in sorted(uns.items())) if uns else "",
+                    missing="; missing=" + ",".join(f"0x{x:X}" for x in missing[:8]) if missing else ""))
     else:
         spu_result["errors"].append("нет извлечённых ELF для сканирования встроенных SPU-образов")
         errors.append("нет входных ELF для SPU-сканера; отсутствие SPU-кода не подтверждено")
