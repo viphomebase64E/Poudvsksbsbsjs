@@ -349,6 +349,33 @@ extern "C" int SDL_main(int argc, char** argv)
     if (exists(F + "/contrast.ini")) apply_ini(F + "/contrast.ini");
     else apply_ini(F + "/iceage3.ini");
 
+    // D21: личный RIF-ключ владельца (files/exdata/*.rifkey, 16 сырых байт)
+    // нужен слою EDAT ($PS3_RIF_KEY = 32 hex) для EDAT лицензии 1/2 игры.
+    // Лаунчер выводит его из того же .rap, что и D8 (только ключ владельца).
+    {
+        DIR* dx = opendir((F + "/exdata").c_str());
+        if (dx) {
+            struct dirent* e;
+            while ((e = readdir(dx)) != nullptr) {
+                size_t n = strlen(e->d_name);
+                if (n < 7 || strcmp(e->d_name + n - 7, ".rifkey") != 0) continue;
+                std::string rp = F + "/exdata/" + e->d_name;
+                FILE* rf = fopen(rp.c_str(), "rb");
+                if (!rf) continue;
+                unsigned char buf[16];
+                size_t got = fread(buf, 1, 16, rf);
+                fclose(rf);
+                if (got != 16) continue;
+                char hex[33];
+                for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", buf[i]);
+                setenv("PS3_RIF_KEY", hex, 0);
+                LOGI("D21: RIF key loaded from exdata for the EDAT layer");
+                break;
+            }
+            closedir(dx);
+        }
+    }
+
     const std::string eboot = F + "/game/PS3_GAME/USRDIR/EBOOT.elf";
     if (!exists(eboot)) {
         fprintf(stderr, "no %s: install the game in the launcher (SELECT GAME) "

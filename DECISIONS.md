@@ -209,3 +209,35 @@ QEMU/Linux: SPR 32 не определён). Фиктивные значения
   `game/PS3_GAME/USRDIR`, EBOOT.BIN вместо EBOOT.elf, `contrast.ini` против
   `iceage3.ini`) был причиной ошибки «no …/PS3_GAME/USRDIR/EBOOT.elf» на
   устройстве. Подделка RAP/RIF и обход активации не выполнялись (D14/D17).
+
+## D21 (2026-12-14): OOM 589 МиБ разобран: игра читала НЕрасшифрованный EDAT;
+## RIF-ключ владельца ($PS3_RIF_KEY) — фикс
+
+- **Что случилось** (лог устройства, err:186–222): boot проходит целиком (PPU,
+  Vulkan, GCM, SPURS, трофеи), но 0 отрисовок; игра открывает
+  `COOKEDPS3/COALESCED_INT.BIN.EDAT` → слой edat.c честно отказывает:
+  «license type 2 needs a RIF key and none was supplied» → игра получает
+  ШИФРОТЕКСТ (NPD-контейнер), парсит мусорные размеры и запрашивает
+  `sys_memory_allocate(0x24D90000)` (589 МиБ) дважды → ENOMEM (окно 256 МиБ)
+  → своя печать UE3 `OOM 618164224 …` и выход. «OOM» в форке/android —
+  печать самой игры; реальный отказ — мусорные данные из EDAT.
+- **Контракт edat.c** (`libs/filesystem/edat.c`, `edat.h`): EDAT лицензии 1/2
+  (своя копия владельца) расшифровывается RIF-ключом из `$PS3_RIF_KEY`
+  (32 hex) или sidecar `<file>.rifkey` (16 сырых байт); ключ выводится из
+  ЛИЧНОГО .rap владельца (rap_to_rif, тот же, что D8) — «this runtime
+  deliberately cannot do for you». SDAT — self-keyed, ему ключ не нужен;
+  licence 3 — klicensee из кода игры (игрой уже регистрируется).
+- **Фикс (D21)**: (1) `install_iso.cpp` — `writeRifkeyFile` (JNI) выводит
+  rap_to_rif(личный .rap) → `files/exdata/<content id>.rifkey` (16 байт, 0600);
+  `PkgInstaller.decryptEbootAsync` пишет его до дешифровки EBOOT;
+  `ensureRifkeyAsync` — для уже установленной игры (EBOOT.elf есть, ключа нет);
+  (2) `android_main.cpp` при старте берёт `files/exdata/*.rifkey` →
+  `setenv("PS3_RIF_KEY", …)`; (3) лаунчер: PLAY при EBOOT.elf без RIF-ключа
+  сам доводит ключ из сохранённого .rap. Один пароль закрывает и EBOOT, и EDAT.
+- **Проверка**: `tools/test_edat_rifkey.c` — сквозной тест против РЕАЛЬНОГО
+  edat.c (синтетика; оба режима раскладки, включая продовый v4/flags=0x3C как
+  у COALESCED_INT.BIN.EDAT): нет ключа → отказ (-6); ЧУЖОЙ ключ → block hash
+  (-11), выход не остаётся (fail-closed); свой ключ ($PS3_RIF_KEY и sidecar) →
+  расшифровка == исходный текст. **11/11 ok** (включён в CI, шаг SELF-проверок).
+- **Запреты не нарушены (D17)**: только личный .rap владельца; подделка
+  RAP/RIF и обход активации не выполнялись; ключевые значения не печатаются.

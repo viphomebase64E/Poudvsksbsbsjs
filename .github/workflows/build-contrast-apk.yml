@@ -304,6 +304,12 @@ jobs:
           python tools/test_self_npdrm.py \
             --ia3tool "$RUNNER_TEMP/ia3tool" \
             --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py
+          # D21: EDAT лицензии 1/2 — расшифровка ТОЛЬКО личным RIF-ключом
+          # ($PS3_RIF_KEY/sidecar), неверный ключ отклоняется по block hash
+          g++ -O1 -Ideps/ps3recomp/libs/filesystem \
+            -o "$RUNNER_TEMP/edat-rifkey" tools/test_edat_rifkey.c
+          mkdir -p "$RUNNER_TEMP/edatscratch"
+          "$RUNNER_TEMP/edat-rifkey" "$RUNNER_TEMP/edatscratch"
 
       - name: Получение SELF-ключей во временный каталог runner
         run: |

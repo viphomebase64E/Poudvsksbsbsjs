@@ -1196,6 +1196,43 @@ Java_kz_inurasi_contrast_PkgInstaller_decryptSelfFile(JNIEnv* env, jclass,
     if (kt) env->ReleaseStringUTFChars(keysText, kt);
     return (jint)rc;
 }
+
+/* Contrast (D21): derive the RIF key of the owner's own .rap (rap_to_rif,
+ * the public RPCS3 conversion) and write it as 16 raw bytes -- the runtime's
+ * EDAT layer takes it from $PS3_RIF_KEY (libmain reads <files>/exdata) to
+ * decrypt the game's license-type-2 EDATs. Returns 0 or an ia3 code. */
+extern "C" JNIEXPORT jint JNICALL
+Java_kz_inurasi_contrast_PkgInstaller_writeRifkeyFile(JNIEnv* env, jclass,
+    jstring keysText, jbyteArray rap, jstring outPath) {
+    if (!keysText || !outPath) return 6;
+    const char* kt = env->GetStringUTFChars(keysText, NULL);
+    const char* outp = env->GetStringUTFChars(outPath, NULL);
+    int rc = 6;
+    if (kt && outp && rap && env->GetArrayLength(rap) == 16) {
+        uint8_t rapb[16], rif[16];
+        env->GetByteArrayRegion(rap, 0, 16, (jbyte*)rapb);
+        KeyFile kf;
+        keyfile_parse(&kf, kt);
+        const NamedKey* rk = keyfile_named(&kf, "rap_key");
+        if (!rk || rk->len != 16) {
+            rc = 17;
+        } else {
+            rap_to_rif(rapb, rk->val, rif);
+            FILE* f = fopen(outp, "wb");
+            if (!f || fwrite(rif, 1, 16, f) != 16) {
+                rc = 6;
+                if (f) { fclose(f); unlink(outp); }
+            } else {
+                fclose(f);
+                chmod(outp, 0600);
+                rc = 0;
+            }
+        }
+    }
+    if (kt) env->ReleaseStringUTFChars(keysText, kt);
+    if (outp) env->ReleaseStringUTFChars(outPath, outp);
+    return (jint)rc;
+}
 #endif /* __ANDROID__ */
 
 

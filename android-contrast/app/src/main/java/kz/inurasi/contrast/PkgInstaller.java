@@ -63,6 +63,65 @@ public final class PkgInstaller {
     private static native int decryptSelfFile(String inPath, String outPath,
                                               String keysText, byte[] rap);
 
+    /**
+     * D21: вывод RIF-ключа (rap_to_rif) из личного .rap в 16 сырых байт.
+     * Рантайм берёт его для EDAT licence 1/2 ($PS3_RIF_KEY / exdata).
+     */
+    private static native int writeRifkeyFile(String keysText, byte[] rap,
+                                              String outPath);
+
+    /** RIF-ключ владельца: files/exdata/<content id>.rifkey (16 байт, 0600). */
+    public static File rifkeyFile(File gameDir) {
+        return new File(gameDir.getParentFile(),
+                "exdata/" + ContrastGame.CONTENT_ID + ".rifkey");
+    }
+
+    /** D21: гарантировать RIF-ключ для EDAT-файлов игры (идемпотентно). */
+    public static void ensureRifkeyAsync(final File gameDir, final byte[] rap,
+                                         final Listener listener) {
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    File out = rifkeyFile(gameDir);
+                    if (out.isFile() && out.length() == 16) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                listener.onDone("RIF-ключ уже на месте.");
+                            }
+                        });
+                        return;
+                    }
+                    if (rap == null || rap.length != 16) {
+                        throw new IOException("нужен пароль (RAP): ровно 16 байт");
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    out.getParentFile().mkdirs();
+                    int rc = writeRifkeyFile(ContrastGame.SELF_KEYS_TEXT, rap,
+                            out.getAbsolutePath());
+                    if (rc != 0) {
+                        throw new IOException("не удалось вывести RIF-ключ (код " + rc + ")");
+                    }
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            listener.onDone("RIF-ключ записан: EDAT игры будут расшифрованы.");
+                        }
+                    });
+                } catch (final Exception error) {
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            listener.onError("Ошибка: " + error.getMessage());
+                        }
+                    });
+                }
+            }
+        }, "rifkey").start();
+    }
+
     /** Публичная константа контейнера retail PS3 PKG (не DRM-ключ титула). */
     static final byte[] PS3_GPKG_KEY = hex("2e7b71d7c9c9a14ea3221f188828b8f8");
 
@@ -816,6 +875,16 @@ public final class PkgInstaller {
                     if (!bin.isFile()) {
                         throw new IOException("нет " + bin.getAbsolutePath()
                                 + " — сначала установите игру (SELECT GAME)");
+                    }
+                    // D21: RIF-ключ для EDAT игры (licence 1/2) — до дешифровки,
+                    // чтобы один и тот же пароль закрыл и EBOOT, и данные.
+                    File rk = rifkeyFile(gameDir);
+                    //noinspection ResultOfMethodCallIgnored
+                    rk.getParentFile().mkdirs();
+                    int rrc = writeRifkeyFile(ContrastGame.SELF_KEYS_TEXT, rap,
+                            rk.getAbsolutePath());
+                    if (rrc != 0) {
+                        throw new IOException("не удалось вывести RIF-ключ (код " + rrc + ")");
                     }
                     final String phase = "D8: расшифровка EBOOT.BIN → EBOOT.elf…";
                     main.post(new Runnable() { @Override public void run() { listener.onPhase(phase); } });

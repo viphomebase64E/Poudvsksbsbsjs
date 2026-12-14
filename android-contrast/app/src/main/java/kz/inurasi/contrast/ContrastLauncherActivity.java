@@ -578,7 +578,15 @@ public class ContrastLauncherActivity extends Activity {
 
     private void onBtnPlay() {
         if (ebootElf().isFile()) {
-            startActivity(new Intent(ContrastLauncherActivity.this, ContrastActivity.class));
+            File rk = PkgInstaller.rifkeyFile(gameDir);
+            if (rk.isFile() && rk.length() == 16) {
+                startActivity(new Intent(ContrastLauncherActivity.this, ContrastActivity.class));
+            } else if (rapBytes != null && rapBytes.length == 16) {
+                // EBOOT расшифрован, но RIF-ключ для EDAT игры (D21) нужен тоже.
+                runDecryptFlow(true);
+            } else {
+                showRapDialog();
+            }
         } else if (ebootBin().isFile()) {
             showRapDialog();
         } else {
@@ -635,7 +643,7 @@ public class ContrastLauncherActivity extends Activity {
         }
         installing = true;
         progress.setVisibility(View.VISIBLE);
-        PkgInstaller.decryptEbootAsync(gameDir, rapBytes, new PkgInstaller.Listener() {
+        PkgInstaller.Listener after = new PkgInstaller.Listener() {
             @Override
             public void onPhase(String message) {
                 phaseLine.setText(message);
@@ -663,7 +671,13 @@ public class ContrastLauncherActivity extends Activity {
                 setStatus(message, COL_BAD);
                 phaseLine.setText("Можно повторить: введите пароль ещё раз (PLAY).");
             }
-        });
+        };
+        if (ebootElf().isFile()) {
+            // EBOOT уже расшифрован — нужен только RIF-ключ для EDAT (D21).
+            PkgInstaller.ensureRifkeyAsync(gameDir, rapBytes, after);
+        } else {
+            PkgInstaller.decryptEbootAsync(gameDir, rapBytes, after);
+        }
     }
 
     private static byte[] parseRapHex(String text) {
