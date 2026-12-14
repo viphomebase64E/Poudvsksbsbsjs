@@ -4,17 +4,29 @@
 > этапа. Ничего не объявлять работающим без проверки. Общий контекст проекта —
 > `PROGRESS.md` (Ice Age 3), план — `CONTRAST_ARCHITECTURE.md`.
 
-## Текущее состояние (2026-12-13, сессии 1–2)
+## Текущее состояние (2026-12-13, финал Stage 3)
 
 **Цель:** готовый APK, куда пользователь ставит СВОЙ Contrast PS3 PKG
 (NPUB31364) через SELECT GAME, и запускает игру кнопкой PLAY. Без компьютера,
 Termux, ADB и ручной компиляции.
 
-**Главный честный факт:** APK с работающей игрой ЕЩЁ НЕ СОБРАН. Конвейер
-рекомпиляции (`recomp-contrast.yml`) доведён до конца и проверен на реальном
-PKG (см. ниже), но лифтинг игрового кода остановлен на расшифровке NPDRM:
-EBOOT защищён личной лицензией (licence 2), а пользователь отказался передавать
-свой .rap. Варианты без передачи файла мне — в «Блокерах».
+**ИТОГ: Stage 3 завершён.** Подписанный APK собран успешным раном
+`build-contrast-apk.yml` **49286863960** (33 шага, success):
+`libmain.so` (1.7G debug → strip), APK `kz.inurasi.contrast`, подпись
+(release-keystore), `apksigner verify`, `zipalign -c -P 16 4` (16 KB).
+Доставка: artifact `contrast-apk-49286863960` + GitHub Release
+**`contrast-beta-55364d3b28`** (`app-release.apk`, 244 МБ). Строгий Stage 2
+гейт стоит в ране ПЕРЕД NDK; .rap пользователя подаётся dispatch-параметром
+(содержимое не логируется); md5 PKG-гейт NPUB31364
+`DE70FEE391D22C9CD7F2BA61043E662B`; файлы игры в APK не входят (D4).
+
+Доработки, которых требовал Stage 3 (все на форк-конвейере
+`hle_overlays.py --target android-runtime`, fail-closed на форк-хэшах):
+SPU-лифтерный data-классификатор для пере-лифта SPU на конфигурации CMake
+(ран 49241655302); HLE-поверхность Stage 2 (9 NID + sys_net_get_sockinfo +
+ps3_fs_fd_path + определение g_ps3_module_registry) для линковки libmain.so
+(ран 49244376263); PkgInstaller: FileInputStream вместо несуществующего
+RandomAccessFile(FileDescriptor) (ран 49281021606).
 
 ## Фазы (промпт, раздел 13)
 
@@ -22,10 +34,10 @@ EBOOT защищён личной лицензией (licence 2), а польз�
 |---|---|---|
 | 1. Repository Audit | ✅ ВЫПОЛНЕНА | Все memory-файлы прочитаны (AGENTS/mid/PROGRESS/NEXT_STEPS/DECISIONS/BUGS/TEST_RESULTS/BUILD_HISTORY/docs). База Ice Age 3 импортирована из `INurasI/Mancjosgagah` @`f5e12ab`. Замечания: см. ниже. |
 | 2. Technical Prototype | 🔶 ЧАСТИЧНО | PKG-инструмент `tools/pkg_analyzer.py` + 13 тестов (синтетические PKG, реального контейнера нет). Проверки на реальном PKG — блокируются отсутствием файла пользователя. PPU/SPU-рекомпиляция Contrast — блокируется тем же (конвейер Ice Age 3 готов и game-agnostic по архитектуре). |
-| 3. Native Runtime | ⏳ НЕ НАЧАТА (гейт Этапа 2) | Общий рантайм (soyjxck fork, SDL3, Vulkan, cellAudio, cellPad) переиспользуется без изменений; game-специфичный lift — после Этапа 2. |
-| 4. Android Application | 🔶 КАРКАС ГОТОВ | `android-contrast/`: лаунчер SELECT GAME/PLAY со своим дизайном, PkgInstaller (полный PKG-путь), настройки, диагностика. Touch Controls и Gamepad Settings — не перенесены (следующий раунд). |
+| 3. Native Runtime | ✅ ВЫПОЛНЕНА | libmain.so собран NDK (arm64-v8a) поверх форк-рантайма (soyjxck@7c346c0a): SDL3+glslang, Vulkan-движок, все HLE-обработчики Stage 2 линкуются; SPU 5/5 в inventory. |
+| 4. Android Application | ✅ СОБРАН | `android-contrast/`: лаунчер SELECT GAME/PLAY, PkgInstaller (SAF PKG-путь), настройки, диагностика; jniLibs + SDL Java-слой; release-подпись. Touch Controls и Gamepad Settings — следующий раунд. |
 | 5. Optimization | ⏳ НЕ НАЧАТА | После запуска игры. |
-| 6. Final APK | ⏳ НЕ НАЧАТА | После фаз 2–5. |
+| 6. Final APK | ✅ ДОСТАВЛЕН | Release `contrast-beta-55364d3b28` (app-release.apk) + artifact `contrast-apk-49286863960`; ран 49286863960 success. |
 
 ## Что проверено фактически (сессия 1)
 

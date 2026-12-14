@@ -1,8 +1,13 @@
 # NEXT_STEPS.md — ближайшие задачи
 
-## Contrast (NPUB31364): ближайшие задачи (сессия 2+)
+## Contrast (NPUB31364): Stage 3 ЗАВЕРШЁН (2026-12-13)
 
-Статус и границы — `CONTRAST_STATUS.md`; решения D11–D15 — `DECISIONS.md`.
+Подписанный APK доставлен: ран `build-contrast-apk.yml` 49286863960 (success),
+Release `contrast-beta-55364d3b28`. Статус и границы — `CONTRAST_STATUS.md`.
+Дальше (по приоритету пользователя, НЕ в текущем контуре):
+запуск на устройстве (smoke: SELECT GAME → PKG → PLAY), Touch Controls +
+Gamepad в `android-contrast/`, заполнение `CONTRAST_COMPATIBILITY.md` по
+фактам запуска. Ниже — архивный список задач сессии 2 (исходный план).
 
 1. **Touch Controls + Gamepad в `android-contrast/`**: перенос техники
    `TouchControls.java` (стик/кнопки/JNI-мерж в port 0) в новый UI-стиль;
