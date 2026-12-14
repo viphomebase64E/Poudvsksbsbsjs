@@ -2040,7 +2040,7 @@ def test_spu_lifter_word_data_classifier_overlay_contract():
     assert re.fullmatch(r"[0-9a-f]{64}", overlay.base_sha256)
     assert re.fullmatch(r"[0-9a-f]{64}", overlay.patched_sha256)
     assert overlay.base_sha256 != overlay.patched_sha256
-    assert len(overlay.replacements) == 10
+    assert len(overlay.replacements) == 13
     for old, new in overlay.replacements:
         assert old and new and old != new
     # reachability helper introduced with the classification
@@ -2068,6 +2068,12 @@ def test_spu_lifter_word_data_classifier_overlay_contract():
     assert "bi_r0_jump" in hle_overlays.SPU_LIFTER_BIFAMILY_NEW
     assert "work.extend(by_addr)" in hle_overlays.SPU_LIFTER_BIFAMILY_NEW
     assert "def _computed_bi_target" in hle_overlays.SPU_LIFTER_BITARGET_NEW
+    # branches/calls to never-seeded PCs hand over to spu_indirect_branch
+    # (the extern-stub semantics) without fabricating function entries
+    for nm in ("CALLSTUB", "CONDSTUB", "UNCONDSTUB"):
+        stub = getattr(hle_overlays, f"SPU_LIFTER_{nm}_NEW")
+        assert "spu_indirect_branch" in stub
+        assert "func_starts" in stub
 
 
 def _spu_reach_fn():

@@ -3180,14 +3180,18 @@ def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[s
 
 
 
+
 # ---------------------------------------------------------------------------
 # SPU lifter: .word/data-word classification (round-9).  Words on no executed
 # path are data in .text and are skipped; a reached undecodable word stops the
 # guest at its own pc exactly like spu_interp.c's default case (console probe:
 # join cause 4 / 0x8001000F).  Neither case emits a TODO or an 'unsupported'
-# mnemonic, so the strict SPU gate can accept a full lift of images whose
-# function bounds embed constant pools.  Computed `bi` tail jumps follow their
-# recovered literal target or fail safe to a full lift of the bound.
+# mnemonic.  Direct branches/calls to PCs the function detector never seeded
+# (garbage flow from data words) hand the PC to spu_indirect_branch exactly
+# like the generated extern stub, without fabricating function entries; the
+# strict 'targets have generated entries' gate therefore sees only real code
+# flow.  Computed `bi` tail jumps follow their recovered literal target or
+# fail safe to a full lift of the bound.
 SPU_LIFTER_DATAWORDS_OLD = (
     """        self.unsupported: dict[str, int] = {}"""
 )
@@ -3396,12 +3400,57 @@ SPU_LIFTER_BITARGET_NEW = (
     @staticmethod
     def _branch_target(insn: SPUInstruction):"""
 )
+SPU_LIFTER_CALLSTUB_OLD = (
+    """            if tgt is not None:
+                self.call_targets.add(tgt)"""
+)
+SPU_LIFTER_CALLSTUB_NEW = (
+    """            if (tgt is not None and not (func.start_addr <= tgt < func.end_addr)
+                    and tgt not in getattr(self, "func_starts", set())):
+                # A direct branch/call to a PC the function detector never
+                # seeded: every real target is seeded (entry, symbols, all
+                # decoded branch targets within the image, jump/fptr tables),
+                # so this target is data-derived garbage flow. Hand the PC to
+                # spu_indirect_branch exactly like the generated extern stub
+                # would ("lands on a registered mid-function entry or halts
+                # cleanly") without fabricating a function entry for it.
+                return (f"{link} ctx->pc = {self._pc(tgt)}; "
+                        f"g_spu_trampoline_fn = spu_indirect_branch; return;")
+            if tgt is not None:
+                self.call_targets.add(tgt)"""
+)
+SPU_LIFTER_CONDSTUB_OLD = (
+    """            if func.start_addr <= tgt < func.end_addr:
+                return f"if ({cond}) goto loc_{tgt:08X};"
+            self.branch_targets.add(tgt)"""
+)
+SPU_LIFTER_CONDSTUB_NEW = (
+    """            if func.start_addr <= tgt < func.end_addr:
+                return f"if ({cond}) goto loc_{tgt:08X};"
+            if tgt not in getattr(self, "func_starts", set()):
+                return (f"if ({cond}) {{ ctx->pc = {self._pc(tgt)}; "
+                        f"g_spu_trampoline_fn = spu_indirect_branch; return; }}")
+            self.branch_targets.add(tgt)"""
+)
+SPU_LIFTER_UNCONDSTUB_OLD = (
+    """        if func.start_addr <= tgt < func.end_addr:
+            return f"goto loc_{tgt:08X};"
+        self.branch_targets.add(tgt)"""
+)
+SPU_LIFTER_UNCONDSTUB_NEW = (
+    """        if func.start_addr <= tgt < func.end_addr:
+            return f"goto loc_{tgt:08X};"
+        if tgt not in getattr(self, "func_starts", set()):
+            return (f"ctx->pc = {self._pc(tgt)}; "
+                    f"g_spu_trampoline_fn = spu_indirect_branch; return;")
+        self.branch_targets.add(tgt)"""
+)
 
 SPU_LIFTER_FILE_OVERLAYS = (
     FileOverlay(
         path="tools/spu_lifter.py",
         base_sha256="4094e4110b19d7c03e4a10e729cf8edfc19930ef4f3912aa9b0cfaad199b03f8",
-        patched_sha256="b0e1d76720b599ed77f173fe995ae26e92184271c5cae0d70413f67be1540b61",
+        patched_sha256="9972c444797069b6fe87489f4dc1fdc5c4d72c47644c96b3a63a12d7c4ca0020",
         replacements=(
             (SPU_LIFTER_DATAWORDS_OLD, SPU_LIFTER_DATAWORDS_NEW),
             (SPU_LIFTER_HELPER_OLD, SPU_LIFTER_HELPER_NEW),
@@ -3413,6 +3462,9 @@ SPU_LIFTER_FILE_OVERLAYS = (
             (SPU_LIFTER_PRINT_OLD, SPU_LIFTER_PRINT_NEW),
             (SPU_LIFTER_BIFAMILY_OLD, SPU_LIFTER_BIFAMILY_NEW),
             (SPU_LIFTER_BITARGET_OLD, SPU_LIFTER_BITARGET_NEW),
+            (SPU_LIFTER_CALLSTUB_OLD, SPU_LIFTER_CALLSTUB_NEW),
+            (SPU_LIFTER_CONDSTUB_OLD, SPU_LIFTER_CONDSTUB_NEW),
+            (SPU_LIFTER_UNCONDSTUB_OLD, SPU_LIFTER_UNCONDSTUB_NEW),
         ),
     ),
 )
