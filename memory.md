@@ -1,5 +1,9 @@
 # memory.md (D21)
 
+- **Доставка D21**: коммит `88603fc`, ран **49374454118 SUCCESS (32m32s)**,
+  Release **`contrast-beta-88603fc205`** (app-release.apk 244 764 884 B).
+  Все SELF-проверки прошли в CI (ia3tool selftest, парный тест, edat-rifkey).
+
 - **D21 (2026-12-14) — OOM 589 МиБ РАЗОБРАН и ИСПРАВЛЕН.** Причина: игра (UE3)
   открывала `COOKEDPS3/COALESCED_INT.BIN.EDAT`, слой edat.c отказывал
   («license type 2 needs a RIF key and none was supplied» — лог err:186–222),
