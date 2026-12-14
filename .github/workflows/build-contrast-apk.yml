@@ -11,6 +11,11 @@
 name: "Contrast APK (Stage 3: recomp gate → libmain.so → APK)"
 
 on:
+  push:
+    branches:
+      - arena/a4450e6a-poudvsksbsbsjs
+    paths:
+      - ".github/workflows/build-contrast-apk.yml"
   workflow_dispatch:
     inputs:
       pkg_url:
