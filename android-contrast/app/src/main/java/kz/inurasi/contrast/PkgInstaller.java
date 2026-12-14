@@ -434,9 +434,9 @@ public final class PkgInstaller {
                     if (verifyMd5) {
                         postPhase(main, listener, "Проверяю целостность файла (MD5)…");
                         String md5 = md5File(channel, main, listener, info.pkgSize);
-                        if (!ContrastGame.PKG_MD5.equalsIgnoreCase(md5)) {
+                        if (!ContrastGame.PKG_FILE_MD5.equalsIgnoreCase(md5)) {
                             throw new IOException("MD5 " + md5 + " не совпадает с "
-                                    + ContrastGame.PKG_MD5 + " — файл повреждён или не тот");
+                                    + ContrastGame.PKG_FILE_MD5 + " — файл повреждён или не тот");
                         }
                     }
 

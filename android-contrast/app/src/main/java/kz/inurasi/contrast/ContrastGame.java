@@ -12,14 +12,22 @@ import java.util.List;
  * Ожидания игры Contrast (PS3, NPUB31364) и простое хранилище настроек
  * files/contrast.ini (key=value, как iceage3.ini у базового проекта).
  *
- * Константы — те же, что в config/contrast.json: это параметры проверки
- * ФАЙЛА ПОЛЬЗОВАТЕЛЯ, а не игровой контент. Игровые данные в APK не входят.
+ * Константы — параметры проверки ФАЙЛА ПОЛЬЗОВАТЕЛЯ, а не игровой контент.
+ * Игровые данные в APK не входят.
+ *
+ * ВАЖНО про «md5»: поле pkg_md5 в config/contrast.json — это rap-password
+ * (hex .rap-лицензии «прошлой версии»), а НЕ дайджест PKG (см. tools/
+ * pkg_analyzer.py: «МД5 прошлой версии — это пароль лицензии (.rap)»).
+ * Дайджест самого файла — наблюдение: DE70FEE391D22C9CD7F2BA61043E662B,
+ * наблюден на эталонном PKG в CI (md5-гейт NPUB31364) и на устройстве.
+ * Ранее здесь стоял rap-password — установка отклоняла ПРАВИЛЬНЫЙ файл
+ * («MD5 DE70… не совпадает с D9CF…»); константа ниже — дайджест ФАЙЛА.
  */
 public final class ContrastGame {
     public static final String TITLE_ID = "NPUB31364";
     public static final String CONTENT_ID = "UP4133-NPUB31364_00-CONTRASTGAME0001";
     public static final long PKG_SIZE_BYTES = 899578848L;
-    public static final String PKG_MD5 = "D9CF42D8E7F824C4730304BA54F095DE";
+    public static final String PKG_FILE_MD5 = "DE70FEE391D22C9CD7F2BA61043E662B";
 
     private ContrastGame() {
     }
