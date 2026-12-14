@@ -2409,7 +2409,10 @@ RUNTIME_SDK_SHA256 = {
          "fd8c1ed1acdbebd7b1ee02ccf9e7ed4a8ce873474cb5fd8d57ae57121036aa6b"),
     "runtime/ppu/ppu_sysprx.cpp":
         ("1fc6b94928e73f9af6ac2d648b256eb28f2ee6133573373e36d3079a047df5c2",
-         "6684290d106ae33200f7b9766a3797be1cdb9b593fe6f6ec726f87eb6aacbfe6"),
+         # patched пересчитан после слияния sysPrx-батча в replacements
+         # (ран 49240029486: stale 6684290d... ломал NDK-сборку build_so.sh;
+         # состав проверен локально: base 1fc6b949 + 3 замены -> fe109a87...)
+         "fe109a87645a6dd030552485ccc8b719f4461eaab7f7bdf7fc626e8bf7c06cab"),
     "libs/system/cellMsgDialog.c":
         ("da3b51c997b619bfeee5d63b742a3f2a401e55842c42d4399bbc169d49298fe6",
          "91981766f3ce5307e3d33c786894e2e60edf41bc2c8259a51cf21ed745ef8d4c"),
