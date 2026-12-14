@@ -1629,12 +1629,15 @@ def main() -> int:
             for program in spu_result["programs"]:
                 if not isinstance(program, dict) or program.get("status") == "registered":
                     continue
-                errors.append("SPU program {sha} entry={entry} size={size} status={status}{reason}".format(
+                diagnostics = program.get("diagnostics") if isinstance(program.get("diagnostics"), dict) else {}
+                uns = diagnostics.get("unsupported") if isinstance(diagnostics.get("unsupported"), dict) else {}
+                errors.append("SPU program {sha} entry={entry} size={size} status={status}{reason}{uns}".format(
                     sha=str(program.get("sha256", ""))[:8],
                     entry=hex(program["entry"]) if isinstance(program.get("entry"), int) else "?",
                     size=program.get("size", "?"),
                     status=program.get("status", "?"),
-                    reason="; " + str(program.get("reason", "")) if program.get("reason") else ""))
+                    reason="; " + str(program.get("reason", "")) if program.get("reason") else "",
+                    uns="; uns=" + ",".join(f"{k}:{v}" for k, v in sorted(uns.items())) if uns else ""))
     else:
         spu_result["errors"].append("нет извлечённых ELF для сканирования встроенных SPU-образов")
         errors.append("нет входных ELF для SPU-сканера; отсутствие SPU-кода не подтверждено")

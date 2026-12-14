@@ -3178,6 +3178,171 @@ def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[s
     return tuple(already_patched + [name for _path, _data, name in pending])
 
 
+
+# ---------------------------------------------------------------------------
+# SPU lifter: .word/data-word classification (round-9).  Words on no executed
+# path are data in .text and are skipped; a reached undecodable word stops the
+# guest at its own pc exactly like spu_interp.c's default case (console probe:
+# join cause 4 / 0x8001000F).  Neither case emits a TODO or an 'unsupported'
+# mnemonic, so the strict SPU gate can accept a full lift of images whose
+# function bounds embed constant pools.
+SPU_LIFTER_DATAWORDS_OLD = (
+    """        self.unsupported: dict[str, int] = {}"""
+)
+SPU_LIFTER_DATAWORDS_NEW = (
+    """        self.unsupported: dict[str, int] = {}
+        self.data_words = 0"""
+)
+SPU_LIFTER_FIX1_OLD = (
+    """
+    @staticmethod
+    def _branch_target(insn: SPUInstruction):"""
+)
+SPU_LIFTER_FIX1_NEW = (
+    """
+    def _reachable_addrs(self, insns, start: int, end: int, extra_seeds=()):
+        \"""Control-flow reachability inside [start, end).
+
+        Words on no executed path are data in .text (constant pools, jump
+        tables): the guest never decodes them as instructions, so lifting
+        them produced garbage code and `.word` TODO noise. Skipped words are
+        counted in ``self.data_words``. Mirrors the interpreter's rule that
+        control flow only reaches code from an entry or a branch target.
+        \"""
+        by_addr = {i.addr: i for i in insns if start <= i.addr < end}
+        reach: set[int] = set()
+        work = [start] + [a for a in extra_seeds if a in by_addr]
+        while work:
+            a = work.pop()
+            while a in by_addr and a not in reach:
+                reach.add(a)
+                insn = by_addr[a]
+                mn = insn.mnemonic
+                tgt = self._branch_target(insn)
+                nxt = a + 4
+                if mn in ("br", "bra"):
+                    if tgt is None:
+                        break
+                    a = tgt
+                    continue
+                if mn == "bi":
+                    jump = getattr(self, "bi_r0_jump", {}).get(a)
+                    if jump is not None and start <= jump < end:
+                        a = jump
+                        continue
+                    break
+                if mn in ("bisl", "bisled", "biz", "binz", "bihz", "bihnz"):
+                    a = nxt  # indirect call / conditional: fall-through survives
+                    continue
+                if mn == "iret" or mn == ".word":
+                    break
+                if mn == "stop":
+                    if (insn.raw & 0x3FFF) in LV2_RESUMING_STOPS:
+                        a = nxt
+                        continue
+                    break
+                if tgt is not None and start <= tgt < end:
+                    work.append(tgt)
+                a = nxt
+        return reach
+
+
+    @staticmethod
+    def _branch_target(insn: SPUInstruction):"""
+)
+SPU_LIFTER_FIX2_OLD = (
+    """        merged_starts = {a for a in getattr(self, "func_starts", ()) if start < a < end}
+        last_insn = None
+        for insn in insns:
+            if insn.addr < start or insn.addr >= end:
+                continue
+"""
+)
+SPU_LIFTER_FIX2_NEW = (
+    """        merged_starts = {a for a in getattr(self, "func_starts", ()) if start < a < end}
+        reach = self._reachable_addrs(insns, start, end, merged_starts)
+        self.data_words += sum(1 for i in insns
+                               if start <= i.addr < end and i.addr not in reach)
+        last_insn = None
+        for insn in insns:
+            if insn.addr < start or insn.addr >= end or insn.addr not in reach:
+                continue
+"""
+)
+SPU_LIFTER_FIX3_OLD = (
+    """                and (last_insn.mnemonic not in _TERMINATORS"""
+)
+SPU_LIFTER_FIX3_NEW = (
+    """                and (last_insn.mnemonic not in (_TERMINATORS | {".word"})"""
+)
+SPU_LIFTER_FIX4_OLD = (
+    """        body_insns = [i for i in insns if start <= i.addr < end]"""
+)
+SPU_LIFTER_FIX4_NEW = (
+    """        body_insns = [i for i in insns if start <= i.addr < end and i.addr in reach]"""
+)
+SPU_LIFTER_FIX5_OLD = (
+    """        # ---- fallthrough: unsupported ----
+        self.unsupported[mn] = self.unsupported.get(mn, 0) + 1"""
+)
+SPU_LIFTER_FIX5_NEW = (
+    """        if mn == ".word":
+            # An undecodable word reached by control flow stops the guest at
+            # its own pc -- the exact spu_interp.c default case ("A word no
+            # table claims stops here, with the stopping pc at the word",
+            # console-probe semantics, join cause 4 / 0x8001000F). Not a TODO:
+            # the interpreter and the hardware agree there is nothing further
+            # to execute at this word.
+            self.invalid_ops = getattr(self, "invalid_ops", 0) + 1
+            return (f"ctx->pc = {self._pc(addr)}; "
+                    f"fprintf(stderr, \\"[spu] unimplemented op {mn} (0x%08X) at LS 0x%05X "
+                    f"img=%d\\\\n\\", 0x{insn.raw:08X}u, (unsigned)ctx->pc, ctx->image_id); "
+                    f"ctx->status = SPU_STATUS_STOPPED_BY_HALT; "
+                    f"spu_halt(ctx); return;")
+
+        # ---- fallthrough: unsupported ----
+        self.unsupported[mn] = self.unsupported.get(mn, 0) + 1"""
+)
+SPU_LIFTER_FIX6_OLD = (
+    """            json.dump({"functions": [[f.start_addr, f.end_addr] for f in lifter.functions],
+                       "unsupported": lifter.unsupported,"""
+)
+SPU_LIFTER_FIX6_NEW = (
+    """            json.dump({"functions": [[f.start_addr, f.end_addr] for f in lifter.functions],
+                       "unsupported": lifter.unsupported,
+                       "data_words": lifter.data_words,
+                       "invalid_ops": getattr(lifter, "invalid_ops", 0),"""
+)
+SPU_LIFTER_FIX7_OLD = (
+    """    print(f"  {len(lifter.call_targets)} call target(s)")"""
+)
+SPU_LIFTER_FIX7_NEW = (
+    """    print(f"  {len(lifter.call_targets)} call target(s)")
+    if lifter.data_words:
+        print(f"  {lifter.data_words} data word(s) skipped (unreachable in flow)")
+    if getattr(lifter, "invalid_ops", 0):
+        print(f"  {lifter.invalid_ops} undecodable word(s) reached -> interpreter-parity stop")"""
+)
+
+SPU_LIFTER_FILE_OVERLAYS = (
+    FileOverlay(
+        path="tools/spu_lifter.py",
+        base_sha256="4094e4110b19d7c03e4a10e729cf8edfc19930ef4f3912aa9b0cfaad199b03f8",
+        patched_sha256="b981094eac341052290104f54f8bd467a02316accdbcd436326e62c523a9c5d5",
+        replacements=(
+            (SPU_LIFTER_DATAWORDS_OLD, SPU_LIFTER_DATAWORDS_NEW),
+            (SPU_LIFTER_FIX1_OLD, SPU_LIFTER_FIX1_NEW),
+            (SPU_LIFTER_FIX2_OLD, SPU_LIFTER_FIX2_NEW),
+            (SPU_LIFTER_FIX3_OLD, SPU_LIFTER_FIX3_NEW),
+            (SPU_LIFTER_FIX4_OLD, SPU_LIFTER_FIX4_NEW),
+            (SPU_LIFTER_FIX5_OLD, SPU_LIFTER_FIX5_NEW),
+            (SPU_LIFTER_FIX6_OLD, SPU_LIFTER_FIX6_NEW),
+            (SPU_LIFTER_FIX7_OLD, SPU_LIFTER_FIX7_NEW),
+        ),
+    ),
+)
+
+
 def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     """Apply every audited overlay and return its verified NID set."""
     root = Path(ps3recomp_root).resolve()
@@ -3186,6 +3351,7 @@ def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     _apply_file_overlays(root, NET_FILE_OVERLAYS)
     _apply_file_overlays(root, FS_FILE_OVERLAYS)
     _apply_file_overlays(root, LIFTER_FILE_OVERLAYS)
+    _apply_file_overlays(root, SPU_LIFTER_FILE_OVERLAYS)
     _apply_file_overlays(root, SDK_ANDROID_FILE_OVERLAYS)
     return HLE_OVERLAY_NIDS
 

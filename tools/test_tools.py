@@ -2030,6 +2030,98 @@ def test_contrast_unresolved_import_names_validate():
     assert total == 43
 
 
+def test_spu_lifter_word_data_classifier_overlay_contract():
+    """SPU `.word`/data-word classification overlay: structure + interpreter parity."""
+    import hle_overlays
+    overlays = hle_overlays.SPU_LIFTER_FILE_OVERLAYS
+    assert len(overlays) == 1
+    overlay = overlays[0]
+    assert overlay.path == "tools/spu_lifter.py"
+    assert re.fullmatch(r"[0-9a-f]{64}", overlay.base_sha256)
+    assert re.fullmatch(r"[0-9a-f]{64}", overlay.patched_sha256)
+    assert overlay.base_sha256 != overlay.patched_sha256
+    assert len(overlay.replacements) == 8
+    for old, new in overlay.replacements:
+        assert old and new and old != new
+    # reachability helper introduced with the classification
+    assert "def _reachable_addrs" in hle_overlays.SPU_LIFTER_FIX1_NEW
+    assert "self.data_words = 0" in hle_overlays.SPU_LIFTER_DATAWORDS_NEW
+    # the lift loop must skip words outside the reach set
+    assert "reach = self._reachable_addrs" in hle_overlays.SPU_LIFTER_FIX2_NEW
+    assert "insn.addr not in reach" in hle_overlays.SPU_LIFTER_FIX2_NEW
+    # a `.word` terminates flow for tail chaining like a hard stop
+    assert '_TERMINATORS | {".word"}' in hle_overlays.SPU_LIFTER_FIX3_NEW
+    # a reached undecodable word stops at its own pc -- the spu_interp.c default
+    # case ("A word no table claims stops here") -- with NO TODO marker
+    word_case = hle_overlays.SPU_LIFTER_FIX5_NEW
+    assert 'if mn == ".word":' in word_case
+    assert "unimplemented op" in word_case
+    assert "SPU_STATUS_STOPPED_BY_HALT" in word_case
+    assert "spu_interp.c" in word_case
+    assert "/* TODO spu:" not in word_case.split("# ---- fallthrough")[0]
+    assert "self.invalid_ops" in word_case
+    # diagnostics carry the classification counts
+    assert '"data_words"' in hle_overlays.SPU_LIFTER_FIX6_NEW
+    assert '"invalid_ops"' in hle_overlays.SPU_LIFTER_FIX6_NEW
+
+
+def test_spu_lifter_reachable_addrs_marks_unreachable_data():
+    """Words on no executed path are data; a reached `.word` stops the flow."""
+    import hle_overlays
+    src = hle_overlays.SPU_LIFTER_FIX1_NEW
+    body = src[src.index("    def _reachable_addrs"):src.index("\n    @staticmethod")]
+    import textwrap
+    ns = {"LV2_RESUMING_STOPS": {0x100, 0x110, 0x111}}
+    exec(textwrap.dedent(body), ns)
+
+    class Insn:
+        def __init__(self, addr, mnemonic, operands="", raw=0):
+            self.addr, self.mnemonic, self.operands, self.raw = (
+                addr, mnemonic, operands, raw)
+
+    class Fake:
+        bi_r0_jump = {}
+
+        @staticmethod
+        def _branch_target(insn):
+            if insn.mnemonic not in ("br", "brsl", "bra", "brasl",
+                                     "brz", "brnz", "brhz", "brhnz"):
+                return None
+            tok = insn.operands.split(",")[-1].strip()
+            return int(tok, 16) if tok.startswith("0x") else None
+
+    insns = [
+        Insn(0x00, "lnop"),
+        Insn(0x04, "br", "0x10"),
+        Insn(0x08, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x0C, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x10, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x14, "stop", "0x0"),
+    ]
+    reach = ns["_reachable_addrs"](Fake(), insns, 0x00, 0x18)
+    assert reach == {0x00, 0x04, 0x10}
+    # the `.word` reached via `br` stops the flow: stop at 0x14 is not reachable
+    # and the data words between the branch pair are classified as data
+    data = [i.addr for i in insns if i.addr not in reach]
+    assert data == [0x08, 0x0C, 0x14]
+
+    # a resuming stop falls through; a plain stop does not
+    insns = [Insn(0x00, "stop", "0x100", 0x100), Insn(0x04, "lnop")]
+    assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00, 0x04}
+    insns = [Insn(0x00, "stop", "0x0", 0x0), Insn(0x04, "lnop")]
+    assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00}
+
+    # indirect dispatch (bi without a resolved site) stops the path
+    insns = [Insn(0x00, "bi", "$r3"), Insn(0x04, "lnop")]
+    assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00}
+    # a resolved computed jump continues at its target
+    fake = Fake()
+    fake.bi_r0_jump = {0x00: 0x08}
+    insns = [Insn(0x00, "bi", "$r0"), Insn(0x04, ".word", "0x0", 0x0A0B0C0D),
+             Insn(0x08, "lnop")]
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x0C) == {0x00, 0x08}
+
+
 def test_lifter_spr_tb_overlay_covers_tbl_encoding():
     """mfspr TBL/TBU (268/269) must lift to the same clock mftb/mftbu use."""
     import hle_overlays
