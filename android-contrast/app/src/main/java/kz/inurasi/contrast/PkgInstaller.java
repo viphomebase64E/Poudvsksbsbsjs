@@ -14,7 +14,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -315,10 +314,10 @@ public final class PkgInstaller {
         if (pfd == null) {
             throw new IOException("SAF не дал дескриптор файла");
         }
-        RandomAccessFile raf = null;
+        FileInputStream fis = null;
         try {
-            raf = new RandomAccessFile(pfd.getFileDescriptor(), "r");
-            FileChannel channel = raf.getChannel();
+            fis = new FileInputStream(pfd.getFileDescriptor());
+            FileChannel channel = fis.getChannel();
             PkgInfo info = parseHeader(channel, channel.size());
             info.displayName = displayName;
             byte[] header = new byte[HEADER_SIZE];
@@ -354,9 +353,9 @@ public final class PkgInstaller {
         } catch (Exception err) {
             throw new IOException("разбор PKG не удался: " + err.getMessage(), err);
         } finally {
-            if (raf != null) {
+            if (fis != null) {
                 try {
-                    raf.close();
+                    fis.close();
                 } catch (Exception ignored) {
                 }
             }
@@ -414,14 +413,14 @@ public final class PkgInstaller {
                 String error = null;
                 String summary = null;
                 ParcelFileDescriptor pfd = null;
-                RandomAccessFile raf = null;
+                FileInputStream fis = null;
                 try {
                     pfd = ctx.getContentResolver().openFileDescriptor(uri, "r");
                     if (pfd == null) {
                         throw new IOException("SAF не дал дескриптор файла");
                     }
-                    raf = new RandomAccessFile(pfd.getFileDescriptor(), "r");
-                    FileChannel channel = raf.getChannel();
+                    fis = new FileInputStream(pfd.getFileDescriptor());
+                    FileChannel channel = fis.getChannel();
                     PkgInfo info = parseHeader(channel, channel.size());
                     byte[] header = new byte[HEADER_SIZE];
                     readAll(channel, header, 0);
@@ -527,9 +526,9 @@ public final class PkgInstaller {
                 } catch (Throwable t) {
                     error = t.getMessage() == null ? t.toString() : t.getMessage();
                 } finally {
-                    if (raf != null) {
+                    if (fis != null) {
                         try {
-                            raf.close();
+                            fis.close();
                         } catch (Exception ignored) {
                         }
                     }
