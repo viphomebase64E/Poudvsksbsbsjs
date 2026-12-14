@@ -3179,13 +3179,15 @@ def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[s
 
 
 
+
 # ---------------------------------------------------------------------------
 # SPU lifter: .word/data-word classification (round-9).  Words on no executed
 # path are data in .text and are skipped; a reached undecodable word stops the
 # guest at its own pc exactly like spu_interp.c's default case (console probe:
 # join cause 4 / 0x8001000F).  Neither case emits a TODO or an 'unsupported'
 # mnemonic, so the strict SPU gate can accept a full lift of images whose
-# function bounds embed constant pools.
+# function bounds embed constant pools.  Computed `bi` tail jumps follow their
+# recovered literal target or fail safe to a full lift of the bound.
 SPU_LIFTER_DATAWORDS_OLD = (
     """        self.unsupported: dict[str, int] = {}"""
 )
@@ -3193,12 +3195,12 @@ SPU_LIFTER_DATAWORDS_NEW = (
     """        self.unsupported: dict[str, int] = {}
         self.data_words = 0"""
 )
-SPU_LIFTER_FIX1_OLD = (
+SPU_LIFTER_HELPER_OLD = (
     """
     @staticmethod
     def _branch_target(insn: SPUInstruction):"""
 )
-SPU_LIFTER_FIX1_NEW = (
+SPU_LIFTER_HELPER_NEW = (
     """
     def _reachable_addrs(self, insns, start: int, end: int, extra_seeds=()):
         \"""Control-flow reachability inside [start, end).
@@ -3250,7 +3252,7 @@ SPU_LIFTER_FIX1_NEW = (
     @staticmethod
     def _branch_target(insn: SPUInstruction):"""
 )
-SPU_LIFTER_FIX2_OLD = (
+SPU_LIFTER_LOOPFILTER_OLD = (
     """        merged_starts = {a for a in getattr(self, "func_starts", ()) if start < a < end}
         last_insn = None
         for insn in insns:
@@ -3258,7 +3260,7 @@ SPU_LIFTER_FIX2_OLD = (
                 continue
 """
 )
-SPU_LIFTER_FIX2_NEW = (
+SPU_LIFTER_LOOPFILTER_NEW = (
     """        merged_starts = {a for a in getattr(self, "func_starts", ()) if start < a < end}
         reach = self._reachable_addrs(insns, start, end, merged_starts)
         self.data_words += sum(1 for i in insns
@@ -3269,23 +3271,23 @@ SPU_LIFTER_FIX2_NEW = (
                 continue
 """
 )
-SPU_LIFTER_FIX3_OLD = (
+SPU_LIFTER_CHAINING_OLD = (
     """                and (last_insn.mnemonic not in _TERMINATORS"""
 )
-SPU_LIFTER_FIX3_NEW = (
+SPU_LIFTER_CHAINING_NEW = (
     """                and (last_insn.mnemonic not in (_TERMINATORS | {".word"})"""
 )
-SPU_LIFTER_FIX4_OLD = (
+SPU_LIFTER_BODYINSNS_OLD = (
     """        body_insns = [i for i in insns if start <= i.addr < end]"""
 )
-SPU_LIFTER_FIX4_NEW = (
+SPU_LIFTER_BODYINSNS_NEW = (
     """        body_insns = [i for i in insns if start <= i.addr < end and i.addr in reach]"""
 )
-SPU_LIFTER_FIX5_OLD = (
+SPU_LIFTER_WORDCASE_OLD = (
     """        # ---- fallthrough: unsupported ----
         self.unsupported[mn] = self.unsupported.get(mn, 0) + 1"""
 )
-SPU_LIFTER_FIX5_NEW = (
+SPU_LIFTER_WORDCASE_NEW = (
     """        if mn == ".word":
             # An undecodable word reached by control flow stops the guest at
             # its own pc -- the exact spu_interp.c default case ("A word no
@@ -3303,41 +3305,114 @@ SPU_LIFTER_FIX5_NEW = (
         # ---- fallthrough: unsupported ----
         self.unsupported[mn] = self.unsupported.get(mn, 0) + 1"""
 )
-SPU_LIFTER_FIX6_OLD = (
+SPU_LIFTER_REPORT_OLD = (
     """            json.dump({"functions": [[f.start_addr, f.end_addr] for f in lifter.functions],
                        "unsupported": lifter.unsupported,"""
 )
-SPU_LIFTER_FIX6_NEW = (
+SPU_LIFTER_REPORT_NEW = (
     """            json.dump({"functions": [[f.start_addr, f.end_addr] for f in lifter.functions],
                        "unsupported": lifter.unsupported,
                        "data_words": lifter.data_words,
                        "invalid_ops": getattr(lifter, "invalid_ops", 0),"""
 )
-SPU_LIFTER_FIX7_OLD = (
+SPU_LIFTER_PRINT_OLD = (
     """    print(f"  {len(lifter.call_targets)} call target(s)")"""
 )
-SPU_LIFTER_FIX7_NEW = (
+SPU_LIFTER_PRINT_NEW = (
     """    print(f"  {len(lifter.call_targets)} call target(s)")
     if lifter.data_words:
         print(f"  {lifter.data_words} data word(s) skipped (unreachable in flow)")
     if getattr(lifter, "invalid_ops", 0):
         print(f"  {lifter.invalid_ops} undecodable word(s) reached -> interpreter-parity stop")"""
 )
+SPU_LIFTER_BIFAMILY_OLD = (
+    """                if mn == "bi":
+                    jump = getattr(self, "bi_r0_jump", {}).get(a)
+                    if jump is not None and start <= jump < end:
+                        a = jump
+                        continue
+                    break
+                if mn in ("bisl", "bisled", "biz", "binz", "bihz", "bihnz"):
+                    a = nxt  # indirect call / conditional: fall-through survives
+                    continue"""
+)
+SPU_LIFTER_BIFAMILY_NEW = (
+    """                if mn in ("bi", "biz", "binz", "bihz", "bihnz"):
+                    jump = self._computed_bi_target(by_addr, a)
+                    if a in getattr(self, "bi_r0_jump", ()):
+                        # compute_bi_r0_jumps site: a computed tail jump.  Follow
+                        # a recoverable literal target; if the target cannot be
+                        # recovered (table dispatch, live-in r0) treat every
+                        # word of this bound as reachable -- failing safe toward
+                        # today's full lift, never skipping real code.
+                        if jump is None:
+                            work.extend(by_addr)
+                        elif start <= jump < end:
+                            work.append(jump)
+                    if mn != "bi":
+                        a = nxt  # conditional: the not-taken path continues
+                        continue
+                    if jump is not None and start <= jump < end:
+                        a = jump
+                        continue
+                    break
+                if mn in ("bisl", "bisled"):
+                    a = nxt  # indirect call: the call returns here
+                    continue"""
+)
+SPU_LIFTER_BITARGET_OLD = (
+    """
+    @staticmethod
+    def _branch_target(insn: SPUInstruction):"""
+)
+SPU_LIFTER_BITARGET_NEW = (
+    """
+    @staticmethod
+    def _computed_bi_target(by_addr, site: int):
+        \"""Static successor of a `bi`-family site whose r0 was reloaded with a
+        literal address (the compute_bi_r0_jumps rule: the NEAREST preceding
+        r0 writer in the same basic block is lqa/lqr/il/ila).  Returns the
+        literal target, or None when the target cannot be proven.\"""
+        for prev in sorted((a for a in by_addr if a < site), reverse=True):
+            w = by_addr[prev]
+            if w.mnemonic in ("bi", "br", "bra", "iret", "stop", "stopd"):
+                return None          # block boundary: r0 is a live-in
+            if w.mnemonic in ("lqa", "lqr", "il", "ila") and (w.raw & 0x7F) == 0:
+                tok = w.operands.split(",")[-1].strip()
+                try:
+                    value = int(tok, 16) if tok.startswith("0x") else int(tok, 0)
+                except ValueError:
+                    return None
+                return value & 0x3FFFF
+            if w.mnemonic in ("lqa", "lqr", "il", "ila"):
+                return None          # literal load into a different register
+            if w.mnemonic not in ("nop", "lnop", "sync", "dsync", "hbr", "hbra",
+                                  "hbrr", "hbrf", "hbrrf", "nopi") \\
+                    and (w.raw & 0x7F) == 0:
+                return None          # nearest real r0 writer is not a literal
+        return None
+
+
+    @staticmethod
+    def _branch_target(insn: SPUInstruction):"""
+)
 
 SPU_LIFTER_FILE_OVERLAYS = (
     FileOverlay(
         path="tools/spu_lifter.py",
         base_sha256="4094e4110b19d7c03e4a10e729cf8edfc19930ef4f3912aa9b0cfaad199b03f8",
-        patched_sha256="b981094eac341052290104f54f8bd467a02316accdbcd436326e62c523a9c5d5",
+        patched_sha256="b0e1d76720b599ed77f173fe995ae26e92184271c5cae0d70413f67be1540b61",
         replacements=(
             (SPU_LIFTER_DATAWORDS_OLD, SPU_LIFTER_DATAWORDS_NEW),
-            (SPU_LIFTER_FIX1_OLD, SPU_LIFTER_FIX1_NEW),
-            (SPU_LIFTER_FIX2_OLD, SPU_LIFTER_FIX2_NEW),
-            (SPU_LIFTER_FIX3_OLD, SPU_LIFTER_FIX3_NEW),
-            (SPU_LIFTER_FIX4_OLD, SPU_LIFTER_FIX4_NEW),
-            (SPU_LIFTER_FIX5_OLD, SPU_LIFTER_FIX5_NEW),
-            (SPU_LIFTER_FIX6_OLD, SPU_LIFTER_FIX6_NEW),
-            (SPU_LIFTER_FIX7_OLD, SPU_LIFTER_FIX7_NEW),
+            (SPU_LIFTER_HELPER_OLD, SPU_LIFTER_HELPER_NEW),
+            (SPU_LIFTER_LOOPFILTER_OLD, SPU_LIFTER_LOOPFILTER_NEW),
+            (SPU_LIFTER_CHAINING_OLD, SPU_LIFTER_CHAINING_NEW),
+            (SPU_LIFTER_BODYINSNS_OLD, SPU_LIFTER_BODYINSNS_NEW),
+            (SPU_LIFTER_WORDCASE_OLD, SPU_LIFTER_WORDCASE_NEW),
+            (SPU_LIFTER_REPORT_OLD, SPU_LIFTER_REPORT_NEW),
+            (SPU_LIFTER_PRINT_OLD, SPU_LIFTER_PRINT_NEW),
+            (SPU_LIFTER_BIFAMILY_OLD, SPU_LIFTER_BIFAMILY_NEW),
+            (SPU_LIFTER_BITARGET_OLD, SPU_LIFTER_BITARGET_NEW),
         ),
     ),
 )

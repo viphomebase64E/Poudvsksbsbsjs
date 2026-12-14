@@ -2040,20 +2040,20 @@ def test_spu_lifter_word_data_classifier_overlay_contract():
     assert re.fullmatch(r"[0-9a-f]{64}", overlay.base_sha256)
     assert re.fullmatch(r"[0-9a-f]{64}", overlay.patched_sha256)
     assert overlay.base_sha256 != overlay.patched_sha256
-    assert len(overlay.replacements) == 8
+    assert len(overlay.replacements) == 10
     for old, new in overlay.replacements:
         assert old and new and old != new
     # reachability helper introduced with the classification
-    assert "def _reachable_addrs" in hle_overlays.SPU_LIFTER_FIX1_NEW
+    assert "def _reachable_addrs" in hle_overlays.SPU_LIFTER_HELPER_NEW
     assert "self.data_words = 0" in hle_overlays.SPU_LIFTER_DATAWORDS_NEW
     # the lift loop must skip words outside the reach set
-    assert "reach = self._reachable_addrs" in hle_overlays.SPU_LIFTER_FIX2_NEW
-    assert "insn.addr not in reach" in hle_overlays.SPU_LIFTER_FIX2_NEW
+    assert "reach = self._reachable_addrs" in hle_overlays.SPU_LIFTER_LOOPFILTER_NEW
+    assert "insn.addr not in reach" in hle_overlays.SPU_LIFTER_LOOPFILTER_NEW
     # a `.word` terminates flow for tail chaining like a hard stop
-    assert '_TERMINATORS | {".word"}' in hle_overlays.SPU_LIFTER_FIX3_NEW
+    assert '_TERMINATORS | {".word"}' in hle_overlays.SPU_LIFTER_CHAINING_NEW
     # a reached undecodable word stops at its own pc -- the spu_interp.c default
     # case ("A word no table claims stops here") -- with NO TODO marker
-    word_case = hle_overlays.SPU_LIFTER_FIX5_NEW
+    word_case = hle_overlays.SPU_LIFTER_WORDCASE_NEW
     assert 'if mn == ".word":' in word_case
     assert "unimplemented op" in word_case
     assert "SPU_STATUS_STOPPED_BY_HALT" in word_case
@@ -2061,18 +2061,33 @@ def test_spu_lifter_word_data_classifier_overlay_contract():
     assert "/* TODO spu:" not in word_case.split("# ---- fallthrough")[0]
     assert "self.invalid_ops" in word_case
     # diagnostics carry the classification counts
-    assert '"data_words"' in hle_overlays.SPU_LIFTER_FIX6_NEW
-    assert '"invalid_ops"' in hle_overlays.SPU_LIFTER_FIX6_NEW
+    assert '"data_words"' in hle_overlays.SPU_LIFTER_REPORT_NEW
+    assert '"invalid_ops"' in hle_overlays.SPU_LIFTER_REPORT_NEW
+    # computed bi tail jumps: set membership + literal-target recovery + the
+    # fail-safe fallback that never skips code on an unrecovered jump
+    assert "bi_r0_jump" in hle_overlays.SPU_LIFTER_BIFAMILY_NEW
+    assert "work.extend(by_addr)" in hle_overlays.SPU_LIFTER_BIFAMILY_NEW
+    assert "def _computed_bi_target" in hle_overlays.SPU_LIFTER_BITARGET_NEW
+
+
+def _spu_reach_fn():
+    import textwrap
+    import hle_overlays
+    src = hle_overlays.SPU_LIFTER_HELPER_NEW
+    assert src.count(hle_overlays.SPU_LIFTER_BIFAMILY_OLD) == 1
+    src = src.replace(hle_overlays.SPU_LIFTER_BIFAMILY_OLD,
+                      hle_overlays.SPU_LIFTER_BIFAMILY_NEW)
+    b2 = hle_overlays.SPU_LIFTER_BITARGET_NEW
+    b2 = b2[:b2.rindex("\n    @staticmethod")]
+    body = src[src.index("    def _reachable_addrs"):src.index("\n    @staticmethod")]
+    ns = {"LV2_RESUMING_STOPS": {0x100, 0x110, 0x111}}
+    exec(textwrap.dedent(body + b2.rstrip() + "\n"), ns)
+    return ns
 
 
 def test_spu_lifter_reachable_addrs_marks_unreachable_data():
     """Words on no executed path are data; a reached `.word` stops the flow."""
-    import hle_overlays
-    src = hle_overlays.SPU_LIFTER_FIX1_NEW
-    body = src[src.index("    def _reachable_addrs"):src.index("\n    @staticmethod")]
-    import textwrap
-    ns = {"LV2_RESUMING_STOPS": {0x100, 0x110, 0x111}}
-    exec(textwrap.dedent(body), ns)
+    ns = _spu_reach_fn()
 
     class Insn:
         def __init__(self, addr, mnemonic, operands="", raw=0):
@@ -2080,7 +2095,8 @@ def test_spu_lifter_reachable_addrs_marks_unreachable_data():
                 addr, mnemonic, operands, raw)
 
     class Fake:
-        bi_r0_jump = {}
+        bi_r0_jump = set()
+        _computed_bi_target = staticmethod(ns["_computed_bi_target"])
 
         @staticmethod
         def _branch_target(insn):
@@ -2111,15 +2127,63 @@ def test_spu_lifter_reachable_addrs_marks_unreachable_data():
     insns = [Insn(0x00, "stop", "0x0", 0x0), Insn(0x04, "lnop")]
     assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00}
 
-    # indirect dispatch (bi without a resolved site) stops the path
-    insns = [Insn(0x00, "bi", "$r3"), Insn(0x04, "lnop")]
+    # a plain `bi` return ends the path
+    insns = [Insn(0x00, "bi", "$r3", 3), Insn(0x04, "lnop")]
     assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00}
-    # a resolved computed jump continues at its target
+
+
+def test_spu_lifter_computed_bi_follows_literal_or_fails_safe():
+    """`ila $r0, <tgt> / bi $r0` is a tail jump to tgt; unknown targets must
+    never cause code to be skipped (fail-safe full reachability)."""
+    ns = _spu_reach_fn()
+
+    class Insn:
+        def __init__(self, addr, mnemonic, operands="", raw=0):
+            self.addr, self.mnemonic, self.operands, self.raw = (
+                addr, mnemonic, operands, raw)
+
+    class Fake:
+        bi_r0_jump = set()
+        _computed_bi_target = staticmethod(ns["_computed_bi_target"])
+
+        @staticmethod
+        def _branch_target(insn):
+            return None
+
+    # recoverable literal target: the data pool between is skipped, the target
+    # continues the flow
     fake = Fake()
-    fake.bi_r0_jump = {0x00: 0x08}
-    insns = [Insn(0x00, "bi", "$r0"), Insn(0x04, ".word", "0x0", 0x0A0B0C0D),
-             Insn(0x08, "lnop")]
-    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x0C) == {0x00, 0x08}
+    fake.bi_r0_jump = {0x04}
+    insns = [
+        Insn(0x00, "ila", "$r0, 0x10", 0x00),      # r0 = literal 0x10
+        Insn(0x04, "bi", "$r0", 0),                # computed tail jump
+        Insn(0x08, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x0C, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x10, "lnop", "", 0),
+    ]
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x14) == {0x00, 0x04, 0x10}
+
+    # unrecovered target (r0 loaded from memory): fail safe -- nothing skipped
+    fake = Fake()
+    fake.bi_r0_jump = {0x04}
+    insns = [
+        Insn(0x00, "lqd", "$r0, 0x10($sp)", 0x00),
+        Insn(0x04, "bi", "$r0", 0),
+        Insn(0x08, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x0C, "lnop", "", 0),
+    ]
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x10) == {0x00, 0x04, 0x08, 0x0C}
+
+    # block boundary: an r0 writer before a stop does not classify the site
+    fake = Fake()
+    fake.bi_r0_jump = set()
+    insns = [
+        Insn(0x00, "ila", "$r0, 0x10", 0x00),
+        Insn(0x04, "stop", "0x0", 0),
+        Insn(0x08, "bi", "$r0", 0),
+    ]
+    # the stop itself executes (it is reachable) but nothing after it does
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x0C) == {0x00, 0x04}
 
 
 def test_lifter_spr_tb_overlay_covers_tbl_encoding():
