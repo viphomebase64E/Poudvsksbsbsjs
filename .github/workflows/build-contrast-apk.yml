@@ -430,6 +430,9 @@ jobs:
           . android/env.sh
           cd "$ROOT/android"
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+          # Gradle читает local.properties из каталога настроек проекта (-p),
+          # то есть из android-contrast/, а не откуда запущен wrapper.
+          echo "sdk.dir=$ANDROID_HOME" > "$ROOT/android-contrast/local.properties"
           KS="$RUN_DIR/release.keystore"
           if [ -n "$IA3_KEYSTORE_B64" ]; then
             printf '%s' "$IA3_KEYSTORE_B64" | base64 -d > "$KS"
@@ -444,11 +447,21 @@ jobs:
               -dname "CN=Contrast Recomp, OU=INurasI, O=INurasI, L=Astana, C=KZ"
             echo "generated a fresh release keystore (ephemeral unless kept)"
           fi
-          ./gradlew --no-daemon -q -p "$ROOT/android-contrast" \
+          # Лог раннера наружу не читается — любая ошибка gradle обязана стать
+          # аннотацией (как в build-android.yml).
+          set +e
+          ./gradlew --no-daemon --console=plain -p "$ROOT/android-contrast" \
             -PIA3_RELEASE_STORE_FILE="$KS" \
             -PIA3_RELEASE_STORE_PASS="$KPASS" \
             -PIA3_RELEASE_KEY_ALIAS="$KALIAS" \
-            assembleRelease
+            assembleRelease 2>&1 | tee "$RUN_DIR/apk-console.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" != 0 ]; then
+            echo "::error::gradle assembleRelease exit=$rc; tail:"
+            tail -c 1800 "$RUN_DIR/apk-console.log" | tr '\n' '|' | sed 's/|/ | /g'
+            exit "$rc"
+          fi
           BT=$ANDROID_HOME/build-tools/$(ia3_newest "$ANDROID_HOME/build-tools")
           APK="$ROOT/android-contrast/app/build/outputs/apk/release/app-release.apk"
           [ -f "$APK" ] || { echo "::error::APK не собран: $APK"; exit 2; }
