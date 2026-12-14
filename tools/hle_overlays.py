@@ -1201,7 +1201,7 @@ NET_FILE_OVERLAYS = (
 # cellFsSdataOpenByFd turned from its CELL_ENOSYS stub into the real MSELF
 # member open (ABI/contract per the firmware's fcntl 0x80000009; see the
 # handler comments and docs/UNSUPPORTED_INSTRUCTIONS.md). The ppu_fs.cpp and
-# sceNpTrophy.c entries chain on the FS/NPTROPHY groups above (applied first),
+# sceNpTrophy.c/.h entries chain on the NPTROPHY group above (applied first);
 # the rest patch pristine sources. Every pair is anchor-verified (exactly one
 # match) and the composition is checked against the patched hash.
 PPU_IMPORTS_FILE_OVERLAYS = (
@@ -3640,7 +3640,10 @@ def verify_hle_overlay_runtime(ps3recomp_root: Path) -> None:
     root = Path(ps3recomp_root).resolve()
 
     # Every audited source must sit at its verified post-patch state before any
-    # behavior test runs.
+    # behavior test runs.  The Stage-2 gate batch (PPU_IMPORTS_FILE_OVERLAYS)
+    # extends a few spec files further after the specs apply, so their final
+    # verified state is the later overlay's patched hash.
+    later_final = {o.path: o.patched_sha256 for o in PPU_IMPORTS_FILE_OVERLAYS}
     for spec in OVERLAY_SPECS:
         for overlay in spec.overlays:
             try:
@@ -3648,7 +3651,8 @@ def verify_hle_overlay_runtime(ps3recomp_root: Path) -> None:
             except OSError as exc:
                 raise HleOverlayError(
                     f"{spec.name} overlay files are unavailable: {exc}") from exc
-            if _sha256(patched) != overlay.patched_sha256:
+            if _sha256(patched) not in (overlay.patched_sha256,
+                                        later_final.get(overlay.path)):
                 raise HleOverlayError(
                     f"{spec.name} overlay is not at its verified post-patch state "
                     f"({overlay.path})")
