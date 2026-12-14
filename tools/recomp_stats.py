@@ -110,6 +110,15 @@ def collect(directory: Path) -> dict:
         "inventory_complete": spu_root.get("inventory_complete") is True,
         "no_candidates_confirmed": spu_root.get("no_candidates_confirmed") is True,
         "program_statuses": statuses,
+        "program_details": [
+            "{sha} entry={entry} size={size} status={status}{reason}".format(
+                sha=str(p.get("sha256", ""))[:8],
+                entry=p.get("entry") if isinstance(p.get("entry"), int) else "?",
+                size=p.get("size") if isinstance(p.get("size"), int) else "?",
+                status=p.get("status", "?"),
+                reason="; " + str(p.get("reason", ""))[:160] if p.get("reason") else "")
+            for p in programs if isinstance(p, dict)
+        ],
     }
     dependencies_root = manifest.get("dependencies") if isinstance(manifest.get("dependencies"), dict) else {}
     dependencies = {

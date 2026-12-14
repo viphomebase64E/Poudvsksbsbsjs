@@ -472,6 +472,8 @@ jobs:
                 f"candidates={spu.get('candidates', 0)}; registered={spu.get('registered', 0)}; "
                 f"unsupported={spu.get('unsupported', 0)}; complete={spu.get('inventory_complete', False)}; "
                 f"no_candidates_confirmed={spu.get('no_candidates_confirmed', False)}")
+          for detail in (spu.get("program_details") or [])[:8]:
+              print("::notice title=SPU program::" + escape(str(detail)))
           if not passed:
               errors = stats.get("errors", [])
               if isinstance(errors, list):
