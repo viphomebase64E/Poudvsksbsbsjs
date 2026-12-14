@@ -425,7 +425,12 @@ jobs:
           IA3_KEYSTORE_PASS: ${{ secrets.IA3_KEYSTORE_PASS }}
           IA3_KEY_ALIAS: ${{ secrets.IA3_KEY_ALIAS }}
         run: |
-          set -eo pipefail
+          set -uo pipefail
+          # Лог раннера наружу не читается: ВСЁ здесь пишется в tee, а любой
+          # ненулевой код становится аннотацией с хвостом (урок ран
+          # 49257472778/49266235178: сбой шага без видимой причины).
+          {
+          set -e
           ROOT="$GITHUB_WORKSPACE"
           . android/env.sh
           cd "$ROOT/android"
@@ -433,13 +438,14 @@ jobs:
           # Gradle читает local.properties из каталога настроек проекта (-p),
           # то есть из android-contrast/, а не откуда запущен wrapper.
           echo "sdk.dir=$ANDROID_HOME" > "$ROOT/android-contrast/local.properties"
+          echo "phase: keystore"
           KS="$RUN_DIR/release.keystore"
           if [ -n "$IA3_KEYSTORE_B64" ]; then
             printf '%s' "$IA3_KEYSTORE_B64" | base64 -d > "$KS"
             KPASS="${IA3_KEYSTORE_PASS:-contrast}"
             KALIAS="${IA3_KEY_ALIAS:-contrast}"
           else
-            KPASS="${IA3_KEYSTORE_PASS:-$(python -c 'import secrets; print(secrets.token_urlsafe(24))')}"
+            KPASS="${IA3_KEYSTORE_PASS:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')}"
             KALIAS="${IA3_KEY_ALIAS:-contrast}"
             keytool -genkeypair -keystore "$KS" -alias "$KALIAS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
@@ -447,29 +453,27 @@ jobs:
               -dname "CN=Contrast Recomp, OU=INurasI, O=INurasI, L=Astana, C=KZ"
             echo "generated a fresh release keystore (ephemeral unless kept)"
           fi
-          # Лог раннера наружу не читается — любая ошибка gradle обязана стать
-          # аннотацией (как в build-android.yml).
-          set +e
+          echo "phase: gradle assembleRelease"
           ./gradlew --no-daemon --console=plain -p "$ROOT/android-contrast" \
             -PIA3_RELEASE_STORE_FILE="$KS" \
             -PIA3_RELEASE_STORE_PASS="$KPASS" \
             -PIA3_RELEASE_KEY_ALIAS="$KALIAS" \
-            assembleRelease 2>&1 | tee "$RUN_DIR/apk-console.log"
-          rc=${PIPESTATUS[0]}
-          set -e
-          if [ "$rc" != 0 ]; then
-            echo "::error::gradle assembleRelease exit=$rc; tail:"
-            tail -c 1800 "$RUN_DIR/apk-console.log" | tr '\n' '|' | sed 's/|/ | /g'
-            exit "$rc"
-          fi
+            assembleRelease
+          echo "phase: verify"
           BT=$ANDROID_HOME/build-tools/$(ia3_newest "$ANDROID_HOME/build-tools")
           APK="$ROOT/android-contrast/app/build/outputs/apk/release/app-release.apk"
-          [ -f "$APK" ] || { echo "::error::APK не собран: $APK"; exit 2; }
+          [ -f "$APK" ] || { echo "APK не собран: $APK"; exit 2; }
           "$BT/apksigner$IA3_EXE" verify --print-certs "$APK" \
-            || { echo "::error::проверка подписи APK провалилась"; exit 2; }
+            || { echo "проверка подписи APK провалилась"; exit 2; }
           "$BT/zipalign$IA3_EXE" -c -P 16 4 "$APK" \
-            || { echo "::error::нативные библиотеки APK не выровнены на 16 KB"; exit 2; }
+            || { echo "нативные библиотеки APK не выровнены на 16 KB"; exit 2; }
           echo "built (release-signed): $APK ($(du -h "$APK" | cut -f1)), native libraries 16 KB aligned"
+          } 2>&1 | tee "$RUN_DIR/apk-console.log"
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" != 0 ]; then
+            echo "::error::APK-шаг exit=$rc; tail: $(tail -c 1400 "$RUN_DIR/apk-console.log" | tr '\n' '|')"
+            exit "$rc"
+          fi
 
       - name: Загрузка APK как артефакта
         uses: actions/upload-artifact@v7
