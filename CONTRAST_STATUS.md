@@ -90,12 +90,17 @@ MIT-upstream rap2rifkey (D17). Отдельный файл .rap не требу�
    заглушки `hle_net_zero`/`hle_net_wouldblock`/`crt_ok` и однострочные
    `CELL_OK`-тела аудит отвергает.
 
-## Следующий этап
+## Следующий этап (обновлено 2026-12-16)
 
-1. SPR 32: найти подтверждённую семантику (CBEA PPU SPR, LV2) → оверлей лифтера.
-2. Сетевой батч (18 BSD-имён) поверх host-сокетов sysNet.c + sysPrx-батч.
-3. SPU: классификатор `.word` (агрегаты разрешены) → inventory 5/5.
-4. После PASS гейта → Stage 3 (APK). Отчёт — после полного завершения (5 пунктов).
+1. ~~SPR 32~~ — РЕШЕНО (D19): 35 слов `mfspr r0, spr32` — данные в не-кодовом
+   хвосте R-X сегмента (исчезли после `--code-end`; SPR=0 в ране 49151656575);
+   подтверждённой семантики SPR 32 не существует (CBEA/RPCS3/QEMU/Linux) —
+   фиктивные значения не вводились, fail-closed гейт остаётся.
+2. ~~Сетевой батч (18 BSD)~~ — выполнено (017f830).
+3. ~~SPU: классификатор `.word`~~ — выполнено (8e8c2e6; inventory 5/5).
+4. **Гейт Stage 2 ЗАКРЫТ (ран 49230031490, SUCCESS: TODO=0, unresolved=0,
+   SPU complete)** → Stage 3 (Android Runtime по плану Ice Age, форк
+   soyjxck@7c346c0a). Отчёт — после полного завершения (5 пунктов).
    (`build-contrast-apk.yml`): контрастный лаунчер + PkgInstaller готовы.
 2. Параллельно (не блокируется): Touch Controls + Gamepad в `android-contrast/`
    (перенос логики TouchControls из Ice Age 3).
