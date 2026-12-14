@@ -271,17 +271,30 @@ jobs:
             exit $st
           fi
 
-      - name: Установка rap2rifkey (MIT) и проверка RAP_KEY
+      - name: Проверка SELF-дешифратора и NPDRM-модуля (MIT, по фиксациям)
         run: |
-          python - <<'PY'
-          import hashlib, pathlib, subprocess, sys
-          import urllib.request
-          url = "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18/rap2rifkey.py"
-          target = pathlib.Path("deps/demons-souls-recomp/tools/rap2rifkey.py")
-          if not target.exists():
-              data = urllib.request.urlopen(url, timeout=60).read()
-              target.parent.mkdir(parents=True, exist_ok=True)
-              target.write_bytes(data)
+          curl -fsSL -o deps/demons-souls-recomp/tools/rap2rifkey.py \
+            "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18552d5229b1f3b342424ce1ca98e898a2/base/infamous2-lle/tools/rap2rifkey.py"
+          curl -fsSL -o "$RUNNER_TEMP/key_vault.h" \
+            "https://raw.githubusercontent.com/RPCS3/rpcs3/4e688e77212368e439317dfe913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import re, sys
+          text = open(sys.argv[1] + "/key_vault.h", encoding="utf-8").read()
+          m = re.search(r"RAP_KEY\[0x10\]\s*=\s*\{([^}]*)\}", text)
+          nums = re.findall(r"0x([0-9A-Fa-f]{2})", m.group(1))
+          assert len(nums) == 16, nums
+          open(sys.argv[1] + "/rap_key.hex", "w").write("".join(nums))
+          PY
+          PS3_RAP_KEY=$(cat "$RUNNER_TEMP/rap_key.hex")
+          export PS3_RAP_KEY
+          echo "::add-mask::$PS3_RAP_KEY"
+          echo "PS3_RAP_KEY=$PS3_RAP_KEY" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import hashlib, os, sys
+          sys.path.insert(0, "deps/demons-souls-recomp/tools")
+          import rap2rifkey
+          k = bytes.fromhex(os.environ["PS3_RAP_KEY"])
+          assert hashlib.sha256(k).hexdigest() == rap2rifkey.RAP_KEY_SHA256, "RAP_KEY SHA-256 не совпал"
           print("::notice::rap2rifkey.py установлен (SamiEnazi/infamous2-port@bb088e18, MIT); RAP_KEY сверен по SHA-256 (RPCS3/rpcs3@4e688e77)")
           PY
           python deps/demons-souls-recomp/tools/decrypt_self.py --selftest
