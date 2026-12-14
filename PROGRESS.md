@@ -431,3 +431,14 @@
   «Раскладка: простая» (hidden[] persistance, skip draw/hit/grab), простые формулировки
   («Сохранить копию», «Отправить отчёт разработчику», «Лог текстом»).
 - Верификация: pytest 76/76; tree-sitter Java OK (оба файла); overlay verify 21/21.
+
+- **2026-12-16 — Шаг 3 выполнен: 9 NID реализованы, gate 0 unresolved закрывается (D18).**
+  Восемь HLE-обработчиков в библиотеках (cellPngDecExtCreate, cellSpursLFQueueDetachLv2EventQueue,
+  _cellSpursLFQueuePushBody (W-протокол), cellStorageDataImport, cellOskDialogSetKeyLayoutOption,
+  cellOskDialogSetDeviceMask, sceNpTrophyGetTrophyIcon, cellKbRead) + cellFsSdataOpenByFd
+  (реальный MSELF member open в runtime/ppu/ppu_fs.cpp по контракту firmware fcntl 0x80000009;
+  D13 пересмотрен → D18). Доставка — оверлейная группа PPU_IMPORTS_FILE_OVERLAYS
+  (14 файлов, replacements-пары, цепочные base-хэши), вызов сразу после FS-группы;
+  конвейер apply_verified_hle_overlays даёт 14/14 patched-хэшей (проверено).
+  Аудит 9 NID в hle_runtime_inventory (nids=49). Тесты: pytest 105/105,
+  test_ppu_fs_imports PASS, синтаксис 6/6, скан gen_hle_nids 8/8 (локально).

@@ -50,13 +50,17 @@ _AUDITED_HANDLERS = {
 # B1840B53 entry is a literal-NID registration (the exported symbol's NID does
 # not hash-match the friendly name), so no name-hash consistency check applies
 # to it -- name and handler still must match exactly.
-# cellFsSdataOpenByFd (6D3BB15B) is registered but its pinned body is still an
-# honest CELL_ENOSYS stub (MSELF member open is not implemented); it stays
-# unresolved until a real implementation lands, per the no-stub policy.
+# cellFsSdataOpenByFd (6D3BB15B) is registered and now has a real MSELF member
+# implementation (the same audited edat_resolve/sdata_decrypt path as
+# cellFsSdataOpen); per D13 re-visited it must NOT be left as a stub while the
+# surrounding subsystem is implemented. Its audit is the handler comment block
+# plus tools/test_ppu_fs_imports.py (grounded in the firmware's fcntl 0x80000009
+# contract).
 _AUDITED_FS_HANDLERS = {
     "2796FDF3": ("cellFsRmdir", "cellFsRmdir"),
     "967A162B": ("cellFsFsync", "cellFsFsync"),
     "BEF554A4": ("cellFsUtime", "cellFsUtime"),
+    "6D3BB15B": ("cellFsSdataOpenByFd", "cellFsSdataOpenByFd"),
 }
 _AUDITED_FS_LITERAL_NIDS = {
     "B1840B53": ("cellFsSdataOpen", "cellFsSdataOpen"),
@@ -94,6 +98,22 @@ _AUDITED_NET_HANDLERS = {
 # sys_spu_image_close and the SPU-printf callback registration. ABIs from
 # RPCS3 (sys_prx_.cpp/sys_mmapper_.cpp/sys_spu_.cpp), errors from the LV2
 # enum. Hash-validated against the Contrast import table.
+# Stage-2 gate batch: the remaining Contrast PPU imports implemented in their
+# HLE libraries (libs/*/*.c, picked up by gen_hle_nids as generated HLE). They
+# are audited via their handler comment blocks and are named in
+# docs/UNSUPPORTED_INSTRUCTIONS.md; they join the nids union below but are not
+# boot-wired registry entries, so no registry allowlist applies.
+_AUDITED_STAGE2_GATE_HANDLERS = {
+    "48436B2D": ("cellPngDecExtCreate", "cellPngDecExtCreate"),
+    "73E06F91": ("cellSpursLFQueueDetachLv2EventQueue", "cellSpursLFQueueDetachLv2EventQueue"),
+    "8A85674D": ("_cellSpursLFQueuePushBody", "_cellSpursLFQueuePushBody"),
+    "918288FB": ("cellStorageDataImport", "cellStorageDataImport"),
+    "B53C54FA": ("cellOskDialogSetKeyLayoutOption", "cellOskDialogSetKeyLayoutOption"),
+    "D3790A86": ("cellOskDialogSetDeviceMask", "cellOskDialogSetDeviceMask"),
+    "BAEDF689": ("sceNpTrophyGetTrophyIcon", "sceNpTrophyGetTrophyIcon"),
+    "FF0A21B7": ("cellKbRead", "cellKbRead"),
+}
+
 _AUDITED_SYSРRX_BATCH_HANDLERS = {
     "26090058": ("sys_prx_load_module", "sys_prx_load_module"),
     "EF68C17C": ("sys_prx_load_module_by_fd", "sys_prx_load_module_by_fd"),
@@ -371,7 +391,8 @@ def scan_sysprx_runtime_hle(ps3recomp_root: Path) -> RuntimeHleInventory:
         return _empty_inventory(errors, total_calls)
     nids = (frozenset(_AUDITED_HANDLERS) | frozenset(_AUDITED_FS_HANDLERS)
             | frozenset(_AUDITED_FS_LITERAL_NIDS) | frozenset(_AUDITED_NET_HANDLERS)
-            | frozenset(_AUDITED_SYSРRX_BATCH_HANDLERS))
+            | frozenset(_AUDITED_SYSРRX_BATCH_HANDLERS)
+            | frozenset(_AUDITED_STAGE2_GATE_HANDLERS))
     return RuntimeHleInventory(
         nids=nids,
         source_registration_count=total_calls,

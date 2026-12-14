@@ -1133,8 +1133,9 @@ def test_runtime_hle_inventory_counts_only_wired_audited_implementations(tmp_pat
     expected = {
         "15BAE46B", "24A1EA07", "350D454E", "744680A2", "8461E528", "AFF080A4",
         # audited cellFs registry (round 8): real host-backed handlers.
-        # cellFsSdataOpenByFd (6D3BB15B) stays out: its body is an ENOSYS stub.
-        "2796FDF3", "967A162B", "BEF554A4", "B1840B53",
+        # cellFsSdataOpenByFd (6D3BB15B) is audited since the Stage-2 gate
+        # batch turned its stub into the real MSELF member open.
+        "2796FDF3", "967A162B", "BEF554A4", "B1840B53", "6D3BB15B",
         # audited libnet host-socket table (round 8 net batch)
         "9C056962", "6DB6E8CD", "B0A59804", "28E208BB", "C94F6939", "64F66D35",
         "DC751B40", "9647570B", "FBA04F37", "1F953B9F", "88F03575", "5A045BD1",
@@ -1143,6 +1144,9 @@ def test_runtime_hle_inventory_counts_only_wired_audited_implementations(tmp_pat
         # spu_image_close, spu_printf init/finalize
         "26090058", "EF68C17C", "AA6D9BFF", "A330AD84", "409AD939", "45FE2FCE",
         "4643BA6E", "4F7172C9", "B257540B", "DC578057", "DD3B27AC", "E0DA8EFD",
+        # Stage-2 gate batch (audited library handlers, generated HLE)
+        "48436B2D", "73E06F91", "8A85674D", "918288FB", "B53C54FA", "D3790A86",
+        "BAEDF689", "FF0A21B7",
     }
     assert inventory.complete is True
     assert inventory.source_registration_count == 44   # 19 sysprx + 5 fs + 20 net
