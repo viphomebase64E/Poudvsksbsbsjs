@@ -535,6 +535,12 @@ extern "C" int SDL_main(int argc, char** argv)
      * frame it froze in (the Contrast stall froze in the flip pump's wait and
      * the join that waits for it). */
     def("HLE_BT_EVERY", "20000");
+    /* D26: the flip chain's own counters. GCM_FLIPCOUNT logs every flip word
+     * the FIFO walker decodes; FLIP_DBG logs the title's flip-status polls
+     * (both bounded). Together with the "[flip] hb" heartbeat they answer
+     * which link of request -> execute -> complete -> handler broke. */
+    def("GCM_FLIPCOUNT", "1");
+    def("FLIP_DBG", "1");
     // Landscape only.
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 

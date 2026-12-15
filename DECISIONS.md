@@ -411,3 +411,31 @@ EBOOT аймағы) тұрып қалған; PoolThread (tid 5) туғаннан
 
 **Верификация**: android-runtime 37 файл (соның ішінде жаңа ppu_hle.cpp) PASS;
 lift 36 NID PASS; pytest 105/105.
+
+---
+
+## D26 (2026-12-15): flip-тізбекке толық бақылау (жүрек соғысы + жеткізу санақтары)
+
+**D25 талдауынан шыққан түйін**: ойын бір ғана flip дайындады (SetPrepareFlip ×1,
+ол drain-да орындалды — present #1, SetFlipImmediate OK) және ЕКІНШІ flip-ке
+ешқашан өтпеді = ойын өз flip-машинасының БІТУІН (handler шақыруы немесе
+status=DONE) күтіп тұр. FlipPump (entry 0xFB02F8, ойынның өз коды) дәл сол
+күтуді циклдейді (GetControlRegister+AddressToOffset+usleep 300µs), main оны
+join-дайды. Қай буын үзілгені (execute → complete → handler) логтан көрінбеді.
+
+**D26 не қосты (тек бақылау, әрекет өзгеріссіз):**
+1. **`[flip] hb` жүрек соғысы** (cellGcmTickFlip, 2 с сайын): `status, tick/req
+   seq, direct, prepared, delivered vb/flip, fifo q/r/c, get/put/delivered` —
+   тұрып қалған жер өзін-өзі атайды.
+2. **Handler жеткізу санақтары** (`s_hb_vblank_deliv/s_hb_flip_deliv`) — flip
+   handler шынымен шақырылды ма деген сұраққа жауап.
+3. `GCM_FLIPCOUNT=1`, `FLIP_DBG=1` дефолттері (FIFO flip-слово декодтары +
+   GetFlipStatus сұраулары, шектеулі).
+
+**Келесі (D26-ның логы бойынша)**: егер `delivered flip=0` → handler тізбегін
+түзе (tick/delivery реті); егер `status=1 (WAITING)` мәңгі → completion
+тізбегін түзе; егер `status=0 (DONE)` және handler шақырылған → кінә
+FIFO/get/current күтілуінде (FlipPump-тің нақты шарты — гест-стектерден).
+
+**Верификация**: android-runtime 38 файл PASS (cellGcmSys.c 3 жұп + ppu_hle.cpp
+D25); lift 36 NID PASS; pytest 105/105.

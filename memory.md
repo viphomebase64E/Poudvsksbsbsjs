@@ -54,3 +54,9 @@ SELECT GAME → PKG → PLAY». dod3-recomp = сосед по рантайму �
 - D25 оверлейі: `runtime/ppu/ppu_hle.cpp` — waitprof есебіне `[waitprof] parked: tid N name in <call> guest PC X` (FAILCLOSED, base 711014bc4728 → cf95c8e08a66). `android_main.cpp`: `def("HLE_BT_EVERY","20000")` гест-стек дамптары.
 - Верификация: android-runtime 37 файл PASS; lift 36 NID PASS (пин `e85647a33ce5f9391788f0e3f52ab395a7fe6a89` sp00nznet/ps3recomp!); pytest 105/105.
 - `/tmp` ағаштары тағы өшті — workspace ішінде `.scratch/forktree`, `.scratch/lifttree` құрылды (git, қашықтан fetch).
+
+## D26 (2026-12-15) — flip-тізбек бақылауы (жүрек соғысы)
+- D25 талдауы: ойын бір flip дайындады (ол орындалды, present #1, SetFlipImmediate OK), ЕКІНШІ flip-ке өтпеді = flip-машина «бітті» деп күтеді. Қай буын үзілгені белгісіз → D26 = бақылау.
+- D26: cellGcmSys.c оверлейі (FAILCLOSED, 3 жұп, base e2d18cdb → patched db54af6bb67a): `[flip] hb` жүрек соғысы 2 с сайын (status/tick/req/direct/prepared/delivered vb-flip/fifo q-r-c/get/put/delivered) + handler жеткізу санақтары. `GCM_FLIPCOUNT=1` + `FLIP_DBG=1` дефолт (android_main.cpp). Әрекет өзгеріссіз.
+- **D25 релизі дайын: `contrast-beta-80ca510b38`** (parked-дамптар + гест-стектер) — пайдаланушы тексеруіне жіберілді. D26 логы шешеді: delivered flip=0 → handler тізбегі; status=1 мәңгі → completion тізбегі; status=0+handler OK → FlipPump-тің FIFO/get күтілуі (гест-стектерден нақты шарты).
+- Ескерту: бір файлға бірнеше оверлей-тобы бар (cellGcmSys.c: RUNTIME→HLE_RUNTIME→FAILCLOSED) — қайта apply (идемпотенттілік) СЫНДАЙДЫ (base-hash ретпен тексеріледі); тек таза ағашқа бір рет қолдану керек (CI солай істейді). Верификация таза копияда: android-runtime 38 файл PASS, lift 36 NID PASS, pytest 105/105.
