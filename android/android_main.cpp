@@ -530,6 +530,11 @@ extern "C" int SDL_main(int argc, char** argv)
     // call site every 5 s; =2 also prints the most frequent calls. PPU_
     // WAITPROF=0 turns it off.
     def("PPU_WAITPROF", "2");
+    /* D25: a guest-stack dump every 20000th HLE call per thread. A stall is a
+     * thread that quietly stops advancing -- its LAST dump names the guest
+     * frame it froze in (the Contrast stall froze in the flip pump's wait and
+     * the join that waits for it). */
+    def("HLE_BT_EVERY", "20000");
     // Landscape only.
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 

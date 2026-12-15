@@ -3723,7 +3723,16 @@ SYS_FS_FAILCLOSED_FILE_OVERLAY = FileOverlay(
 # A separate group, applied after HLE_RUNTIME: _apply_file_overlays validates
 # a whole group against the on-disk state before writing, so two overlays for
 # one path (ppu_fs.cpp) cannot share a group even in sequence.
-FAILCLOSED_FILE_OVERLAYS = (EDAT_FAILCLOSED_FILE_OVERLAY,
+FAILCLOSED_FILE_OVERLAYS = (
+    FileOverlay(
+        "runtime/ppu/ppu_hle.cpp",
+        base_sha256='711014bc4728905e6ac6fcf195db42724783c99a564184e96fd41b5a326e0169',
+        patched_sha256='cf95c8e08a66f1a5c294cfbce0a5b205d0bd5dfe4fcb9c06a1ae0191d248efbd',
+        replacements=(
+            ('    static int calls = -1;\n    if (calls < 0) { const char* e = getenv("PPU_WAITPROF"); calls = e && atoi(e) >= 2; }', '    /* D25: a thread parked inside a call that has not returned books no time\n     * above -- the profiler only counts on return -- so a stall makes its\n     * thread look absent from this table while it is in fact the whole story\n     * (the Contrast stall read exactly like "main left the game" until this).\n     * Name what every live thread is parked in right now. */\n    for (int idx = 0; idx < 64; idx++) {\n        unsigned wptid = 0, wpcia = 0; const char* wptn = nullptr;\n        if (!ppu_prof_snapshot(idx, &wptid, &wpcia, &wptn)) continue;\n        const char* wpin = wptid < PS3_HLE_INFLIGHT_MAX ? g_hle_inflight[wptid] : nullptr;\n        char wpscn[32]; const char* wpsp = nullptr;\n        if (!wpin && wptid < 64 && g_sc_inflight[wptid]) {\n            const char* n = wp_syscall_name(g_sc_inflight[wptid]);\n            if (n) wpsp = n;\n            else { snprintf(wpscn, sizeof wpscn, "syscall %u", g_sc_inflight[wptid]); wpsp = wpscn; }\n        }\n        if (!wpin && !wpsp) continue;\n        fprintf(stderr, "[waitprof] parked: tid %2u %-24.24s in %-28.28s guest PC %08X\\n",\n                wptid, wptn ? wptn : "?", wpin ? wpin : wpsp, wpcia);\n    }\n    static int calls = -1;\n    if (calls < 0) { const char* e = getenv("PPU_WAITPROF"); calls = e && atoi(e) >= 2; }'),
+        ),
+    ),
+                            EDAT_FAILCLOSED_FILE_OVERLAY,
                             PPU_FS_FAILCLOSED_FILE_OVERLAY,
                             SYS_FS_FAILCLOSED_FILE_OVERLAY,
     FileOverlay(
