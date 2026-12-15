@@ -41,7 +41,7 @@ RECOMP=$(cd "$RECOMP" && pwd)
 # the two (verified: the emitted ppu_recomp.h externs, the function_table
 # layout and the ppu_hle_nids.cpp registration format are identical).
 RUNTIME_SDK=${IA3_RUNTIME_SDK:-$ROOT/deps/ps3recomp-runtime}
-[ -d "$RUNTIME_SDK/runtime" ] || fail "no runtime SDK at $RUNTIME_SDK: checkout soyjxck/ps3recomp (7c346c0a) there, or set IA3_RUNTIME_SDK"
+[ -d "$RUNTIME_SDK/runtime" ] || fail "no runtime SDK at $RUNTIME_SDK: checkout soyjxck/ps3recomp (e0d1f93c) there, or set IA3_RUNTIME_SDK"
 # The EBOOT module's directory name is slug_for("PS3_GAME/USRDIR/EBOOT.BIN")
 # (hash-suffixed), so discover it through its decrypted EBOOT.elf instead of
 # hard-coding a slug.

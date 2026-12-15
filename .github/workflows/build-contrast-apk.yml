@@ -2,7 +2,8 @@
 # APK» для android-contrast/ (промпт, раздел 13; NEXT_STEPS.md, Этап 3).
 # Строгий Stage 2 гейт ЗАНОВО выполняется в этом workflow (не ослабляется,
 # D3/D15): PKG пользователя -> Этап 1 -> лифтинг PPU/SPU -> recomp_stats gate.
-# Только после PASS идёт NDK-сборка общего рантайма (soyjxck fork @7c346c0a,
+# Только после PASS идёт NDK-сборка общего рантайма (soyjxck/ps3recomp @e0d1f93c,
+# master 2026-12-14: Android-мёрджи #9-#12, RSX_QUERY_ASYNC, warm-up; D22),
 # оверлеи применяются build_so.sh через tools/hle_overlays.py --target
 # android-runtime) и упаковка APK контраста. Игровые файлы живут только во
 # временном каталоге runner; в APK/Releases/artifacts их не бывает (D4);
@@ -43,7 +44,7 @@ permissions:
 env:
   PS3RECOMP_REF: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
   DECRYPT_TOOLS_REF: 50e2e9afcb0e0219146a7e19fd2d0c149b75bd45
-  RUNTIME_SDK_REF: 7c346c0a92ba33eaed138d50af35bc02c787aa61
+  RUNTIME_SDK_REF: e0d1f93c1883d5ac42322f65020948998c94eac2
 
 concurrency:
   group: contrast-apk-${{ github.ref }}

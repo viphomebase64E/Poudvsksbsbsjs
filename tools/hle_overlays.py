@@ -2408,11 +2408,11 @@ RUNTIME_SDK_SHA256 = {
         ("463546f9b063be0e7cf59d3987d984f6fa25fc75c6c2c403839d4e03cae30ae7",
          "fd8c1ed1acdbebd7b1ee02ccf9e7ed4a8ce873474cb5fd8d57ae57121036aa6b"),
     "runtime/ppu/ppu_sysprx.cpp":
-        ("1fc6b94928e73f9af6ac2d648b256eb28f2ee6133573373e36d3079a047df5c2",
+        ("f9b185e539bf05e0483fe7a0169631bcc29788555f83c3940acb9f1f09c59448",
          # patched пересчитан после слияния sysPrx-батча в replacements
          # (ран 49240029486: stale 6684290d... ломал NDK-сборку build_so.sh;
          # состав проверен локально: base 1fc6b949 + 3 замены -> fe109a87...)
-         "fe109a87645a6dd030552485ccc8b719f4461eaab7f7bdf7fc626e8bf7c06cab"),
+         "b659fbbb80a5def56279ae686e76315a91af4a3f8b6d3346c4bfae590e0f967f"),
     "libs/system/cellMsgDialog.c":
         ("da3b51c997b619bfeee5d63b742a3f2a401e55842c42d4399bbc169d49298fe6",
          "91981766f3ce5307e3d33c786894e2e60edf41bc2c8259a51cf21ed745ef8d4c"),
@@ -2653,7 +2653,13 @@ static vk_rect vk_window_fit(void)
     ),
 )
 
-RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ROTATION_FILE_OVERLAY)
+# D22 rebase (runtime e0d1f93c): upstream subsumed the pre-rotation
+# ("unturned swap chain where the surface is turned") and the driver
+# pipeline cache (its shared cache lock and disk save). Their patch
+# series makes the old overlays above redundant -- the tree already
+# carries the fixes natively -- so they are not applied. Definitions
+# stay for reference.
+# (not applied) RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ROTATION_FILE_OVERLAY)
 # ---------------------------------------------------------------------------
 # Android pre-rotation of the ENGINE's Vulkan present (the active Android
 # path: PS3RECOMP_VULKAN_ENGINE_SDL -> rsx_vulkan_engine.c, which includes
@@ -3028,13 +3034,25 @@ static VkQueue s_queue; static u32 s_qfam;
         ),
     ),
 )
-RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_ROTATION_FILE_OVERLAY)
-RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_PSOCACHE_FILE_OVERLAY)
+# D22 rebase (runtime e0d1f93c): upstream subsumed the pre-rotation
+# ("unturned swap chain where the surface is turned") and the driver
+# pipeline cache (its shared cache lock and disk save). Their patch
+# series makes the old overlays above redundant -- the tree already
+# carries the fixes natively -- so they are not applied. Definitions
+# stay for reference.
+# (not applied) RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_ROTATION_FILE_OVERLAY)
+# D22 rebase (runtime e0d1f93c): upstream subsumed the pre-rotation
+# ("unturned swap chain where the surface is turned") and the driver
+# pipeline cache (its shared cache lock and disk save). Their patch
+# series makes the old overlays above redundant -- the tree already
+# carries the fixes natively -- so they are not applied. Definitions
+# stay for reference.
+# (not applied) RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_PSOCACHE_FILE_OVERLAY)
 
 AUDIO_QUEUE_FILE_OVERLAY = FileOverlay(
     path="libs/audio/cellAudio.c",
-    base_sha256="58b026308ed925e5a7894387b2fc2accaf66dd5b48579509625db708b5db6f52",
-    patched_sha256="d8f785bc80010a109cb4917044c5bef7d8a30933371e0d14366024df676a9e37",
+    base_sha256="045e8832fdd6d1bb1b1529045e46f4ef8bc18da538a41b7d35d424d31cbb0de0",
+    patched_sha256="b43d1504d04b9922c7c06a6838283f4a21d430b5df0f3e693a0cdfbbd3ffb1f4",
     compile=False,   # compiled inside the runtime build; the sha check is the gate here
     replacements=(
         (
@@ -3119,8 +3137,8 @@ RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, AUDIO_QUEUE_FILE_
 
 SPU_TASKSYS_DIAG_FILE_OVERLAY = FileOverlay(
     path="runtime/spu/spu_channels.c",
-    base_sha256="267712893074a6eb80cbf9a31b0805af26178ef187b6ef29513d04d35d260657",
-    patched_sha256="997858f89f1bded33ab0445413f020771221736850f2bef6ea84842d72f73125",
+    base_sha256="90ad68632b02f0b2cadbaf2221e0ccfaf07104dfa51e2d31e85b7a4ef67dbf54",
+    patched_sha256="23decc3ec3be357162d6c852af0a96a12e803e42e8b1510b1bc50180ea6069ca",
     compile=False,
     replacements=(
         (
@@ -3137,8 +3155,8 @@ RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, SPU_TASKSYS_DIAG_
 # at close; recomp.yml hashes the ISO's own files as the reference side.
 SYS_FS_DIGEST_FILE_OVERLAY = FileOverlay(
     path="runtime/ppu/ppu_fs.cpp",
-    base_sha256="dd16e7da6d6a1bb38bdb74abd0d180cb34c15b8fd737d3f032cd9901af662593",
-    patched_sha256="46a20b9f8642702ab4d46f7b7a5a6d3043fe8030b9a9b368c0a71785b32b5f33",
+    base_sha256="ac13f21ec5f84ca6834589f2fa0816909557352ea0321b987de8853cca9839f6",
+    patched_sha256="7a393a236d694fd54b11fbef2969eb7d06b5ad6a3eb40d42adda0ae3bb05b8fb",
     compile=False,   # g++ -fsyntax-only clean (stub ppu_recomp.h); logic harness vs hashlib PASS
     replacements=(
         (
@@ -3284,14 +3302,14 @@ HLE_RUNTIME_SDK_SHA256 = {
         ("a688873af79988400a0b089ac120bc46a2ac4037a55555b88de6124ff8b526cd",
          "3cba620b7f83c20778b894c35d3f9bf89d6da88055c9081ecedc8bbe3eb9f850"),
     "runtime/ppu/ppu_fs.cpp":
-        ("46a20b9f8642702ab4d46f7b7a5a6d3043fe8030b9a9b368c0a71785b32b5f33",
-         "bf3a4e661efa70c6f11104cc10e457a7bfa51e5edc94564c83d4bbeb3a979949"),
+        ("7a393a236d694fd54b11fbef2969eb7d06b5ad6a3eb40d42adda0ae3bb05b8fb",
+         "647babc8901a4c968fd8d3c72c879cfaad68356bb8d9ee4c1f217a9c2ae88f79"),
     "libs/system/cellSysutil.c":
         ("d79a7bb78bd25eaa83f9a2a0505f9dbce5d3e0363efc93e91e24afe260426d31",
          "cc6505939433331c5e7538ea4c10023c31d8e4538045c4c18b829a980a5bab23"),
     "runtime/ppu/ppu_sysprx.cpp":
-        ("fe109a87645a6dd030552485ccc8b719f4461eaab7f7bdf7fc626e8bf7c06cab",
-         "88212c0f4632cde730af71229fdcfcba2786529330375b6b4c88b678b6e34f4c"),
+        ("b659fbbb80a5def56279ae686e76315a91af4a3f8b6d3346c4bfae590e0f967f",
+         "3a638d4148701d96836509f97090b7ad53c4cdbe9756b17accafaced64882860"),
 }
 
 
@@ -3413,6 +3431,185 @@ HLE_RUNTIME_FILE_OVERLAYS = (
                 patched_sha256=HLE_RUNTIME_SDK_SHA256["runtime/ppu/ppu_sysprx.cpp"][1],
                 replacements=(_hle_runtime_sysprx_registry_pair(),)),
 )
+
+# D22 (Contrast / NPUB31364, UE3): the guest report window. UE3 polls
+# occlusion reports at the TOP of the 2048-report area (indices 2044..2047),
+# which the old 0x1000-byte mirror dropped -- the game took every queried
+# object for occluded and the world culled itself into a black screen. The
+# window now spans the full report area and GetReportDataAddress answers a
+# GUEST address (the Twisted Metal class of bug: a host pointer is read as a
+# guest offset). CellGcmSys.c mirrors RPCS3's RsxReports layout where the
+# upstream pin cannot; see the overlay comments for each anchor.
+REPORTS_GUEST_WINDOW_FILE_OVERLAY = FileOverlay(
+    path="libs/video/cellGcmSys.c",
+    base_sha256="eaae89f074160fbbd8d0e78b76499ef877454364ff7008f5e36e15df1ad560a4",
+    patched_sha256="e2d18cdbbae7684ee7e5ab40791b039230644581d8723bee641a4f31e3d78790",
+    replacements=(
+        (
+"""                /* The local report area follows the 256 labels in the
+                 * same window (notify, labels, reports: the layout the
+                 * real system exposes through cellGcmGetLabelAddress,
+                 * and the one a title's inline report readers derive
+                 * from it). The HLE window has 0x1000 bytes between the
+                 * labels and the control block, room for 256 reports;
+                 * a title that uses more is reported once. */
+                if (off + 16u <= 0x1000u) {
+                    const u32 rea = GCM_LABEL_GUEST_BASE + 0x1000u + off;
+                    vm_write32(rea + 0, (u32)(ts >> 32));
+                    vm_write32(rea + 4, (u32)ts);
+                    vm_write32(rea + 8, val);
+                    vm_write32(rea + 12, 0u);
+                } else { static int _n = 0; if (PS3_LOG_FIRST(_n, 4))
+                    printf("[GET_REPORT] index %u beyond the 256 the label window holds\\n", idx); }
+""",
+"""                /* The local report area follows the labels in the same
+                 * window. D22 (Contrast, UE3): the 256-slot bound dropped
+                 * every report of a title using the high indices -- Contrast
+                 * queries occlusion at 2044..2047 (offset 0x7FC0..0x7FF0)
+                 * and polled zeros, so UE3 took every queried object for
+                 * occluded. The window now carries the whole 2048-report
+                 * span (0x8000 bytes) the real report area has (RPCS3's
+                 * RsxReports::report is 2048 x 16). */
+                if (off + 16u <= 0x8000u) {
+                    const u32 rea = GCM_LABEL_GUEST_BASE + 0x1000u + off;
+                    vm_write32(rea + 0, (u32)(ts >> 32));
+                    vm_write32(rea + 4, (u32)ts);
+                    vm_write32(rea + 8, val);
+                    vm_write32(rea + 12, 0u);
+                    /* RPCS3's RsxReports places report[] 0x400 further on
+                     * (after notify[64]); a title whose SDK reader derives
+                     * THAT layout polls the second copy. The windows share
+                     * slots only for indices 64 apart, so the second copy is
+                     * written for the high half (offset >= 0x7C00) where it
+                     * cannot disturb the first. */
+                    if (off >= 0x7C00u) {
+                        const u32 rea2 = GCM_LABEL_GUEST_BASE + 0x1400u + off;
+                        vm_write32(rea2 + 0, (u32)(ts >> 32));
+                        vm_write32(rea2 + 4, (u32)ts);
+                        vm_write32(rea2 + 8, val);
+                        vm_write32(rea2 + 12, 0u);
+                    }
+                } else { static int _n = 0; if (PS3_LOG_FIRST(_n, 4))
+                    printf("[GET_REPORT] index %u beyond the 2048 the report window holds\\n", idx); }
+""",
+        ),
+        (
+"""                static int local_mirror = -1;
+                if (local_mirror < 0) { const char* e = getenv("GCM_REPORT_LOCAL_MIRROR"); local_mirror = e ? atoi(e) : 0; }
+                if (local_mirror && s_config.localAddress && off + 16u <= s_config.localSize) {
+                    const u32 rea = s_config.localAddress + 0x0E000000u + off;
+""",
+"""                /* The frame-buffer report DMA (0xFEED0000) puts the report
+                 * at localAddress + off on hardware (RPCS3:
+                 * get_address(FRAME_BUFFER, offset) = local + offset): the
+                 * driver's reserved block at the head of local memory, which
+                 * a title's own pools never touch. The old mirror added
+                 * 0x0E000000 and landed in live VRAM (Drakengard 3's mesh
+                 * stream). On by default for this DMA; GCM_REPORT_LOCAL_MIRROR=0
+                 * turns it off. */
+                static int local_mirror = -1;
+                if (local_mirror < 0) { const char* e = getenv("GCM_REPORT_LOCAL_MIRROR"); local_mirror = e ? atoi(e) : 1; }
+                if (local_mirror && s_config.localAddress && off + 16u <= s_config.localSize) {
+                    const u32 rea = s_config.localAddress + off;
+""",
+        ),
+        (
+"""#define GCM_LABEL_GUEST_BASE  (VM_HLE_INJECT_BASE + 0x0000u)
+""",
+"""/* D22: the GCM window moves 64 KB up. 2048 reports need 0x8000 bytes
+ * after the label page, and the old neighbourhood is full: the control
+ * block at +0x2000, the FIFO callback sentinel at +0x2F00, the IO<->EA
+ * offset tables at +0x3000/+0x5000, the exit-spawn gvars at +0x4800 and
+ * the msgdialog buffer at +0x4900 are all live. The 16 MB inject window
+ * is free from +0x10000 to the RSX device pages at +0x30000, so the label
+ * page, the report window (label+0x1000..+0x9000) and its mirror sit
+ * there together; every accessor derives from this base, so the title
+ * never sees the difference. The control block stays at +0x2000 -- the
+ * FIFO pumps (host_posix.c, rsx_replay.c), the put-kick hook and the
+ * hot-poll diagnostics hard-code that address. */
+#define GCM_LABEL_GUEST_BASE  (VM_HLE_INJECT_BASE + 0x10000u)
+""",
+        ),
+        (
+"""/* NID: 0x8572ADE4 */
+CellGcmReportData* cellGcmGetReportDataAddress(u32 index)
+{
+    if (index >= CELL_GCM_MAX_REPORT_COUNT) {
+        printf("[cellGcmSys] WARNING: GetReportDataAddress index %u out of range\\n", index);
+        return NULL;
+    }
+    return &s_report_data[index];
+}
+""",
+"""/* NID: 0x8572ADE4 */
+/* D22: a GUEST address, not a host pointer. The recompiled title treats the
+ * return as an effective address (see GetLabelAddress and
+ * GetNotifyDataAddress above): a host pointer is read as a guest offset and
+ * lands out of bounds -- the Twisted Metal class of bug. The window slot the
+ * GET_REPORT walker fills (0x1000 + index * 16) is what the title polls. */
+CellGcmReportData* cellGcmGetReportDataAddress(u32 index)
+{
+    if (index >= 2048) {
+        printf("[cellGcmSys] WARNING: GetReportDataAddress index %u out of range\\n", index);
+        return NULL;
+    }
+    return (CellGcmReportData*)(uintptr_t)(GCM_LABEL_GUEST_BASE + 0x1000u + index * 0x10u);
+}
+""",
+        ),
+        (
+"""u64 cellGcmGetTimeStampLocation(u32 index, u32 location)
+{
+    (void)location;
+
+    if (index >= CELL_GCM_MAX_REPORT_COUNT)
+        return 0;
+
+    s_report_data[index].timestamp = get_timestamp_ns();
+    return s_report_data[index].timestamp;
+}
+""",
+"""u64 cellGcmGetTimeStampLocation(u32 index, u32 location)
+{
+    (void)location;
+
+    if (index >= CELL_GCM_MAX_REPORT_COUNT)
+        return 0;
+    return s_report_data[index].timestamp;
+}
+""",
+        ),
+        (
+"""CellGcmReportData* cellGcmGetReportDataAddressLocation(u32 index, u32 location)
+{
+    (void)location;  /* We only have one report area */
+
+    if (index >= CELL_GCM_MAX_REPORT_COUNT) {
+        printf("[cellGcmSys] WARNING: GetReportDataAddressLocation index %u out of range\\n", index);
+        return NULL;
+    }
+    return &s_report_data[index];
+}
+""",
+"""/* D22: guest addresses both ways (RPCS3): LOCAL is the report window the
+ * GET_REPORT walker fills; MAIN is the IO-mapped report page the walker
+ * fills at gcm_io2ea(offset) when the report DMA is 0xFEED0001/0xBAD68000. */
+CellGcmReportData* cellGcmGetReportDataAddressLocation(u32 index, u32 location)
+{
+    if (index >= 2048) {
+        printf("[cellGcmSys] WARNING: GetReportDataAddressLocation index %u out of range\\n", index);
+        return NULL;
+    }
+    if (location == 1 /* CELL_GCM_LOCATION_MAIN */)
+        return (CellGcmReportData*)(uintptr_t)gcm_io2ea((u32)index * 0x10u);
+    return (CellGcmReportData*)(uintptr_t)(GCM_LABEL_GUEST_BASE + 0x1000u + index * 0x10u);
+}
+""",
+        ),
+    ),
+)
+HLE_RUNTIME_FILE_OVERLAYS = (*HLE_RUNTIME_FILE_OVERLAYS,
+                             REPORTS_GUEST_WINDOW_FILE_OVERLAY)
 
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""

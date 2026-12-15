@@ -241,3 +241,53 @@ QEMU/Linux: SPR 32 не определён). Фиктивные значения
   расшифровка == исходный текст. **11/11 ok** (включён в CI, шаг SELF-проверок).
 - **Запреты не нарушены (D17)**: только личный .rap владельца; подделка
   RAP/RIF и обход активации не выполнялись; ключевые значения не печатаются.
+
+## D22 (2026-12-15): качественный порт — перебазировка рантайма и фикс отчётов RSX
+
+**Контекст (качество — приоритет №1)**: на устройстве 88603fc205 загружался в
+чёрный экран с единственным обрывом `LFQueuePush blocking=3` и четырьмя
+`[GET_REPORT] index 2044..2047 beyond the 256 the label window holds`. Обрыв —
+ожидание FIOS-загрузки, не симптом; корень — глюк отчётов RSX (ниже).
+
+**Корень (доказан по RPCS3 и логу)**: игра (UE3, Drakengard 3 = титул-аналог
+по движку) опрашивает окклюзию по отчётам 2044..2047 (offset 0x7FC0..0x7FF0),
+но зеркало отчётов в гостевой label-окне держало только 0x1000 байт (256
+слотов) — индексы 2044..2047 отбрасывались и игра читала нули. Для UE3 ноль =
+«объект окклюдирован» → мир вычищался, драв-статистика 0 draws/0 textures,
+`hitch: 0 draws` — чёрный экран (screenshot 18-58). Дополнительно:
+GetReportDataAddress(_Location) возвращали HOST-указатели (баг класса Twisted
+Metal), GetTimeStamp перезаписывал метку временем вызова.
+
+**Фикс (оверлей `libs/video/cellGcmSys.c`, HLE_RUNTIME)**:
+- гостевое зеркало **`label+0x1000+off`, bound 0x8000** (2048×16, раскладка
+  форка — её читает dod3) + **вторая копия `label+0x1400+off` при off≥0x7C00**
+  (RPCS3-раскладка RsxReports для индексов 2044..2047; B-слоты ≥0x9000 вне
+  [0x1000,0x9000) — интерлив N=M+64 исключён);
+- **Гостевое окно GCM переезжает в `VM_HLE_INJECT_BASE+0x10000`** (16-МБ
+  inject-резерв свободен до RSX-страниц на +0x30000): зеркало требует 0x8000
+  непрерывных байт после label-страницы, а старый низ окна занят control-блоком
+  (+0x2000), FIFO-sentinel (+0x2F00), IO↔EA-таблицами (+0x3000/+0x5000),
+  gvars (+0x4800) и буфером msgdialog (+0x4900). **Control-блок остаётся на
+  +0x2000** — его адрес жёстко прописан в host_posix.c, rsx_replay.c,
+  ppu_loader.cpp (put-kick + hot-poll); sentinel +0x2F00 не тронут.
+- **GetReportDataAddress(_Location) → ГОСТЕВОЙ EA** primary-зеркала
+  (idx≥2048→NULL; MAIN-вариант = gcm_io2ea(idx*16)); GetTimeStamp(_Location) —
+  чтение сохранённой метки (без перезаписи now());
+- VRAM-зеркало **localAddress+off БЕЗ +0x0E000000** (старый адрес попадал в
+  живую VRAM — «читался 1e18, объект светился белым», см. комментарий форка по
+  DOD3), default ON (env `GCM_REPORT_LOCAL_MIRROR=0` выключает).
+
+**Перебазировка рантайма**: `RUNTIME_SDK_REF` 7c346c0a → **`e0d1f93c`**
+(soyjxck/ps3recomp master, 2026-12-14, 79 коммитов: Android-мёрджи #9-#12,
+RSX_QUERY_ASYNC, warm-up «a black frame meanwhile», vm_watch). Все оверлеи
+перепроверены последовательно (цепочки с межгрупповым накоплением) — 29 файлов
+применяются fail-closed. **Дропнуты 3 оверлея, подсуммированные upstream**:
+rsx_vulkan_backend.c (пре-ротация), rsx_vulkan_encode.inc (тоже, s_swap_unturned
+vs наш s_swap_rot), rsx_vulkan_engine.c (PSO-кэш, s_pipeline_cache vs наш
+eng_pso_cache) — «матчащиеся» репы ссылались на удаляемые символы, сохранять их
+нельзя.
+
+**Проверки**: `hle_overlays.py --target android-runtime` — 29/29 на e0d1f93c;
+pytest 105/105; edat 11/11. Follow-up (D23): опция warm-up
+`rsx_warmup_set_blocking` (config/schema rsxWarmup) — требует rootfs/ini, после
+первого прогончика.
