@@ -398,6 +398,31 @@ extern "C" int SDL_main(int argc, char** argv)
         fflush(stderr);
     }
 
+    // D24: диагностика рантайма — files/contrast.dbg (строки KEY=VALUE).
+    // Файл даёт включать отладочные режимы движка БЕЗ пересборки APK
+    // (LBP_WS_DRAIN, SPURS_EF_SPU_REPLY, SPU_SYSCALL_IMG, YDKJ_WWATCH и т.д.).
+    // Плюс два безопасных (только логи, с ограничителями) трассировщика стартового
+    // пути SPU-задач включены по умолчанию: контраст завис именно там (D24).
+    {
+        const char* kDiag[] = { "SPURS_TASKSET_TRACE", "SPURS_TASK_ARGDUMP" };
+        for (const char* d : kDiag) if (!getenv(d)) setenv(d, "1", 0);
+        FILE* dbg = fopen((F + "/contrast.dbg").c_str(), "r");
+        if (dbg) {
+            char line[256];
+            while (fgets(line, sizeof line, dbg)) {
+                char* eq = strchr(line, '=');
+                if (!eq || line[0] == '#' || line[0] == '\n') continue;
+                *eq = 0;
+                char* nl = strchr(eq + 1, '\n');
+                if (nl) *nl = 0;
+                setenv(line, eq + 1, 1);
+                fprintf(stderr, "[dbg] %s=%s (from contrast.dbg)\n", line, eq + 1);
+            }
+            fclose(dbg);
+            fflush(stderr);
+        }
+    }
+
     const std::string eboot = F + "/game/PS3_GAME/USRDIR/EBOOT.elf";
     if (!exists(eboot)) {
         fprintf(stderr, "no %s: install the game in the launcher (SELECT GAME) "
@@ -505,6 +530,17 @@ extern "C" int SDL_main(int argc, char** argv)
     // call site every 5 s; =2 also prints the most frequent calls. PPU_
     // WAITPROF=0 turns it off.
     def("PPU_WAITPROF", "2");
+    /* D25: a guest-stack dump every 20000th HLE call per thread. A stall is a
+     * thread that quietly stops advancing -- its LAST dump names the guest
+     * frame it froze in (the Contrast stall froze in the flip pump's wait and
+     * the join that waits for it). */
+    def("HLE_BT_EVERY", "20000");
+    /* D26: the flip chain's own counters. GCM_FLIPCOUNT logs every flip word
+     * the FIFO walker decodes; FLIP_DBG logs the title's flip-status polls
+     * (both bounded). Together with the "[flip] hb" heartbeat they answer
+     * which link of request -> execute -> complete -> handler broke. */
+    def("GCM_FLIPCOUNT", "1");
+    def("FLIP_DBG", "1");
     // Landscape only.
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 

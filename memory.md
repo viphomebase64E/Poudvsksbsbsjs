@@ -47,3 +47,16 @@ SELECT GAME → PKG → PLAY». dod3-recomp = сосед по рантайму �
 - Качество — приоритет №1; только ключи владельца (D21); pkg_md5=rap-password
   не менять; пошаговые dispatch-параметры — в DECISIONS.md/memory (A+B).
 - **(2026-12-15, вечер) `27a4c36` ОТВЕРГНУТ («қара экран әлі»); делать по образцу РАБОЧЕГО порта Ice Age 3 (github.com/INurasI/Mancjosgagah). D23: fail-closed EDAT (edat_resolve→NULL, 3 двери ФС→ENOENT), RIF-ключ ДО старта SDL (ContrastActivity, синхронно из .rap), stderr-статус; пин рантайма = форк 7c346c0a (база Ice Age 3). Сравнивать с любыми портами; качество №1.**
+- **(2026-12-15, ночь) D23 дәлелденді (конфиг расшифровался, OOM жоқ) — бірақ ойын SPU-стартта тұрып қалды (тапсырма WAIT_SIGNAL, dispatch-сигнал жоқ). D24: dispatch-сигнал (SPURS_START_BIT) + LFQueue empty→non-empty wake + join-лог + contrast.dbg диагностика құбыры. «Көшіріп ал» сұрағына жауап: қозғалтқыш бірдей (7c346c0a), айырма ~1000 жол = EDAT/импорттар/отчёты; тұрып қалу ортақ кемшілікте.**
+
+## D25 (2026-12-15) — лог-3 талдауы, parked-дамп (тек бақылау)
+- **Тұрып қалу суреті (лог-3)**: main `sys_ppu_thread_join(tid=3)` тұрады (3=FlipPump, ойынның өз тілегі, entry 0x00FB02F8 = EBOOT аймағы — «жасырын тид» теориясы өлді, тізбек 2..16 дұрыс). PoolThread(tid 5) туғаннан бері бір қайтпаған шақырылымда. waitprof уақытты ҚАЙТУДА ғана жазады — қайтпаған шақыру көрінбейді («main жоғалды» = қатып қалған шақырылым). Flip-тізбек үзілген: FIFO flip орындалмаған (churn flips=0, label 8-де), FlipPump сол flip-ті күтеді — D26 нысаны.
+- D25 оверлейі: `runtime/ppu/ppu_hle.cpp` — waitprof есебіне `[waitprof] parked: tid N name in <call> guest PC X` (FAILCLOSED, base 711014bc4728 → cf95c8e08a66). `android_main.cpp`: `def("HLE_BT_EVERY","20000")` гест-стек дамптары.
+- Верификация: android-runtime 37 файл PASS; lift 36 NID PASS (пин `e85647a33ce5f9391788f0e3f52ab395a7fe6a89` sp00nznet/ps3recomp!); pytest 105/105.
+- `/tmp` ағаштары тағы өшті — workspace ішінде `.scratch/forktree`, `.scratch/lifttree` құрылды (git, қашықтан fetch).
+
+## D26 (2026-12-15) — flip-тізбек бақылауы (жүрек соғысы)
+- D25 талдауы: ойын бір flip дайындады (ол орындалды, present #1, SetFlipImmediate OK), ЕКІНШІ flip-ке өтпеді = flip-машина «бітті» деп күтеді. Қай буын үзілгені белгісіз → D26 = бақылау.
+- D26: cellGcmSys.c оверлейі (FAILCLOSED, 3 жұп, base e2d18cdb → patched db54af6bb67a): `[flip] hb` жүрек соғысы 2 с сайын (status/tick/req/direct/prepared/delivered vb-flip/fifo q-r-c/get/put/delivered) + handler жеткізу санақтары. `GCM_FLIPCOUNT=1` + `FLIP_DBG=1` дефолт (android_main.cpp). Әрекет өзгеріссіз.
+- **D25 релизі дайын: `contrast-beta-80ca510b38`** (parked-дамптар + гест-стектер) — пайдаланушы тексеруіне жіберілді. D26 логы шешеді: delivered flip=0 → handler тізбегі; status=1 мәңгі → completion тізбегі; status=0+handler OK → FlipPump-тің FIFO/get күтілуі (гест-стектерден нақты шарты).
+- Ескерту: бір файлға бірнеше оверлей-тобы бар (cellGcmSys.c: RUNTIME→HLE_RUNTIME→FAILCLOSED) — қайта apply (идемпотенттілік) СЫНДАЙДЫ (base-hash ретпен тексеріледі); тек таза ағашқа бір рет қолдану керек (CI солай істейді). Верификация таза копияда: android-runtime 38 файл PASS, lift 36 NID PASS, pytest 105/105.

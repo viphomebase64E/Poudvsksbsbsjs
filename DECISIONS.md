@@ -339,3 +339,143 @@ fork-дереве: **33 файла подтверждены** (5+36+D22+D23).
 оверлеи 33/33 fail-closed. **Диагностика на устройстве**: искать
 `[edat] license type 2: using the supplied RIF key` (или новый
 «refusing to serve ciphertext») в `last_run_err.txt`.
+
+## D24 (2026-12-15): «қара экран» → ЖАҢА КӘСІБИ: движок тірі, SPU-старт тұрып қалды;
+SPU dispatch-сигналы + LFQueue wake + диагностика құбыры
+
+**Логтар D23-тің жұмысын дәлелдеді** (`last_run_err-2.txt`): `[D21] RIF key loaded`,
+`[edat] license type 2: using the supplied RIF key`, `decrypted 417448 bytes` —
+нағыз COALESCED конфигі оқылды, OOM жоқ. Движок толық іске қосылды: Vulkan
+(Mali-G57), FIOS, 21 кубок, 2 SPURS-инстанс, 2 taskset + SPU-тапсырма (FMOD/
+LwTask үлгісі, кезек EA-мен). Экран қара — өйткені ойын **тұрып қалды** (құламайды):
+SPU-тапсырмалар WAIT_SIGNAL-де (кезек объектісінде), main 30 мкс poll-циклда,
+PoolThread `ppu_thread_join(tid=3)`-те (байланған). LFQueuePush/EventFlagSet/
+SendSignal — логта МҮЛДЕ жоқ.
+
+**Себеп (кодта расталған)**: HLE dispatch `spu_workload_dispatch_task` тапсырма
+entry-сін тікелей іске қосады, бірақ ядроның **dispatch-сигналын** (CSTS_SIGNALLED
+биті) ешқашан қоймайды — тапсырманың бірінші WAIT_SIGNAL-ы (старт-капот) мәңгі
+ұйықтайды. Сонымен қатар `_cellSpursLFQueuePushBody` empty→non-empty
+хабарламасын жібермейді («not implemented — unattested» — форк-отбасының ортақ
+кемшілігі, Ice Age 3 рантаймында да бар). «Тек рекомпиляцияны ауыстыру» сол жерде
+тұрып қалар еді — қозғалтқыш бірдей (өлшенген айырма: 33 файлда ~1000 жол, оның
+бәрі контрастқа қажет қосымша: EDAT, 9 импорт, отчёты).
+
+**D24 өзгерістері** (fail-closed оверлейлер, FAILCLOSED тобында):
+1. `runtime/spu/spu_workload.c`: dispatch-сигнал жеткізіледі (`spu_taskset_signal_task`;
+   `SPURS_START_BIT=0` өшіреді; спуриус-ояту қауіпсіз — latch, wait-loop өз
+   предикатын қайта тексереді) + `spu_taskset_signal_parked_obj_any` көмекшісі.
+2. `libs/spurs/cellSpurs.c` LFQueuePush: used==0 → parked-тұтынушыны ояту
+   (нағыз empty→non-empty келісімшарты), `[cellSpurs] LFQueuePush woke…` логы.
+3. `runtime/syscalls/sys_ppu_thread.c`: join логына шақырушы tid қосылды
+   («from tid=N» — join(tid=3) құпиясын шешуге).
+4. `android_main.cpp`: `files/contrast.dbg` (KEY=VALUE → setenv) — диагностика
+   режимдерін APK қайта құрмай қосу; SPURS_TASKSET_TRACE + SPURS_TASK_ARGDUMP
+   әдепкі бойынша қосулы (тек логтар).
+
+**Пин-хэштер жаңартылды** (cellSpurs.c: pin 113ef57c…, hle 5d0d9bf1…; spu_workload
+c14d1784…; sys_ppu_thread d893009c…) — екі ағашта да тексерілді:
+`--target android-runtime` fork-үстінде және `--target lift` sp00nznet-үстінде
+(36 NID + fixture PASS). pytest 105/105, edat 11/11.
+
+**Күтілетін белгілер жаңа логта**: `[spu_workload] WAIT_SIGNAL#1 enter …` (тапсырма
+оянып, бір бос цикл жасап, қайта күтеді немесе жұмысқа өтеді); `[cellSpurs] LFQueuePush…`;
+`[WAIT] ppu_thread_join(tid=…) from tid=…`. Егер тұрып қалса: `contrast.dbg` арқылы
+`SPURS_EF_SPU_REPLY=2` / `LBP_WS_DRAIN=3` бисектісі.
+
+---
+
+## D25 (2026-12-15): лог-3 талдауы — тұрып қалудың нақты көрінісі және «parked» бақылауы
+
+**Лог-3 (`contrast-beta-e847ef383f`) талдауының түйіні.** D24 старт-сигналы жұмыс
+істеді (парковкалар жоқ), бірақ ойын әлі де тұрып қалды. waitprof мәліметі
+«main жоғалып кетті» деп оқылады — бірақ профайлер уақытты **қайту кезінде** ғана
+жазады: қайтпаған шақыру (join сияқты) есепте мүлде көрінбейді. Сондықтан «main
+join-нан шықты» деген қорытынды қате еді; тіркестердің кестесі дұрыс: main
+`sys_ppu_thread_join(tid=3)` — FlipPump-ке (ойынның өз тілегі, entry 0x00FB02F8,
+EBOOT аймағы) тұрып қалған; PoolThread (tid 5) туғаннан бері бір қайтпаған
+шақырылымда (көбіне `sys_event_queue_receive`). Тізбек дұрыс (2..16 үздіксіз),
+«жасырын тид» теориясы жоққа шығарылды.
+
+**D25 не қосты (тек бақылау қабаты, қауіпсіз):**
+1. **`[waitprof] parked: tid N name in <call> guest PC X`** — waitprof есебі енді
+   «қайтпаған шақырылымда тұрған» әр тіректі атайды (ppu_hle.cpp оверлейі,
+   FAILCLOSED). Келесі логда main-нің join-да отырғаны тікелей көрінеді.
+2. **`HLE_BT_EVERY=20000`** дефолті (android_main.cpp) — әр тіректің гест-стегі
+   үнемі түсіп отырады: қатып қалған кадр (мысалы FlipPump-тің күту циклі) анық
+   көрінеді.
+3. flip-тізбек (SetPrepareFlip → FIFO drain → gcm_flip_executed → ticker DONE →
+   flip handler → label) — **келесі кезеңнің басты нысаны**: FIFO-дағы flip
+   ешқашан орындалмаған сияқты (churn-да flips жоқ, label 8-де тоқтады), ал
+   FlipPump дәл сол flip-ті күтеді. Осы тізбектің үзілген жерін D26 түзейді.
+
+**Верификация**: android-runtime 37 файл (соның ішінде жаңа ppu_hle.cpp) PASS;
+lift 36 NID PASS; pytest 105/105.
+
+---
+
+## D26 (2026-12-15): flip-тізбекке толық бақылау (жүрек соғысы + жеткізу санақтары)
+
+**D25 талдауынан шыққан түйін**: ойын бір ғана flip дайындады (SetPrepareFlip ×1,
+ол drain-да орындалды — present #1, SetFlipImmediate OK) және ЕКІНШІ flip-ке
+ешқашан өтпеді = ойын өз flip-машинасының БІТУІН (handler шақыруы немесе
+status=DONE) күтіп тұр. FlipPump (entry 0xFB02F8, ойынның өз коды) дәл сол
+күтуді циклдейді (GetControlRegister+AddressToOffset+usleep 300µs), main оны
+join-дайды. Қай буын үзілгені (execute → complete → handler) логтан көрінбеді.
+
+**D26 не қосты (тек бақылау, әрекет өзгеріссіз):**
+1. **`[flip] hb` жүрек соғысы** (cellGcmTickFlip, 2 с сайын): `status, tick/req
+   seq, direct, prepared, delivered vb/flip, fifo q/r/c, get/put/delivered` —
+   тұрып қалған жер өзін-өзі атайды.
+2. **Handler жеткізу санақтары** (`s_hb_vblank_deliv/s_hb_flip_deliv`) — flip
+   handler шынымен шақырылды ма деген сұраққа жауап.
+3. `GCM_FLIPCOUNT=1`, `FLIP_DBG=1` дефолттері (FIFO flip-слово декодтары +
+   GetFlipStatus сұраулары, шектеулі).
+
+**Келесі (D26-ның логы бойынша)**: егер `delivered flip=0` → handler тізбегін
+түзе (tick/delivery реті); егер `status=1 (WAITING)` мәңгі → completion
+тізбегін түзе; егер `status=0 (DONE)` және handler шақырылған → кінә
+FIFO/get/current күтілуінде (FlipPump-тің нақты шарты — гест-стектерден).
+
+**Верификация**: android-runtime 38 файл PASS (cellGcmSys.c 3 жұп + ppu_hle.cpp
+D25); lift 36 NID PASS; pytest 105/105.
+
+## D27 (2026-12-13): flip-ағын толығымен жұмыс істейді, бірақ ойын тұрып қалды —
+## vblank-хэндлер аргументі RPCS3-пен сәйкестендірілді + маска/диагностика
+
+**D26-логтар (-4) не деді:** flip-тізбек ТҰТАС жұмыс істеді — 1× SetPrepareFlip
+(bufferId=0, FIFO-ға маркер), `[flipword] 1`, present #1 SUBOPTIMAL, FIFO
+get==put==0x334 (бос), 1× SetFlipImmediate(0) → OK (prepared=0==id), flip
+handler 1 рет жеткірілді (arg=1), vblank 502 рет. Содан кейін ойын тұрып
+қалды: main tid3-ті join-дайды (COALESCED оқылғаннан кейін бірден), FlipPump
+GetControlRegister+AddressToOffset(0x0F800000)+usleep 300µs циклінде мәңгі.
+
+**Негізгі түзету (D27):** vblank-хэндлерге берілетін аргумент `s_vblank_count`
+(1,2,3…502) болды — RPCS3 (RSXDisplayEngine post_vblank_event) **1** береді
+(flip-хэндлерге де 1 — оны бізде дұрыс еді). Хэндлер аргументі бойынша
+диспатчталса, тек БІРІНШІ vblank жұмыс істеді (SetFlipImmediate дәл бір рет!),
+қалған 501 — ештеңе. Енді vblank-хэндлер әрқашан `1` алады (RPCS3 ground truth).
+
+**Қосымша түзетулер:**
+1. **`g_gcm_handler_mask` маскасы жарияланбай келді**: `g_gcm_driver_info_ea`
+   ешқашан тағайындалмады («runner sets it» — ешкім тағайындамады) →
+   `gcm_update_handler_mask` write-ті өткізіп жіберді, guest-та маска 0 болды →
+   `rsx_send_event` әр оқиғаны `flags &= mask` арқылы тастады. Енді EA
+   latch-талады (ppu_hle_inject_base+0x31000), ал `rsx_driver_info_init`
+   zeroing-нен кейін масканы қайта жариялайды (sys_rsx.c).
+2. **`[gcm-user]` жеткізу логы** (шектеулі): «команда келмеді» vs «хэндлер
+   жүрді, бірақ ойын күтті» айырмасын лог көрсетеді.
+3. **`[wait]` heartbeat-жолы** (1 с): control put/get/ref, SetPrepareFlip
+   контекстінің beg/end/cur, A2O out-slot (0xE70000), төрт io-window сөзі
+   (0x400001AC..0x1C4) — FlipPump не күткенін атайды.
+
+**FlipPump-дамп деректері:** hle#0 nid=0x0B4B62D5 = cellGcmSetPrepareFlip
+(flip-сұраудың өзі, r3=ctx=0x0F800000, r4=bufferId=0); hle#20000 nid=0xA547ADDE
+= cellGcmGetControlRegister (r3=0x0F800000/r29 — A2O адресі, r4=0xE70000 —
+out-slot). NID-дер compute_nid() арқылы есептеледі (файлдағы /* NID */ 
+комментарийлері ескірген/қайшы — сенуге болмайды). Қалған кандидаттар (егер
+D27 жеткіліксіз болса): A2O(0x0F800000) auto-map нәтижесі get-пен салыстырыла
+бермейді ме (slot@E70000 көрсетеді), содан кейін PoolThread tid5/LFQueue-attach.
+
+**Верификация:** оверлей verifytree2-ге PASS (39 файл, соның ішінде
+libs/video/sys_rsx.c); pytest 105/105; edat-rifkey ok.
