@@ -1,31 +1,48 @@
 # memory.md — состояние рабочей сессии (обновлено 2026-12-15)
 
 ## Текущее состояние
-D22 («качественный порт») РЕАЛИЗОВАН в рабочем дереве, ещё НЕ закоммичен:
-- tools/hle_overlays.py: оверлей REPORTS_GUEST_WINDOW_FILE_OVERLAY
-  (cellGcmSys.c, HLE_RUNTIME): label-окно в VM_HLE_INJECT_BASE+0x10000,
-  зеркало отчётов label+0x1000+off bound 0x8000 (2048×16) + secondary
-  label+0x1400+off при off≥0x7C00 (RPCS3 для idx 2044–2047), GetReportDataAddress
-  (_Location) → гостевой EA (idx≥2048→NULL; MAIN=gcm_io2ea(idx*16)),
-  GetTimeStamp(оба) без перезаписи now(), VRAM-зеркало localAddress+off БЕЗ
-  +0x0E000000 default ON (env GCM_REPORT_LOCAL_MIRROR=0). Control-блок ОСТАЁТСЯ
-  +0x2000 (host_posix/rsx_replay/ppu_loader хардкодят), sentinel +0x2F00 тоже.
-- Дропнуты 3 Vulkan-оверлея (backend.c/encode.inc/engine.c — подсуммированы
-  upstream: s_swap_unturned, s_pipeline_cache); сплайсы закомментированы.
-- Перехэшированы 6 оверлеев (ppu_sysprx×2, cellAudio, spu_channels, ppu_fs×2).
-- RUNTIME_SDK_REF → e0d1f93c1883d5ac42322f65020948998c94eac2 (workflow).
-- Проверки: hle_overlays --target android-runtime /tmp/mtree2 = 29/29;
-  pytest 105/105; edat 11/11.
+**D22 ДОСТАВЛЕН**: ран **49464475442 SUCCESS (47m32s)** → Release
+**`contrast-beta-27a4c3612b`** (app-release.apk 246 130 948 B) = качественный
+порт: рантайм soyjxck/ps3recomp **e0d1f93c** (Android #9–#12, RSX_QUERY_ASYNC,
+warm-up, vm_watch) + фикс гостевого окна отчётов 2048×16 (корень чёрного
+экрана UE3: индексы 2044–2047 отбрасывались → нули → мир вычищался).
+Ветка: 27a4c36 (шим-глюи) поверх 3f30a21 (D22) поверх c9ce759 (memory).
+
+## Ключевые решения (D22, см. DECISIONS.md)
+- label-окно GCM: VM_HLE_INJECT_BASE+0x10000 (низ занят: control +0x2000,
+  sentinel +0x2F00, таблицы +0x3000/+0x5000, gvars +0x4800, msgdialog +0x4900);
+  **control остаётся +0x2000** — хардкод в host_posix.c/rsx_replay.c/ppu_loader.cpp.
+- зеркало: primary label+0x1000+off bound 0x8000 + secondary label+0x1400+off
+  при off≥0x7C00 (RPCS3, idx 2044–2047); интерлив N=M+64 исключён.
+- GetReportDataAddress(_Location) → гостевой EA (idx≥2048→NULL; MAIN=gcm_io2ea);
+  GetTimeStamp(оба) — чтение без перезаписи; VRAM-зеркало localAddress+off
+  БЕЗ +0x0E000000, default ON (env GCM_REPORT_LOCAL_MIRROR=0).
+- Дроп 3 Vulkan-оверлеев (upstream подсуммировал: s_swap_unturned, s_pipeline_cache).
+- **android/native/dod3_host_glue.c**: 4 хост-глюи рантайма (dod3_linux_data_dir,
+  dod3_android_native_lib_dir, dod3_android_sgsr2_supported=0,
+  adrenotools_open_libvulkan=NULL) — без них линковка libmain.so падала.
+- RUNTIME_SDK_REF=e0d1f93c1883d5ac42322f65020948998c94eac2.
+
+## Сравнение портов
+CONTRAST_PORT_COMPARISON.md: ~30 PS3-рекомп портов; мы — 2-й UE3-порт в мире
+(после dod3-recomp) и ЕДИНСТВЕННЫЙ с мобильным сценарием «одна APK →
+SELECT GAME → PKG → PLAY». dod3-recomp = сосед по рантайму и источник истины.
+
+## Follow-up (D23, не блокеры)
+- warm-up rsx_warmup_set_blocking (config/schema rsxWarmup) — против чёрного
+  первого кадра после загрузки; требует rootfs/ini.
+- Кнопка PS3RECOMP_VK_ROT в TouchControls — теперь пустышка (upstream
+  авто-детект пре-ротации); убрать/переименовать.
+- Прогон на устройстве contrast-beta-27a4c3612b — проверить, что чёрный экран
+  загрузки исчез (ожидание: мир рисуется, окклюзия живая).
 
 ## Немедленные шаги
-1. commit (все 4 файла + memory.md) → push → dispatch build-contrast-apk.yml
-   (эталонный dispatch с rap_hex).
-2. Дождаться APK, выложить Release, прогнать на устройстве.
-3. Пользователю — итог сравнения портов (все PS3-рекомп порты, ~30).
+1. Доставить пользователю итог + APK (contrast-beta-27a4c3612b) + сравнение.
+2. Ждать прогон на устройстве; если обрыв/глюк — новый класс диагностики.
 
-## Важное
+## Важное (постоянно)
 - Якоря цепочных оверлеев — ТОЛЬКО последовательно + межгрупповое накопление.
 - codeload — только ПОЛНЫЙ sha; харнесс-сброс убивает HEAD и /tmp — перекачивать.
-- /tmp/mtree (испорчен применением) и /tmp/mtree2 (свежий e0d1f93c) — деревья.
-- venv /tmp/contrast-venv пересоздан (tree_sitter jdk4py pyyaml cmake ninja pytest).
-- Качество — приоритет №1; без чужих ключей; rap-password pkg_md5 не менять.
+- venv /tmp/contrast-venv (tree_sitter jdk4py pyyaml cmake ninja pytest).
+- Качество — приоритет №1; только ключи владельца (D21); pkg_md5=rap-password
+  не менять; пошаговые dispatch-параметры — в DECISIONS.md/memory (A+B).
