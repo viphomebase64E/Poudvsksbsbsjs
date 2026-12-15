@@ -3778,6 +3778,29 @@ FAILCLOSED_FILE_OVERLAYS = (
     ),
 )
 
+# D28: a separate group again -- one overlay per path per group. The FIFO
+# walker's counted payload skips bypass its FEAD check, so a flip marker
+# counted as data disappears (Contrast run 5: the first frame's
+# SetPrepareFlip marker sat in method payload; the flip never ran, the
+# title polled in its FlipPump forever and main joined it). The pre-scan
+# truncates a counted payload at an exact flip/prepare marker; the
+# heartbeat dumps the raw stream tail, the fence queue and the walker's
+# last decoded words; fence pushes/publishes log their first 32.
+FAILCLOSED2_FILE_OVERLAYS = (
+    FileOverlay(
+        "libs/video/cellGcmSys.c",
+        base_sha256='4e55bbc3923db8e95d948cadb79070b11960724c66e8191440e4bcc541565741',
+        patched_sha256='946b31246e71f211c4fdde9a123da47d229d962d1db0456facb648cfa47fdd0b',
+        replacements=(
+            ('        if (type == 0 || type == 2) {          /* method (incrementing / NI) */\n            u32 count  = (w >> 18) & 0x7FF;\n            u32 method = w & 0x1FFCu;', '        if (type == 0 || type == 2) {          /* method (incrementing / NI) */\n            u32 count  = (w >> 18) & 0x7FF;\n            /* D28: never let a counted payload swallow a flip marker. The\n             * payload skips below bypass the FEAD check at the top of the\n             * loop, so a marker word counted as data disappears: Contrast\'s\n             * first frame\'s SetPrepareFlip marker sat in method payload and\n             * the flip it asked for never ran -- the title then polled in its\n             * FlipPump (A2O+ctrl+usleep) forever and main joined it. The scan\n             * is bounded by the 11-bit count field (<= 2047 words); only an\n             * exact flip/prepare marker with a valid buffer id counts as one.\n             * A lost flip is unrecoverable; a spurious one is the same\n             * compatibility wart as the request-time handler call. */\n            for (u32 i = 1; i <= count; i++) {\n                const u32 pw = vm_read32(ea + i * 4u);\n                if (((pw & 0xFFFFFF00u) == 0xFEAD0100u ||\n                     (pw & 0xFFFFFF00u) == 0xFEAD0200u) && (pw & 0xFFu) <= 7u) {\n                    { static unsigned long cap = 0;\n                      if (cap < 16) { cap++;\n                          fprintf(stderr, "[fifo] FEAD 0x%08X at io %08X sits in method 0x%04X count %u payload -- truncating the skip to it\\n",\n                                  pw, s_fifo_getoff + i * 4u, w & 0x1FFCu, (w >> 18) & 0x7FF); } }\n                    count = i - 1;\n                    break;\n                }\n            }\n            u32 method = w & 0x1FFCu;'),
+            ('                  (unsigned)vm_read32(0x400001ACu), (unsigned)vm_read32(0x400001B4u),\n                  (unsigned)vm_read32(0x400001BCu), (unsigned)vm_read32(0x400001C4u)); } }', "                  (unsigned)vm_read32(0x400001ACu), (unsigned)vm_read32(0x400001B4u),\n                  (unsigned)vm_read32(0x400001BCu), (unsigned)vm_read32(0x400001C4u));\n          /* D28: the raw stream around the flip window and at the tail of what\n           * the title wrote, the fence queue, and the walker's last decoded\n           * words -- between them these say whether a marker was swallowed,\n           * whether a fence was pushed and published, and what the parser\n           * actually made of the tail. */\n          { void gcm_wait_dump_extras(void); gcm_wait_dump_extras(); } } }"),
+            ('void cellGcm_ref_on_poll(void)\n{', '/* D28: called by the flip heartbeat. Everything it prints lives with the\n * fence machinery and the walker trace further down, so it is defined here\n * rather than beside cellGcmTickFlip. */\nvoid gcm_wait_dump_extras(void)\n{\n    const u32 put = vm_read32(GCM_CONTROL_GUEST_ADDR + 0);\n    const u32 win = 0x400001A0u;\n    fprintf(stderr, "[wait] win:");\n    for (u32 k = 0; k < 12; k++) fprintf(stderr, " %08X", (unsigned)vm_read32(win + k * 4u));\n    fprintf(stderr, "\\n[wait] tail:");\n    for (u32 k = 12; k >= 1; k--) {\n        const u32 off = (put >= k * 4u) ? put - k * 4u : 0;\n        fprintf(stderr, " %08X", (unsigned)vm_read32(0x40000000u + off)); }\n    fprintf(stderr, "\\n[wait] refq h/t=%u/%u pub=%lld ref=%08X\\n",\n            (unsigned)s_ref_qhead, (unsigned)s_ref_qtail,\n            (long long)g_gcm_ref_pub_count,\n            (unsigned)vm_read32(GCM_CONTROL_GUEST_ADDR + 8));\n    fprintf(stderr, "[wait] decoded:");\n    for (u32 t = 6; t >= 1; t--) {\n        u32 k = (s_tr_i + GCM_TRACE_N - t) % GCM_TRACE_N;\n        if (s_tr_w[k]) fprintf(stderr, " %08X@%08X", (unsigned)s_tr_w[k], (unsigned)s_tr_off[k]); }\n    fprintf(stderr, "\\n");\n}\n\nvoid cellGcm_ref_on_poll(void)\n{'),
+            ('    { static int _d = -1; if (_d < 0) _d = getenv("GCM_REFLOG") ? 1 : 0;\n      if (_d) fprintf(stderr, "[refq] drained fence 0x%X at getoff=%08X\\n", v, getoff); }', '    { static int _d = -1; static unsigned long _n = 0;\n      if (_d < 0) _d = getenv("GCM_REFLOG") ? 1 : 0;\n      if (_d || _n < 32) { if (++_n <= 32 || _d)\n          fprintf(stderr, "[refq] drained fence 0x%X at getoff=%08X\\n", v, getoff); } }'),
+            ('    { static int _rd = -1; if (_rd < 0) _rd = getenv("GCM_REFPUB") ? 1 : 0;\n      if (_rd) { static unsigned long _n = 0; if (++_n <= 24)\n        fprintf(stderr, "[refpub] t=%lluus #%lu wrote 0x%08X -> readback 0x%08X\\n", ps3_qpc_us(), _n,\n                s_ref_q[h % GCM_REF_QLEN], vm_read32(GCM_CONTROL_GUEST_ADDR + 8)); } }', '    { static int _rd = -1; static unsigned long _n = 0;\n      if (_rd < 0) _rd = getenv("GCM_REFPUB") ? 1 : 0;\n      if (_rd || _n < 32) { if (++_n <= 32 || _rd)\n        fprintf(stderr, "[refpub] #%lu wrote 0x%08X -> readback 0x%08X\\n", _n,\n                s_ref_q[h % GCM_REF_QLEN], vm_read32(GCM_CONTROL_GUEST_ADDR + 8)); } }'),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4483,6 +4506,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     # RUNTIME -- see HLE_RUNTIME_SDK_SHA256.
     _apply_file_overlays(root, HLE_RUNTIME_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED2_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4509,7 +4533,8 @@ def main() -> int:
             # ppu_sysprx.cpp: RUNTIME -> the registry definition).
             final_states = {}
             for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
-                            *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS):
+                            *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS,
+                            *FAILCLOSED2_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:

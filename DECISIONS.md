@@ -479,3 +479,39 @@ D27 жеткіліксіз болса): A2O(0x0F800000) auto-map нәтижес�
 
 **Верификация:** оверлей verifytree2-ге PASS (39 файл, соның ішінде
 libs/video/sys_rsx.c); pytest 105/105; edat-rifkey ok.
+
+---
+
+## D28 (2026-12-16): payload-жұтылған flip-маркері — түбірлі себеп, FEAD-guard
+
+**Расталған фактілер (жүгіріс #5, D27 APK, RIF-кілтпен толық бут):**
+1. Бут-flip тізбегі ТОЛЫҚ жұмыс істеді: SetPrepareFlip→маркер→walker PREPARE
+   тармағы (req=1, prepared=0)→SetFlipImmediate ерте қайту (prepared→-1)→tick
+   аяқтауы (tick=1)→flip-хэндлер 1 рет жүрді. Heartbeat осыны толық растады.
+2. Содан кейін ойын тоқтады: `[flip] hb req=1 tick=1 prepared=-1 ... q/r/c=0/0/0
+   get=put=00000334`, win1AC=00041D94/00040100/00041800/**FEAD0200**, ал
+   `[flipword] 1` — walker бар-жоғы БІР flip-сөзді көрді (бут-маркері).
+3. tid3 «FlipPump» = ойынның өз циклі: A2O(put)+ctrl-оқу+usleep(329µs)×11324/5с;
+   tid1 main `join(tid=3)`-те (waitprof parked растады). `ref=0x2` тоқтаған.
+4. `prepared=-1` (ешқашан қайта орнатылмаған) + `req=1` (екінші рет өспеген) —
+   **ойынның бірінші кадрының flip-сұрауы (0x400001C4-тегі FEAD0200 маркері)
+   walker-дің method-payload skip-імен ЖҰТЫЛЫП ҚАЛҒАН** (payload skip FEAD-
+   текеруден өтпейді, тек цикл басындағы тексеру бар). Салдары: flip сұралмады,
+   fence (SET_REFERENCE) сол аймақта жоғалуы мүмкін → FlipPump күткен нәрсе
+   ешқашан келмеді. (Гипотеза, бірақ маркердің бар-жоғы мен «1 flipword»
+   санағы басқа түсініктемені қалдырмайды.)
+
+**D28 өзгерістері (cellGcmSys.c, FAILCLOSED2 тобы, base 4e55bbc3 → 946b3124):**
+1. **FEAD-pre-scan guard**: method-дің counted payload-ын skip етпес бұрын әр
+   сөзді тексеру — нақты flip/prepare маркері (id≤7) кездессе skip сол жерде
+   тоқтайды, маркер команда ретінде декодталады. `[fifo] FEAD ... truncating`
+   логы (16 дейін). Scan шекарасы — count өрісі (≤2047 сөз).
+2. **Кеңейтілген heartbeat** (`gcm_wait_dump_extras`): `[wait] win:` — 0x1A0..
+   0x1CC-нің 12 тікелей сөзі (жұтылған маркердің айналасы), `[wait] tail:` —
+   put-қа дейінгі соңғы 12 сөз (стрим құрылымы), `[wait] refq h/t/pub/ref` —
+   fence кезегі мен жариялау санағы, `[wait] decoded:` — walker-дің соңғы 6
+   декодталған сөзі.
+3. **[refq]/[refpub] логтары**: алғашқы 32 push/publish әрқашан (env-сіз).
+
+**Верификация:** таза клонда 7 топтық тізбек PASS (хэш дәл 946b3124);
+gcc -fsyntax-only PASS; pytest 105/105.
