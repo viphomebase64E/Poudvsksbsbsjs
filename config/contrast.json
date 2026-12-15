@@ -1,0 +1,17 @@
+{
+  "game": "Contrast (PS3)",
+  "platform": "PlayStation 3",
+  "region": "USA",
+  "title_id": "NPUB31364",
+  "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+  "pkg_size_bytes": 899578848,
+  "pkg_md5": "D9CF42D8E7F824C4730304BA54F095DE",
+  "target_device": {
+    "name": "TECNO Spark Go 1",
+    "abi": "arm64-v8a",
+    "android": "14 Go Edition",
+    "ram_gb": 3,
+    "storage_gb": 64
+  },
+  "notes": "Метаданные целевого PSN PKG (Title ID, Content ID, размер, MD5) — константы проверки из задания пользователя; MD5/размер сверяются с ФАЙЛОМ ПОЛЬЗОВАТЕЛЯ на устройстве и в CI. Ссылки на скачивание и ключи здесь не хранятся: PKG предоставляет пользователь (SAF), игровой контент не публикуется в Git/APK/Releases (D4)."
+}

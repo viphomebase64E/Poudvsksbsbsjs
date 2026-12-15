@@ -1,0 +1,16 @@
+{
+  "game": "Ice Age 3: Dawn of the Dinosaurs (PS3)",
+  "mega_file_name": "Lednikovyj period 3 - E'ra dinozavrov (Russia).iso",
+  "mega_file_size_bytes": 4414000000,
+  "title_id": null,
+  "region": null,
+  "disc_version": null,
+  "target_device": {
+    "name": "TECNO Spark Go 1",
+    "abi": "arm64-v8a",
+    "android": "14 Go Edition",
+    "ram_gb": 3,
+    "storage_gb": 64
+  },
+  "notes": "title_id/region/disc_version заполняются после Этапа 1. mega_file_size_bytes — ориентир со страницы MEGA (4.11 GB), точный размер берётся из API. Ссылка с MEGA key не хранится в публичном Git: задаётся только через GitHub Actions secret MEGA_LINK или локальную переменную окружения."
+}

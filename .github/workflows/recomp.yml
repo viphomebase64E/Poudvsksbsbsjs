@@ -1,0 +1,432 @@
+name: Recompilation (PPU/SPU)
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+      - arena/4393ab81-mancjosgagah
+    paths:
+      - ".github/workflows/recomp.yml"
+      - "tools/mega_download.py"
+      - "tools/iso_analyzer.py"
+      - "tools/recompile_game.py"
+      - "tools/recomp_diagnostics.py"
+      - "tools/hle_nid_symbols.py"
+      - "tools/hle_nid_symbols.json"
+      - "tools/hle_runtime_inventory.py"
+      - "tools/hle_overlays.py"
+      - "tools/fixtures/test_cell_pamf_type_index.c"
+      - "tools/recomp_stats.py"
+      - "tools/fs_digest_compare.py"
+      - "config/game.json"
+
+permissions:
+  contents: read
+
+env:
+  PS3RECOMP_REF: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
+  DECRYPT_TOOLS_REF: 50e2e9afcb0e0219146a7e19fd2d0c149b75bd45
+
+concurrency:
+  group: ice-age3-recomp-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recomp:
+    name: Анализ ISO и статический лифтинг
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout проекта
+        uses: actions/checkout@v7
+
+      - name: Проверка наличия приватной ссылки MEGA
+        id: mega-link
+        env:
+          MEGA_LINK: ${{ secrets.MEGA_LINK }}
+        run: |
+          if [ -z "$MEGA_LINK" ]; then
+            echo "::error::Добавьте GitHub Actions secret MEGA_LINK. Ссылка и ключ намеренно не хранятся в публичном репозитории."
+            exit 2
+          fi
+
+      - name: Проверка формата MEGA-ссылки без сетевого обращения
+        env:
+          MEGA_LINK: ${{ secrets.MEGA_LINK }}
+        run: python3 tools/mega_download.py --url "$MEGA_LINK" --dry-run
+
+      - name: Checkout ps3recomp (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: sp00nznet/ps3recomp
+          ref: ${{ env.PS3RECOMP_REF }}
+          path: deps/ps3recomp
+
+      - name: Checkout MIT SELF-инструментов (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: timboat/demons-souls-recomp
+          ref: ${{ env.DECRYPT_TOOLS_REF }}
+          path: deps/demons-souls-recomp
+
+      - name: Python и зависимости
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: deps/ps3recomp/requirements.txt
+
+      - name: Установка Python-пакетов
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deps/ps3recomp/requirements.txt
+          # Изолируем старый mega.py от зависимостей ps3recomp.
+          python -m venv "$RUNNER_TEMP/mega-venv"
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install --upgrade pip
+          # mega.py расшифровывает AES-CTR и проверяет MAC; megapy — другой Arduino-пакет.
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install "mega.py==1.0.8"
+          # mega.py pins tenacity<6, чья asyncio.coroutine удалена в Python 3.11+.
+          # API retry, используемый mega.py, проверен с tenacity 9.2.1; override изолирован.
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install --no-deps "tenacity==9.2.1"
+          "$RUNNER_TEMP/mega-venv/bin/python" - <<'PY'
+          from mega import Mega
+          from tenacity import retry, retry_if_exception_type, wait_exponential
+          assert callable(Mega().download_url)
+          assert callable(retry(retry=retry_if_exception_type(RuntimeError),
+                                wait=wait_exponential(multiplier=2, min=2, max=60)))
+          print("MEGA client import/retry smoke test passed")
+          PY
+
+      - name: Подготовка временного каталога
+        run: |
+          umask 077
+          echo "RUN_DIR=$RUNNER_TEMP/ice-age3-recomp-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/ice-age3-recomp-$GITHUB_RUN_ID"
+
+      - name: Загрузка ISO с MEGA
+        env:
+          MEGA_LINK: ${{ secrets.MEGA_LINK }}
+        run: |
+          FILENAME=$(python -c 'import json; print(json.load(open("config/game.json", encoding="utf-8"))["mega_file_name"])')
+          mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp"
+          TMPDIR="$RUN_DIR/tmp" "$RUNNER_TEMP/mega-venv/bin/python" tools/mega_download.py \
+            --url "$MEGA_LINK" --out "$RUN_DIR/game" --filename "$FILENAME"
+
+      - name: Анализ ISO (Этап 1)
+        id: iso
+        run: |
+          shopt -s nullglob
+          ISO_FILES=("$RUN_DIR"/game/*.iso "$RUN_DIR"/game/*.ISO)
+          if [ "${#ISO_FILES[@]}" -ne 1 ]; then
+            echo "Ожидался ровно один ISO; найдено: ${#ISO_FILES[@]}"
+            exit 2
+          fi
+          python tools/iso_analyzer.py "${ISO_FILES[0]}" \
+            --out docs/ISO_ANALYSIS.md \
+            --json-out iso-report.json \
+            --extract-dir "$RUN_DIR/extracted"
+          cat docs/ISO_ANALYSIS.md
+
+      - name: "SHA-256 банков ISO (B-022: эталон целостности данных устройства)"
+        if: steps.iso.outcome == 'success'
+        run: |
+          umask 077
+          ISO_FILE=$(ls "$RUN_DIR"/game/*.iso "$RUN_DIR"/game/*.ISO 2>/dev/null | head -1)
+          USRDIR=""
+          if command -v 7z >/dev/null 2>&1 && [ -n "$ISO_FILE" ]; then
+            # iso_analyzer extracts only the EBOOT; the hash reference needs the
+            # whole USRDIR tree, so unpack the full ISO (runner-local, deleted in
+            # the cleanup step) and hash that.
+            7z x -y -o"$RUN_DIR/isofull" "$ISO_FILE" > /dev/null
+            USRDIR=$(find "$RUN_DIR/isofull" -type d -name USRDIR | head -1)
+            echo "источник: 7z-полное извлечение"
+          fi
+          if [ -z "$USRDIR" ]; then
+            USRDIR=$(find "$RUN_DIR/extracted" -type d -name USRDIR | head -1)
+            echo "источник: extracted (7z недоступен или ISO не найден)"
+          fi
+          if [ -z "$USRDIR" ]; then
+            echo "::warning::USRDIR не найден в извлечённом ISO — хэш-список пропущен"
+            exit 0
+          fi
+          echo "USRDIR: $USRDIR"
+          echo "Все USRDIR-совпадения:"; find "$RUN_DIR/extracted" -type d -name USRDIR
+          LIST="$RUN_DIR/iso-bank-sha256.txt"
+          USRDIR="$USRDIR" LIST="$LIST" python3 - <<'PY'
+          import hashlib, os
+          root = os.environ['USRDIR']
+          rows = []
+          for dp, _, fns in os.walk(root):
+              for fn in fns:
+                  p = os.path.join(dp, fn)
+                  rel = os.path.relpath(p, root).replace('\\', '/')
+                  h = hashlib.sha256()
+                  with open(p, 'rb') as f:
+                      for chunk in iter(lambda: f.read(1 << 22), b''):
+                          h.update(chunk)
+                  rows.append((rel, os.path.getsize(p), h.hexdigest()))
+          rows.sort()
+          with open(os.environ['LIST'], 'w', encoding='utf-8') as f:
+              for rel, size, dig in rows:
+                  f.write(f"{dig}  {size:>12}  {rel}\n")
+          print(f"hashed {len(rows)} files under USRDIR")
+          PY
+          echo "Файлов: $(wc -l < "$LIST")"
+          head -50 "$LIST"
+          cp "$LIST" "$GITHUB_WORKSPACE/iso-bank-sha256.txt"
+          # Артефакт хостится на blob-хосте, недоступном из песочницы анализа,
+          # поэтому список дублируется в check-аннотации (читаются через API).
+          LIST="$LIST" USRDIR="$USRDIR" python3 - <<'PY'
+          import os
+          rows = open(os.environ['LIST'], encoding='utf-8').read().strip().splitlines()
+          def emit(title, text):
+              msg = text.replace(chr(37), '%25').replace(chr(13), '%0D').replace(chr(10), '%0A')
+              print("::notice title={}::{}".format(title, msg))
+          emit("ISO hash diag", "rows={} bytes={} usrdir={}".format(
+              len(rows), os.path.getsize(os.environ['LIST']), os.environ['USRDIR']))
+          chunks, cur = [], ''
+          for r in rows:
+              if len(cur) + len(r) + 1 > 900:
+                  chunks.append(cur); cur = ''
+              cur += r + chr(10)
+          if cur.strip():
+              chunks.append(cur)
+          for i, c in enumerate(chunks, 1):
+              emit("ISO bank hashes {}/{}".format(i, len(chunks)), c)
+          PY
+
+      - name: Проверка SELF-дешифратора
+        if: steps.iso.outcome == 'success'
+        run: python deps/demons-souls-recomp/tools/decrypt_self.py --selftest
+
+      - name: Получение SELF-ключей во временный каталог runner
+        if: steps.iso.outcome == 'success'
+        run: |
+          umask 077
+          python deps/demons-souls-recomp/tools/fetch_keys.py \
+            --out "$RUNNER_TEMP/ice-age3-self-keys.txt"
+          chmod 600 "$RUNNER_TEMP/ice-age3-self-keys.txt"
+
+      - name: Лифтинг PPU/SPU (Этап 2)
+        if: steps.iso.outcome == 'success'
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python tools/recompile_game.py \
+            --iso-report iso-report.json \
+            --extract-dir "$RUN_DIR/extracted" \
+            --ps3recomp deps/ps3recomp \
+            --unfself-tool deps/ps3recomp/tools/unfself.py \
+            --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py \
+            --keys "$RUNNER_TEMP/ice-age3-self-keys.txt" \
+            --out "$RUN_DIR/recompiled" \
+            --jobs 2 2>&1 | tee "$RUN_DIR/recomp-console.log"
+
+      - name: Хвост консоли лифтинга в аннотации (диагностика сбоя)
+        if: failure()
+        run: |
+          msg=$(tail -n 60 "$RUN_DIR/recomp-console.log" 2>/dev/null | cut -c1-100 | tr '\n' '|' | cut -c1-3800)
+          if [ -n "$msg" ]; then
+            printf '::error title=Лифтинг Этап 2: последние строки консоли::%s\n' "$msg"
+          fi
+          oom=$(sudo dmesg 2>/dev/null | grep -iE "out of memory|oom-killer|killed process" | tail -3 | cut -c1-100 | tr '\n' '|')
+          if [ -n "$oom" ]; then
+            printf '::error title=OOM-killer::%s\n' "$oom"
+          fi
+          for f in $(find "$RUN_DIR/recompiled" -name '*.log' 2>/dev/null | head -4); do
+            m=$(tail -n 8 "$f" | cut -c1-110 | tr '\n' '|' | cut -c1-1400)
+            if [ -n "$m" ]; then
+              printf '::error title=Лифтинг: %s::%s\n' "$(basename "$f")" "$m"
+            fi
+          done
+
+      - name: Статистика и строгий гейт
+        if: always()
+        run: |
+          RECOMP_DIR="${RUN_DIR:-$RUNNER_TEMP/ice-age3-recomp-$GITHUB_RUN_ID}/recompiled"
+          python tools/recomp_stats.py \
+            --dir "$RECOMP_DIR" \
+            --out recomp-stats.json || true
+
+      - name: Копирование только JSON-отчёта в workspace
+        if: always()
+        run: |
+          if [ -n "${RUN_DIR:-}" ] && [ -f "$RUN_DIR/recompiled/recompile-manifest.json" ]; then
+            install -m 600 "$RUN_DIR/recompiled/recompile-manifest.json" \
+              "$GITHUB_WORKSPACE/recompile-manifest.json"
+          fi
+
+      - name: Загрузка только отчётов (без ISO, SELF, PRX или C/C++ игры)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ice-age3-analysis-${{ github.run_id }}
+          path: |
+            docs/ISO_ANALYSIS.md
+            iso-report.json
+            recomp-stats.json
+            recompile-manifest.json
+            iso-bank-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Завершить workflow ошибкой, если строгий гейт не пройден
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / "tools"))
+          from recomp_diagnostics import (
+              format_opcode_family_detail_summaries,
+              format_unresolved_dependency_summaries,
+          )
+          try:
+              with open("recomp-stats.json", encoding="utf-8") as stream:
+                  stats = json.load(stream)
+          except (OSError, json.JSONDecodeError) as exc:
+              print(f"Нет валидного recomp-stats.json: {exc}")
+              sys.exit(1)
+          gate = stats.get("gate", {})
+          passed = gate.get("passed") is True
+
+          def escape(value):
+              return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")[:400]
+
+          reason = escape(gate.get("reason", "нет причины гейта"))
+          command = "notice" if passed else "error"
+          print(f"::{command} title=Strict Stage 2 gate::{reason}")
+          ppu = stats.get("ppu", {}) if isinstance(stats.get("ppu"), dict) else {}
+          spu = stats.get("spu", {}) if isinstance(stats.get("spu"), dict) else {}
+          print("::notice title=PPU lifting evidence::"
+                f"functions={ppu.get('functions_emitted', 0)}/{ppu.get('functions_found', 0)}; "
+                f"missing={ppu.get('missing_functions', 0)}; failed_modules={ppu.get('failed_modules', 0)}; "
+                f"TODO={ppu.get('unsupported_instructions', 0)}")
+          print("::notice title=SPU inventory::"
+                f"candidates={spu.get('candidates', 0)}; registered={spu.get('registered', 0)}; "
+                f"unsupported={spu.get('unsupported', 0)}; complete={spu.get('inventory_complete', False)}; "
+                f"no_candidates_confirmed={spu.get('no_candidates_confirmed', False)}")
+          for detail in (spu.get("program_details") or [])[:8]:
+              print("::notice title=SPU program::" + escape(str(detail)))
+          if not passed:
+              errors = stats.get("errors", [])
+              if isinstance(errors, list):
+                  for error in errors[:8]:
+                      print(f"::error title=Manifest blocker::{escape(error)}")
+              run_temp = Path(os.environ.get("RUNNER_TEMP", "."))
+              default_run = run_temp / f"ice-age3-recomp-{os.environ.get('GITHUB_RUN_ID', '')}"
+              manifest_path = Path(os.environ.get("RUN_DIR", str(default_run))) / \
+                  "recompiled" / "recompile-manifest.json"
+              try:
+                  manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  manifest = {}
+              ppu_data = manifest.get("ppu", {}) if isinstance(manifest, dict) else {}
+              modules = ppu_data.get("modules", []) if isinstance(ppu_data, dict) else []
+              if isinstance(modules, list):
+                  for index, module in enumerate(modules):
+                      if not isinstance(module, dict):
+                          continue
+                      groups = module.get("unsupported_instruction_opcode_groups", {})
+                      if not isinstance(groups, dict) or not groups:
+                          continue
+                      pairs = [(name, count) for name, count in groups.items()
+                               if isinstance(name, str)
+                               and re.fullmatch(r"op[0-9A-F]{2}(?:_(?:vx|xo|sub|ds)[0-9A-F]{1,3})?", name)
+                               and isinstance(count, int) and not isinstance(count, bool) and count > 0]
+                      pairs.sort(key=lambda item: (-item[1], item[0]))
+                      summary = ",".join(f"{name}:{count}" for name, count in pairs[:12])
+                      label = escape(module.get("kind", f"module-{index + 1}"))[:64]
+                      encoded = module.get("unsupported_instruction_encoded_count", 0)
+                      total = module.get("unsupported_instruction_count", 0)
+                      print(f"::notice title=PPU TODO opcode groups::{label}; encoded={encoded}/{total}; {summary}")
+                      distinct = module.get("unsupported_instruction_distinct_encoding_count")
+                      zero = module.get("unsupported_instruction_zero_encoding_count")
+                      max_repeat = module.get(
+                          "unsupported_instruction_max_encoding_repeat_count")
+                      if all(isinstance(value, int) and not isinstance(value, bool)
+                             and value >= 0 for value in (distinct, zero, max_repeat)):
+                          print("::notice title=PPU TODO encoding shape::"
+                                f"{label}; distinct={distinct}; zero={zero}; max-repeat={max_repeat}")
+                      decoder = module.get("unsupported_instruction_reference_decoder")
+                      for family_summary in format_opcode_family_detail_summaries(module, label):
+                          print("::notice title=PPU TODO opcode family details::" + family_summary)
+                      reference_mnemonics = module.get(
+                          "unsupported_instruction_reference_mnemonics", {})
+                      if isinstance(reference_mnemonics, dict):
+                          safe_mnemonics = [
+                              (mnemonic, count) for mnemonic, count in reference_mnemonics.items()
+                              if isinstance(mnemonic, str) and mnemonic != "unrecognized"
+                              and re.fullmatch(r"[A-Za-z0-9_.+-]{1,32}", mnemonic)
+                              and isinstance(count, int) and not isinstance(count, bool) and count > 0]
+                          safe_mnemonics.sort(key=lambda item: (-item[1], item[0]))
+                          reference_summary = ",".join(
+                              f"{mnemonic}:{count}" for mnemonic, count in safe_mnemonics[:12])
+                          recognized = module.get(
+                              "unsupported_instruction_reference_decoded_count")
+                          unrecognized = module.get(
+                              "unsupported_instruction_reference_unrecognized_count")
+                          if not isinstance(decoder, str) or not decoder:
+                              reference_status = "decoder unavailable"
+                          else:
+                              if not isinstance(recognized, int) or isinstance(recognized, bool):
+                                  recognized = "unknown"
+                              if not isinstance(unrecognized, int) or isinstance(unrecognized, bool):
+                                  unrecognized = "unknown"
+                              reference_status = (
+                                  f"decoder={escape(decoder)}; recognized={recognized}/{encoded}; "
+                                  f"unrecognized={unrecognized}")
+                          print("::notice title=PPU TODO reference decode::"
+                                f"{label}; {reference_status}; top-mnemonics={reference_summary}")
+                      data_count = module.get("ppu_data_word_count")
+                      data_classifier = module.get("ppu_data_word_classifier")
+                      data_primaries = module.get("ppu_data_word_primaries", {})
+                      rpcs3_invalid = module.get("unsupported_instruction_rpcs3_invalid_count")
+                      if isinstance(data_count, int) and not isinstance(data_count, bool) and data_count > 0:
+                          primary_summary = ",".join(
+                              f"{name}:{count}" for name, count in list(data_primaries.items())[:8]
+                              if isinstance(name, str) and isinstance(count, int)
+                              and not isinstance(count, bool) and count > 0) \
+                              if isinstance(data_primaries, dict) else ""
+                          print("::notice title=PPU ppu-data classification::"
+                                f"{label}; demoted={data_count}; "
+                                f"classifier={escape(str(data_classifier))}; "
+                                f"primaries={primary_summary}; "
+                                f"rpcs3-invalid-residual={rpcs3_invalid}")
+              hle = manifest.get("hle", {}) if isinstance(manifest, dict) else {}
+              unresolved = hle.get("unresolved_nids_sample", []) if isinstance(hle, dict) else []
+              nids = sorted({nid.upper() for nid in unresolved
+                             if isinstance(nid, str) and re.fullmatch(r"[0-9A-Fa-f]{8}", nid)})
+              reported_missing = stats.get("hle", {}).get("imports_without_handler", "unknown")
+              known_registered = hle.get("known_registered_handler_count", "unknown")
+              generated_registered = hle.get("generated_handler_count", "unknown")
+              runtime_audited = hle.get("audited_runtime_context_handler_count", "unknown")
+              runtime_source_count = hle.get("runtime_context_registration_count", "unknown")
+              runtime_source_complete = hle.get("runtime_context_inventory_complete", False)
+              print(f"::notice title=HLE NID inventory::known registered handlers={known_registered}; "
+                    f"generated={generated_registered}; audited runtime context={runtime_audited}/"
+                    f"{runtime_source_count}; source complete={runtime_source_complete}; "
+                    f"unresolved imports={reported_missing}; candidate NIDs in sample={len(nids)}")
+              dependencies = manifest.get("dependencies", {}) if isinstance(manifest, dict) else {}
+              edges = dependencies.get("edges", []) if isinstance(dependencies, dict) else []
+              unresolved_edges = sorted({
+                  f"{re.sub(r'[^A-Za-z0-9_.-]', '?', edge['library'])[:64]}:{edge['nid']}"
+                  for edge in edges if isinstance(edge, dict) and edge.get("status") == "unresolved"
+                  and isinstance(edge.get("library"), str)
+                  and isinstance(edge.get("nid"), str)
+                  and re.fullmatch(r"[0-9A-Fa-f]{8}", edge["nid"])
+              })
+              print(f"::notice title=PPU dependency inventory::edges={len(edges)}; "
+                    f"unresolved dependencies={len(unresolved_edges)}")
+              for summary in format_unresolved_dependency_summaries(edges):
+                  print("::error title=Unresolved PPU dependencies::" + summary)
+          sys.exit(0 if passed else 1)
+          PY
+
+      - name: Удаление игровых бинарников и ключей с runner
+        if: always()
+        run: |
+          if [ -n "${RUN_DIR:-}" ]; then
+            rm -rf -- "$RUN_DIR"
+          fi
+          rm -f -- "$RUNNER_TEMP/ice-age3-self-keys.txt"
+          rm -rf -- "$RUNNER_TEMP/mega-venv"

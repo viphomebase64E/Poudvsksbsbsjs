@@ -1,0 +1,384 @@
+# DECISIONS.md — важные технические решения
+
+## D1. Основа — зафиксированный ps3recomp, не копия/форк
+- **Решение:** использовать `ps3recomp` как внешнюю зависимость; текущий workflow
+  закрепляет commit `e85647a33ce5f9391788f0e3f52ab395a7fe6a89`.
+- **Причина:** воспроизводимость, MIT-лицензия, отсутствие копирования всего проекта.
+
+## D2. MEGA — единственное основное облачное хранилище игры
+- **Решение:** Google Drive не используется. Ссылка MEGA передаётся локально через
+  `MEGA_LINK` или хранится только в GitHub Secret `MEGA_LINK`; она не коммитится в
+  публичный config и не вводится через открытые workflow inputs. Для расшифровки MEGA
+  применяется MEGAcmd/совместимый клиент `mega.py`, а не сырой HTTP-ответ API.
+- **Причина:** предоставленная пользователем ссылка; не требовать ручного преобразования.
+
+## D3. Этапы строгие; нет PASS без фактической полноты
+- **Решение:** Android-интеграция не начинается до подтверждённого PPU/SPU-гейта.
+  Гейт требует полного отчёта фактического лифтинга, всех PPU-функций и SPU inventory,
+  отсутствия TODO/неподдержанных операций/потерянных targets, проверки релокаций
+  и сопоставления каждого найденного PPU NID с зарегистрированным HLE handler.
+- **Причина:** частичный кодогенератор нельзя выдавать за полный порт.
+- **Реализация (2026-12-10):** Stage 3 workflow не принимает гейт «на слово» — он
+  автообнаруживает последний успешный Recomp run ветки, сверяет 11 lifting-путей между
+  commit этого run и текущим HEAD и ревалидирует strict gate по фактическому manifest
+  артефакта (run `48510711091` — первый полностью пройденный transfer: сертификация
+  `48500236751` @ `b7a921e` включает оба Android-оверлея `hle_overlays.py`).
+
+## D4. Игровые бинарники не публикуются и не кэшируются
+- **Решение:** ISO, EBOOT/SELF, PRX, ресурсы и сгенерированный игровой C/C++ не входят
+  в Git, APK, Actions cache или Actions artifacts. Workflow использует временный
+  каталог runner, сохраняет только отчёты/метаданные и очищает файлы перед завершением.
+- **Причина:** публичный репозиторий, авторское право и требование не распространять игру.
+
+## D5. Целевое устройство — TECNO Spark Go 1
+- **Решение:** ARM64, Android 14 Go Edition, 3 GB RAM, 64 GB storage. Профили
+  Performance/Balanced/Quality, Render Scale и Dynamic Resolution должны реально
+  изменять поведение после реализации.
+- **Причина:** проект не должен быть ориентирован только на флагманы.
+
+## D6. Графика — Vulkan
+- **Решение:** RSX → Vulkan через upstream ps3recomp Vulkan backend; RPCS3 renderer
+  с GPL-2.0-патчем не используется как основа.
+- **Причина:** лицензионная ясность и Android-цель.
+
+## D7. APK — arm64-v8a
+- **Решение:** целевой ABI `arm64-v8a`. APK не включает игровой ISO/ресурсы;
+  выбор ISO на устройстве — через SAF/Direct ISO Access.
+- **Причина:** устройство пользователя и запрет встраивать игровой образ.
+
+## D8. SELF-дешифровщик — внешний, закреплённый и с MIT-лицензией
+- **Решение:** workflow использует `fetch_keys.py` и `decrypt_self.py` из
+  `timboat/demons-souls-recomp`, commit `50e2e9afcb0e0219146a7e19fd2d0c149b75bd45`.
+  Ключи создаются во временном файле runner с `0600`, не логируются и удаляются.
+- **Причина:** upstream `unfself.py` предназначен только для debug/fSELF, а retail
+  EBOOT/PRX требуют отдельного decrypt-процесса. Источники и лицензии — в
+  `THIRD_PARTY_NOTICES.md`.
+
+## D9. HLE-обработчики добавляются только как verified content-hash-guarded overlays
+- **Решение:** новый HLE-код для внешнего pinned `ps3recomp` вносится через
+  `tools/hle_overlays.py`: каждый source patch адресуется base/patched SHA-256,
+  применяется атомарно и fail-closed; NID засчитывается только после native
+  guest-behavior fixture, ровно одной generated registration, компиляции
+  generated table и проверки runtime wiring. Первый применённый overlay —
+  `cellPamfReaderSetStreamWithTypeAndIndex` (`28B4E2C1`).
+- **Причина:** upstream должен оставаться непатченным в Git; имя символа или
+  наличие исходника не доказывают ABI/поведение. Real Recomp run
+  `48350480632` подтвердил снижение unresolved с 36 до 35 при неизменном
+  строгом Stage 2 gate.
+
+## D10. Data-word классификация: RPCS3-таблица — единственный authority, Capstone — только диагностика
+- **Решение:** инструментация `tools/ppu_data_words.py` (v2) классифицирует слово
+  как data тогда и только тогда, когда validity-таблица RPCS3
+  (`tools/ppu_isa_table.py`, 1:1 из `PPUOpcodes.h` @`6868dfc2`) не декодирует
+  его; исключение — lenient-пространство op11 (`sc`), где data всё, кроме
+  канонических `0x44000001`/`0x44000002`. Capstone-распознавание больше не
+  влияет на классификацию (только диагностика в отчёте).
+- **Отмена D-default=real (28 AMBIGUOUS-мнемоник):** Recomp run
+  `48368130835` показал, что все 15 остаточных TODO — слова, которые Capstone
+  5.0.7 lenient-распознаёт как `isel`/`vaddecuq`/`lxv`/`stxv`/`vcmpneh`/
+  `vmul10ecuq`/`vpermr`/`vcipherlast`/`tabortwc.`, но RPCS3 отклоняет: Cell PPU
+  (PPC v2.02) не реализует POWER7/8/9-инструкции, а RPCS3 проходит каждую
+  коммерческую PS3-игру, то есть является authority по исполняемому Cell-ISA.
+  Консервативный вариант (держать такие слова real) даёт нефальсифицируемые
+  TODO и не должен применяться.
+- **Результат:** run `48368130835`: demoted=15541 (op00:10531, op3F:1808,
+  op11:634, op09:444, op01:401, op16:351, op05:349, op13:321), TODO
+  15556→15; после v2 все 15 демотируются как rpcs3-invalid.
+
+## D11. Contrast — отдельное приложение `android-contrast/`, база Ice Age 3 не трогается
+- **Решение:** порт Contrast (NPUB31364) живёт в отдельном Gradle-проекте
+  `android-contrast/` (пакет `kz.inurasi.contrast`); `android/` и его
+  инфраструктура не изменяются. Переиспользуются общие механизмы (конвейер
+  tools/, рантайм, build_so/build_apk логика, техника UI-кода), но не дизайн:
+  у Contrast свой визуальный стиль (нуар/ар-деко), Ice Age 3 UI не копируется.
+- **Причина:** промпт (раздел 4) требует отдельную идентичность; правило
+  памяти — не ломать работающую инфраструктуру Ice Age 3.
+
+## D12. Источник игры Contrast — PKG пользователя через SAF
+- **Решение:** пользователь выбирает свой PS3 PKG (NPUB31364) через SAF;
+  приложение проверяет его константами `config/contrast.json` (Title ID,
+  Content ID, 899578848 байт, MD5 D9CF42D8…), готовит данные в `files/game`
+  с возобновлением. MEGA-механизм сохранён (D2), но для Contrast не обязателен.
+  URL/ключи в публичный config не пишутся.
+- **Причина:** промпт (разделы 3 и 5); игровой контент не распространяется.
+
+## D13. PKG-контейнер: `pkg_analyzer.py` + `PkgInstaller.java` по authority ps3recomp
+- **Решение:** формат PKG и keystream — по закреплённому `tools/pkg_extract.py`
+  из `sp00nznet/ps3recomp` @`e85647a3` (MIT) и psdevwiki: retail «finalized»
+  AES-128-CTR с публичной константой контейнера PS3_GPKG_KEY и big-endian RIV-
+  счётчиком; «debug» (rev 0) — SHA-1-keystream из QA-digest. PSP/PS1-пакеты
+  (pkg_type=2) не поддерживаются. Имена записей валидируются fail-closed
+  («..», абсолютные пути, буквы дисков — пропуск и подсчёт).
+- **Причина:** один алгоритм для CI и устройства; проверено 13 тестами
+  (включая FIPS-197 KAT AES); authority подтверждён чтением кода.
+
+## D14. Юр. граница Contrast: без RAP/RIF и обхода активации
+- **Решение:** обработка PKG — открытие контейнера ФАЙЛА ПОЛЬЗОВАТЕЛЯ.
+  RAP/RIF, подделка лицензий, обход активации/PSN-авторизации не реализуются.
+  PS3_GPKG_KEY — публичная константа формата контейнера, не DRM-ключ титула.
+  Расшифровка SELF/NPDRM (EBOOT.BIN → EBOOT.elf) — отдельный закреплённый
+  процесс D8 после определения key revision реального EBOOT; до тех пор
+  функция честно отсутствует, заглушками не имитируется.
+- **Причина:** промпт (раздел 5) прямо запрещает функции обхода DRM.
+
+## D15. Фазы Contrast строго по промпту; статус — только факты
+- **Решение:** порядок фаз (Audit → Prototype → Runtime → App → Optimize →
+  Final APK) соблюдается; прогресс фиксируется в `CONTRAST_STATUS.md`,
+  тесты — в `CONTRAST_TESTS.md`, совместимость — в
+  `CONTRAST_COMPATIBILITY.md`. Нереализованное помечается как блокер;
+  синтетические тесты не выдаются за проверку реальным PKG/устройством.
+- **Причина:** промпт (разделы 12–15) и общие правила памяти.
+
+## D16. Файл-вариант: идентичность строго, иной MD5 — наблюдение (B-017)
+- **Решение:** режим `file_mode=вариант` в `recomp-contrast.yml` и флаг
+  `--allow-md5-mismatch` в `pkg_analyzer.py`: Title ID/Content ID/размер/
+  PARAM.SFO/EBOOT остаются строгими; расхождение MD5 фиксируется в
+  `pkg-report.json → file_variant` и warning-аннотацией, эталон в
+  `config/contrast.json` НЕ переписывается. Строгий режим («эталон») —
+  по умолчанию. Прецедент: B-017 (валидация второго файла Ice Age 3).
+- **Причина:** реальный файл по ссылке задания (899578848 байт ровно,
+  идентичность подтверждена) имеет MD5 `DE70FEE3…` вместо `D9CF42D8…`;
+  без наблюдательного режима любой реальный прогон заканчивался бы на
+  дайджесте, не давая фактов о содержимом.
+
+## D17. NPDRM-цепочка: личная лицензия владельца, без обхода DRM
+- **Решение:** расшифровка NPDRM EBOOT (licence 1/2) выполняется ТОЛЬКО
+  личным .rap владельца (16 байт) через закреплённые MIT-инструменты:
+  `decrypt_self.py` (`timboat/demons-souls-recomp@50e2e9a`) с `--rap`,
+  модуль `rap2rifkey.py` (`SamiEnazi/infamous2-port@bb088e18`, MIT,
+  устанавливается рядом на CI, в Git не вендорится), `RAP_KEY` извлекается
+  на CI из `RPCS3/rpcs3@4e688e77` `key_vault.h` и сверяется по
+  `RAP_KEY_SHA256`. Лицензия type 3 (free) идёт через публикованный
+  `NP_klic_free` (константа формата, не личные данные). .rap принимается
+  только каналами пользователя (secret `CONTRAST_RAP_URL` / dispatch-input /
+  Google Drive), маскируется, не попадает в Git/APK/артефакты/отчёты.
+  Подделка RAP/RIF, обход активации, поиск чужих ключей/сборок — запрещены
+  (D14) и не выполняются.
+- **Причина:** klicensee NPDRM licence 2 определяется только лицензией
+  владельца (`rap_to_rif`, RPCS3 `key_vault.cpp`); путь использует личный
+  файл пользователя, а не обходит защиту. Самоотвод пользователя от передачи
+  файла лично мне закрывается секрет-каналом: мой токен не читает секреты
+  GitHub (403, проверено).
+
+## D18 (2026-12-16): D13 пересмотрен — cellFsSdataOpenByFd реализован, а не оставлен заглушкой
+
+D13 предписывал честный CELL_ENOSYS-стаб при реализованном окружении. Повторный
+разбор (сессия 24–26) показал, что это противоречит требованию «0 unresolved NID»
+и что запрет направлен на DRM/чужие ключи, а не на этот контракт: ByFd — тот же
+санкционированный self-keyed decrypt, что и cellFsSdataOpen (edat_resolve +
+sdata_decrypt, ключ — из самого контейнера), TRP не затрагивается. Реализация:
+runtime/ppu/ppu_fs.cpp (MSELF member open по контракту firmware fcntl 0x80000009,
+детали — в комментарии обработчика и docs/UNSUPPORTED_INSTRUCTIONS.md), контрактный
+тест tools/test_ppu_fs_imports.py (PASS). Аудит: _AUDITED_FS_HANDLERS + комментарий.
+
+## D19 (2026-12-16): SPR 32 — «спрусы» разобраны и решены: это данные, а не инструкции
+
+На ране dad71a9 (окно = R-X сегмент) диагностика показала `mfspr r0, spr32 x35`
+при TODO=2 608 092 («взрыв» .rodata). После фикса `--code-end` (507daf5, окно =
+конец последней исполняемой секции) SPR-нотис исчез (ран 49151656575: SPR=0),
+TODO сократился до 14 818 — 35 слов `mfspr spr32` лежали в не-кодовом хвосте
+сегмента и никогда не исполнялись. Подтверждённая семантика SPR 32 не нужна:
+SPR 32 не входит в пользовательский набор PPU (CBEA: XER/LR/CTR/VRSAVE/TBL/TBU;
+RPCS3: default → нереализованный `__mfspr_%u`, в link-таблице нет;
+QEMU/Linux: SPR 32 не определён). Фиктивные значения НЕ вводились. Контракт
+остаётся fail-closed: любой реальный неизвестный SPR в любом тайтле валит
+билд-гейт с диагностикой операндов (recompile_game.py, «неподдержанных SPR»),
+тихая stale-читка не поставляется. Матчинг «mftb raw» (268/269) закрыт ранее
+(оверлей раунда 8).
+
+## D20 (2026-12-14): D8 реализован на устройстве; раскладка on-device — PS3_GAME
+
+- **Решение:** полный цикл на устройстве: лаунчер распаковывает PKG в
+  `files/game/PS3_GAME/…` (корень PKG — содержимое PS3_GAME; записи `USRDIR/…`
+  → `game/PS3_GAME/USRDIR/…` — ровно там, где нативный boot берёт EBOOT),
+  пароль (личный .rap владельца, 16 байт) вводится в приложении (hex-пароль
+  или выбор файла .rap; хранится только в `files/exdata` 0600, маскируется —
+  D17, никаких иных каналов), нативный D8-дешифратор
+  (`install_iso.cpp`/`libia3install.so`, общий с ледяным Installer) расшифровывает
+  `PS3_GAME/USRDIR/EBOOT.BIN → EBOOT.elf` цепочкой decrypt_self.py
+  (rap_to_rif → klicensee → NP_klic_key → метаданные → сегменты) с публичными
+  константами RPCS3 (`ContrastGame.SELF_KEYS_TEXT`, пины key_vault.cpp/.h как
+  в tools/fetch_keys.py). Лаунчер читает `contrast.ini` (натив раньше ждал
+  `iceage3.ini`). Качество кода закрыто парным тестом
+  `tools/test_self_npdrm.py`: ia3tool == decrypt_self.py == ожидаемый ELF
+  байт-в-байт, неверный .rap отклонён (fail-closed); тест встроен в workflow
+  (шаг проверки дешифратора), JNI-секция компилируется с настоящим jni.h,
+  ia3tool selftest покрывает rap_to_rif-векторы эталона.
+- **Причина:** рантайм загружает EBOOT.elf в гостевую память (ppu_load_elf) —
+  без D8 игра не стартует; рассинхрон раскладки (`game/USRDIR` вместо
+  `game/PS3_GAME/USRDIR`, EBOOT.BIN вместо EBOOT.elf, `contrast.ini` против
+  `iceage3.ini`) был причиной ошибки «no …/PS3_GAME/USRDIR/EBOOT.elf» на
+  устройстве. Подделка RAP/RIF и обход активации не выполнялись (D14/D17).
+
+## D21 (2026-12-14): OOM 589 МиБ разобран: игра читала НЕрасшифрованный EDAT;
+## RIF-ключ владельца ($PS3_RIF_KEY) — фикс
+
+- **Что случилось** (лог устройства, err:186–222): boot проходит целиком (PPU,
+  Vulkan, GCM, SPURS, трофеи), но 0 отрисовок; игра открывает
+  `COOKEDPS3/COALESCED_INT.BIN.EDAT` → слой edat.c честно отказывает:
+  «license type 2 needs a RIF key and none was supplied» → игра получает
+  ШИФРОТЕКСТ (NPD-контейнер), парсит мусорные размеры и запрашивает
+  `sys_memory_allocate(0x24D90000)` (589 МиБ) дважды → ENOMEM (окно 256 МиБ)
+  → своя печать UE3 `OOM 618164224 …` и выход. «OOM» в форке/android —
+  печать самой игры; реальный отказ — мусорные данные из EDAT.
+- **Контракт edat.c** (`libs/filesystem/edat.c`, `edat.h`): EDAT лицензии 1/2
+  (своя копия владельца) расшифровывается RIF-ключом из `$PS3_RIF_KEY`
+  (32 hex) или sidecar `<file>.rifkey` (16 сырых байт); ключ выводится из
+  ЛИЧНОГО .rap владельца (rap_to_rif, тот же, что D8) — «this runtime
+  deliberately cannot do for you». SDAT — self-keyed, ему ключ не нужен;
+  licence 3 — klicensee из кода игры (игрой уже регистрируется).
+- **Фикс (D21)**: (1) `install_iso.cpp` — `writeRifkeyFile` (JNI) выводит
+  rap_to_rif(личный .rap) → `files/exdata/<content id>.rifkey` (16 байт, 0600);
+  `PkgInstaller.decryptEbootAsync` пишет его до дешифровки EBOOT;
+  `ensureRifkeyAsync` — для уже установленной игры (EBOOT.elf есть, ключа нет);
+  (2) `android_main.cpp` при старте берёт `files/exdata/*.rifkey` →
+  `setenv("PS3_RIF_KEY", …)`; (3) лаунчер: PLAY при EBOOT.elf без RIF-ключа
+  сам доводит ключ из сохранённого .rap. Один пароль закрывает и EBOOT, и EDAT.
+- **Проверка**: `tools/test_edat_rifkey.c` — сквозной тест против РЕАЛЬНОГО
+  edat.c (синтетика; оба режима раскладки, включая продовый v4/flags=0x3C как
+  у COALESCED_INT.BIN.EDAT): нет ключа → отказ (-6); ЧУЖОЙ ключ → block hash
+  (-11), выход не остаётся (fail-closed); свой ключ ($PS3_RIF_KEY и sidecar) →
+  расшифровка == исходный текст. **11/11 ok** (включён в CI, шаг SELF-проверок).
+- **Запреты не нарушены (D17)**: только личный .rap владельца; подделка
+  RAP/RIF и обход активации не выполнялись; ключевые значения не печатаются.
+
+## D22 (2026-12-15): качественный порт — перебазировка рантайма и фикс отчётов RSX
+
+**Контекст (качество — приоритет №1)**: на устройстве 88603fc205 загружался в
+чёрный экран с единственным обрывом `LFQueuePush blocking=3` и четырьмя
+`[GET_REPORT] index 2044..2047 beyond the 256 the label window holds`. Обрыв —
+ожидание FIOS-загрузки, не симптом; корень — глюк отчётов RSX (ниже).
+
+**Корень (доказан по RPCS3 и логу)**: игра (UE3, Drakengard 3 = титул-аналог
+по движку) опрашивает окклюзию по отчётам 2044..2047 (offset 0x7FC0..0x7FF0),
+но зеркало отчётов в гостевой label-окне держало только 0x1000 байт (256
+слотов) — индексы 2044..2047 отбрасывались и игра читала нули. Для UE3 ноль =
+«объект окклюдирован» → мир вычищался, драв-статистика 0 draws/0 textures,
+`hitch: 0 draws` — чёрный экран (screenshot 18-58). Дополнительно:
+GetReportDataAddress(_Location) возвращали HOST-указатели (баг класса Twisted
+Metal), GetTimeStamp перезаписывал метку временем вызова.
+
+**Фикс (оверлей `libs/video/cellGcmSys.c`, HLE_RUNTIME)**:
+- гостевое зеркало **`label+0x1000+off`, bound 0x8000** (2048×16, раскладка
+  форка — её читает dod3) + **вторая копия `label+0x1400+off` при off≥0x7C00**
+  (RPCS3-раскладка RsxReports для индексов 2044..2047; B-слоты ≥0x9000 вне
+  [0x1000,0x9000) — интерлив N=M+64 исключён);
+- **Гостевое окно GCM переезжает в `VM_HLE_INJECT_BASE+0x10000`** (16-МБ
+  inject-резерв свободен до RSX-страниц на +0x30000): зеркало требует 0x8000
+  непрерывных байт после label-страницы, а старый низ окна занят control-блоком
+  (+0x2000), FIFO-sentinel (+0x2F00), IO↔EA-таблицами (+0x3000/+0x5000),
+  gvars (+0x4800) и буфером msgdialog (+0x4900). **Control-блок остаётся на
+  +0x2000** — его адрес жёстко прописан в host_posix.c, rsx_replay.c,
+  ppu_loader.cpp (put-kick + hot-poll); sentinel +0x2F00 не тронут.
+- **GetReportDataAddress(_Location) → ГОСТЕВОЙ EA** primary-зеркала
+  (idx≥2048→NULL; MAIN-вариант = gcm_io2ea(idx*16)); GetTimeStamp(_Location) —
+  чтение сохранённой метки (без перезаписи now());
+- VRAM-зеркало **localAddress+off БЕЗ +0x0E000000** (старый адрес попадал в
+  живую VRAM — «читался 1e18, объект светился белым», см. комментарий форка по
+  DOD3), default ON (env `GCM_REPORT_LOCAL_MIRROR=0` выключает).
+
+**Перебазировка рантайма**: `RUNTIME_SDK_REF` 7c346c0a → **`e0d1f93c`**
+(soyjxck/ps3recomp master, 2026-12-14, 79 коммитов: Android-мёрджи #9-#12,
+RSX_QUERY_ASYNC, warm-up «a black frame meanwhile», vm_watch). Все оверлеи
+перепроверены последовательно (цепочки с межгрупповым накоплением) — 29 файлов
+применяются fail-closed. **Дропнуты 3 оверлея, подсуммированные upstream**:
+rsx_vulkan_backend.c (пре-ротация), rsx_vulkan_encode.inc (тоже, s_swap_unturned
+vs наш s_swap_rot), rsx_vulkan_engine.c (PSO-кэш, s_pipeline_cache vs наш
+eng_pso_cache) — «матчащиеся» репы ссылались на удаляемые символы, сохранять их
+нельзя.
+
+**Проверки**: `hle_overlays.py --target android-runtime` — 29/29 на e0d1f93c;
+pytest 105/105; edat 11/11. Follow-up (D23): опция warm-up
+`rsx_warmup_set_blocking` (config/schema rsxWarmup) — требует rootfs/ini, после
+первого прогончика.
+
+## D23 (2026-12-15): чёрный экран убит по причине — fail-closed EDAT + RIF-ключ ДО старта;
+пин рантайма возвращён на базу Ice Age 3 (7c346c0a)
+
+**Отвергнут билд `contrast-beta-27a4c3612b`**: `27a4c36` (пин master e0d1f93c) —
+«Сенң портында қара экран әлі». Причина найдена по свежим логам (`$18775713466`,
+`$18775938732`), она ДВУХСЛОЙНАЯ и НЕ в рантайме:
+
+1. **Старт мимо лаунчера** (недавние приложений / повтор singleInstance, видно в
+   обоих `start 16:15:35` — одновременно с тапом PLAY): `ensureRifkeyAsync` не
+   успевал, а `ContrastActivity` стартовала без проверки → env `PS3_RIF_KEY`
+   пустой («none was supplied», **без** «is not 32 hex» = getenv вообще NULL).
+2. **`edat_resolve()` fail-open** (`libs/filesystem/edat.c:671`): при неудачной
+   расшифровке EDAT возвращал `host_path` → все три двери ФС (cellFsOpen,
+   cellFsSdataOpen, sys_fs_open) открывали ШИФРОТЕКСТ → UE3 читала
+   `COALESCED_INT.BIN.EDAT` как конфиг → `size=618164224 (589.527344 MiB)` →
+   собственный OOM-гард UE3 → тихий `sys_process_exit(0)` → чёрный экран. В логе
+   это `[fs] open ...COALESCED_INT.BIN.EDAT -> fd 5` после трёх «needs a RIF key».
+
+**D23 (fail-closed контракт)**:
+- `edat_resolve` при неудаче → NULL (был `host_path`); громкий лог
+  «cannot be decrypted — refusing to serve ciphertext»; исключения D21/D22
+  (PS3_EDAT=0; пустой файл DOD3 «где нечего декриптовать») сохранены.
+- Три двери ФС → `CELL_FS_ENOENT` (как нет файла): `ppu_fs.cpp` cellFsOpen +
+  cellFsSdataOpen (`use` → NULL), `sys_fs.c` sys_fs_open (`CELL_ENOENT`).
+  Игра получает честную ошибку файла вместо мусорного конфига — OOM-гард и
+  тихий exit исчезают.
+- **ContrastActivity.onCreate**: `PkgInstaller.ensureRifkeyBlocking` ДО
+  `super.onCreate` (загрузка libmain) — синхронный вывод ключа из сохранённого
+  `.rap` (тот же `rap_to_rif`, ключ владельца); нет пароля → Toast + лаунчер.
+  Старт напрямую больше не может пройти без ключа.
+- **android_main**: скан `exdata/` и `game/exdata/`, статус на stderr
+  (`[D21] RIF key loaded…` / `WARNING: no RIF key…`) — LOGI в run-логи не идёт.
+- **Пин рантайма = форк `7c346c0a`** (база рабочего порта Ice Age 3): D22-оверлей
+  отчётов подтверждён бинарно идентичным между деревьями; D23-оверлеи и 3
+  Vulkan-оверлея (пре-ротация/PSO) возвращены. Апгрейд на master e0d1f93c
+  (79 коммитов, D22) отложен до после игры (D24): функционально независим.
+
+**Оверлей-механика**: `_apply_file_overlays` валидирует группу против диска ДО
+записи — два оверлея на один файл не могут жить в одной группе (даже
+последовательно). D23 вынесен в `FAILCLOSED_FILE_OVERLAYS`, применяемый ПОСЛЕ
+`HLE_RUNTIME_FILE_OVERLAYS`. Верификация `--target android-runtime` на чистом
+fork-дереве: **33 файла подтверждены** (5+36+D22+D23).
+
+**Проверки**: pytest 105/105; edat 11/11 (харнесс требует существующий scratch-каталог);
+оверлеи 33/33 fail-closed. **Диагностика на устройстве**: искать
+`[edat] license type 2: using the supplied RIF key` (или новый
+«refusing to serve ciphertext») в `last_run_err.txt`.
+
+## D24 (2026-12-15): «қара экран» → ЖАҢА КӘСІБИ: движок тірі, SPU-старт тұрып қалды;
+SPU dispatch-сигналы + LFQueue wake + диагностика құбыры
+
+**Логтар D23-тің жұмысын дәлелдеді** (`last_run_err-2.txt`): `[D21] RIF key loaded`,
+`[edat] license type 2: using the supplied RIF key`, `decrypted 417448 bytes` —
+нағыз COALESCED конфигі оқылды, OOM жоқ. Движок толық іске қосылды: Vulkan
+(Mali-G57), FIOS, 21 кубок, 2 SPURS-инстанс, 2 taskset + SPU-тапсырма (FMOD/
+LwTask үлгісі, кезек EA-мен). Экран қара — өйткені ойын **тұрып қалды** (құламайды):
+SPU-тапсырмалар WAIT_SIGNAL-де (кезек объектісінде), main 30 мкс poll-циклда,
+PoolThread `ppu_thread_join(tid=3)`-те (байланған). LFQueuePush/EventFlagSet/
+SendSignal — логта МҮЛДЕ жоқ.
+
+**Себеп (кодта расталған)**: HLE dispatch `spu_workload_dispatch_task` тапсырма
+entry-сін тікелей іске қосады, бірақ ядроның **dispatch-сигналын** (CSTS_SIGNALLED
+биті) ешқашан қоймайды — тапсырманың бірінші WAIT_SIGNAL-ы (старт-капот) мәңгі
+ұйықтайды. Сонымен қатар `_cellSpursLFQueuePushBody` empty→non-empty
+хабарламасын жібермейді («not implemented — unattested» — форк-отбасының ортақ
+кемшілігі, Ice Age 3 рантаймында да бар). «Тек рекомпиляцияны ауыстыру» сол жерде
+тұрып қалар еді — қозғалтқыш бірдей (өлшенген айырма: 33 файлда ~1000 жол, оның
+бәрі контрастқа қажет қосымша: EDAT, 9 импорт, отчёты).
+
+**D24 өзгерістері** (fail-closed оверлейлер, FAILCLOSED тобында):
+1. `runtime/spu/spu_workload.c`: dispatch-сигнал жеткізіледі (`spu_taskset_signal_task`;
+   `SPURS_START_BIT=0` өшіреді; спуриус-ояту қауіпсіз — latch, wait-loop өз
+   предикатын қайта тексереді) + `spu_taskset_signal_parked_obj_any` көмекшісі.
+2. `libs/spurs/cellSpurs.c` LFQueuePush: used==0 → parked-тұтынушыны ояту
+   (нағыз empty→non-empty келісімшарты), `[cellSpurs] LFQueuePush woke…` логы.
+3. `runtime/syscalls/sys_ppu_thread.c`: join логына шақырушы tid қосылды
+   («from tid=N» — join(tid=3) құпиясын шешуге).
+4. `android_main.cpp`: `files/contrast.dbg` (KEY=VALUE → setenv) — диагностика
+   режимдерін APK қайта құрмай қосу; SPURS_TASKSET_TRACE + SPURS_TASK_ARGDUMP
+   әдепкі бойынша қосулы (тек логтар).
+
+**Пин-хэштер жаңартылды** (cellSpurs.c: pin 113ef57c…, hle 5d0d9bf1…; spu_workload
+c14d1784…; sys_ppu_thread d893009c…) — екі ағашта да тексерілді:
+`--target android-runtime` fork-үстінде және `--target lift` sp00nznet-үстінде
+(36 NID + fixture PASS). pytest 105/105, edat 11/11.
+
+**Күтілетін белгілер жаңа логта**: `[spu_workload] WAIT_SIGNAL#1 enter …` (тапсырма
+оянып, бір бос цикл жасап, қайта күтеді немесе жұмысқа өтеді); `[cellSpurs] LFQueuePush…`;
+`[WAIT] ppu_thread_join(tid=…) from tid=…`. Егер тұрып қалса: `contrast.dbg` арқылы
+`SPURS_EF_SPU_REPLY=2` / `LBP_WS_DRAIN=3` бисектісі.

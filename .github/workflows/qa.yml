@@ -1,0 +1,17 @@
+name: Android QA (blocked until Stage 3/8)
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    name: QA harness is not implemented
+    runs-on: ubuntu-latest
+    steps:
+      - name: Отказать до появления APK и проверяемых сценариев
+        run: |
+          echo "::error::Android APK, игровой Runtime и QA-сценарии ещё не реализованы; эмуляторные и игровые тесты не выполнялись."
+          exit 1

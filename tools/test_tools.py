@@ -1,0 +1,2353 @@
+"""Автономные unit-тесты инструментов (без скачивания игры и без сети)."""
+from __future__ import annotations
+
+import pytest
+
+import hashlib
+import json
+import re
+import struct
+import sys
+import types
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+import iso_analyzer
+import mega_download
+import ppu_data_words
+import recomp_stats
+import recomp_diagnostics
+import recompile_game
+from hle_runtime_inventory import scan_sysprx_runtime_hle
+from hle_nid_symbols import compute_ps3_nid
+from hle_overlays import (
+    FileOverlay,
+    HLE_OVERLAY_NIDS,
+    HleOverlayError,
+    _apply_file_overlays,
+)
+
+
+def test_public_game_config_does_not_store_mega_url_or_key():
+    config = json.loads((Path(__file__).parents[1] / "config/game.json").read_text(encoding="utf-8"))
+    profile = json.loads((Path(__file__).parents[1] / "compat/ice_age3_profiles.json").read_text(encoding="utf-8"))
+    assert not config.get("mega_url")
+    assert all(not item.get("mega_url") for item in profile["profiles"])
+
+
+def test_parse_mega_file_url():
+    parsed = mega_download.parse_mega_url("https://mega.nz/file/ABC123#key456")
+    assert parsed == {"kind": "file", "id": "ABC123", "key": "key456"}
+
+
+def test_parse_mega_folder_url():
+    parsed = mega_download.parse_mega_url("https://www.mega.nz/folder/ABC123#key456")
+    assert parsed["kind"] == "folder" and parsed["id"] == "ABC123"
+
+
+def test_parse_legacy_mega_file_url():
+    parsed = mega_download.parse_mega_url("https://mega.nz/#!ABC123!secret456")
+    assert parsed == {"kind": "file", "id": "ABC123", "key": "secret456"}
+
+
+def test_parse_mega_bad_url():
+    try:
+        mega_download.parse_mega_url("https://example.com/file/x#key")
+    except ValueError:
+        return
+    raise AssertionError("ожидался ValueError")
+
+
+def test_parse_mega_rejects_url_credentials_query_and_http():
+    for url in ("https://user:pass@mega.nz/file/ABC#key",
+                "https://mega.nz/file/ABC#key?download=1",
+                "http://mega.nz/file/ABC#key"):
+        try:
+            mega_download.parse_mega_url(url)
+        except ValueError:
+            continue
+        raise AssertionError(f"ссылка должна быть отклонена: {url}")
+
+
+def test_mega_dry_run_redacts_share_id_and_key(capsys, monkeypatch):
+    monkeypatch.setattr(sys, "argv", [
+        "mega_download.py", "--url", "https://mega.nz/file/ABC123#key456", "--dry-run"
+    ])
+    assert mega_download.main() == 0
+    output = capsys.readouterr().out
+    assert "ABC123" not in output
+    assert "key456" not in output
+    assert "ключ=присутствует" in output
+
+
+def test_mega_py_failure_diagnostic_redacts_url_and_key(monkeypatch, tmp_path):
+    class ApiError(Exception):
+        response = SimpleNamespace(status_code=403)
+        code = -9
+
+    class FakeMega:
+        def download_url(self, url, dest_path=None, dest_filename=None):
+            raise ApiError("failed URL https://mega.nz/file/ABC123#key456")
+
+    monkeypatch.setitem(sys.modules, "mega", SimpleNamespace(Mega=FakeMega))
+    try:
+        mega_download._run_mega_py(
+            "https://mega.nz/file/ABC123#key456", tmp_path, "game.iso")
+    except RuntimeError as exc:
+        diagnostic = str(exc)
+    else:
+        raise AssertionError("ожидался безопасный RuntimeError")
+    assert "ApiError" in diagnostic and "http_status=403" in diagnostic and "code=-9" in diagnostic
+    assert "ABC123" not in diagnostic and "key456" not in diagnostic
+    assert "failed URL" not in diagnostic
+
+
+def test_mega_py_import_failure_is_sanitized(monkeypatch, tmp_path):
+    class BrokenModule(types.ModuleType):
+        def __getattr__(self, name):
+            raise AttributeError("private URL https://mega.nz/file/ABC123#key456")
+
+    monkeypatch.setitem(sys.modules, "mega", BrokenModule("mega"))
+    try:
+        mega_download._run_mega_py(
+            "https://mega.nz/file/ABC123#key456", tmp_path, "game.iso")
+    except RuntimeError as exc:
+        diagnostic = str(exc)
+    else:
+        raise AssertionError("ожидался безопасный RuntimeError")
+    assert "mega.py" in diagnostic
+    assert "ImportError" in diagnostic or "AttributeError" in diagnostic
+    assert "ABC123" not in diagnostic and "key456" not in diagnostic
+    assert "private URL" not in diagnostic
+
+
+def test_mega_py_adapter_uses_decrypting_client(tmp_path, monkeypatch):
+    calls = {}
+
+    class FakeMega:
+        def download_url(self, url, dest_path=None, dest_filename=None):
+            calls.update(url=url, dest_path=dest_path, dest_filename=dest_filename)
+            destination = Path(dest_path) / dest_filename
+            destination.write_bytes(b"verified payload")
+            return destination
+
+    monkeypatch.setitem(sys.modules, "mega", SimpleNamespace(Mega=FakeMega))
+    destination = mega_download._run_mega_py(
+        "https://mega.nz/file/ABC123#key456", tmp_path, "game.iso")
+    assert destination.read_bytes() == b"verified payload"
+    assert calls["dest_filename"] == "game.iso"
+    assert calls["dest_path"] == str(tmp_path)
+
+
+def test_verified_download_is_skipped(tmp_path):
+    payload = b"already downloaded and checked"
+    file = tmp_path / "game.iso"
+    file.write_bytes(payload)
+    manifest = {"files": {"game.iso": {
+        "size": len(payload), "sha256": mega_download.sha256_file(file)}}}
+    assert mega_download._already_verified(tmp_path, "game.iso", manifest, len(payload))
+    assert not mega_download._already_verified(tmp_path, "game.iso", manifest, len(payload) + 1)
+
+
+def test_recompile_stops_when_stage1_report_is_incomplete(tmp_path, monkeypatch):
+    report_path = tmp_path / "iso-report.json"
+    report_path.write_text(json.dumps([{
+        "analysis_complete": False,
+        "analysis_blockers": ["missing Title ID"],
+    }]), encoding="utf-8")
+    out = tmp_path / "recompiled"
+    monkeypatch.setattr(sys, "argv", [
+        "recompile_game.py", "--iso-report", str(report_path),
+        "--extract-dir", str(tmp_path / "extracted"),
+        "--ps3recomp", str(tmp_path / "ps3recomp"),
+        "--unfself-tool", str(tmp_path / "unfself.py"),
+        "--out", str(out),
+    ])
+    assert recompile_game.main() == 2
+    assert not out.exists()
+
+
+def test_safe_diagnostic_excerpt_redacts_key_material():
+    key = "A" * 64
+    diagnostic = recompile_game.safe_diagnostic_excerpt(
+        f"debug output\nerror: no SELF key for APP; key={key}")
+    assert "no SELF key for APP" in diagnostic
+    assert key not in diagnostic
+    assert "<redacted>" in diagnostic
+
+
+def test_safe_diagnostic_excerpt_prefers_failure_and_redacts_url():
+    value = "phdr[3] -> 0x1000, 0x200 bytes\n"
+    value += "error: bad metadata from https://example.invalid/private-link\n"
+    value += "phdr[4] -> 0x81041C, 0x0 bytes"
+    diagnostic = recompile_game.safe_diagnostic_excerpt(value)
+    assert "error: bad metadata" in diagnostic
+    assert "phdr[3]" in diagnostic
+    assert "phdr[4]" not in diagnostic
+    assert "private-link" not in diagnostic
+    assert "<redacted-url>" in diagnostic
+
+
+def test_decode_module_reports_tool_exit_and_removes_partial_elf(tmp_path):
+    source = tmp_path / "EBOOT.BIN"
+    source.write_bytes(b"SCE\0" + bytes(32))
+    unfself = tmp_path / "unfself.py"
+    unfself.write_text("print('retail SELF')\n", encoding="utf-8")
+    decrypt = tmp_path / "decrypt.py"
+    decrypt.write_text(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "out = Path(sys.argv[sys.argv.index('--output') + 1])\n"
+        "out.write_bytes(b'partial')\n"
+        "print('phdr[4] -> 0x81041C, 0x0 bytes')\n"
+        "sys.exit(23)\n",
+        encoding="utf-8")
+    keys = tmp_path / "keys.txt"
+    keys.write_text("dummy key file", encoding="utf-8")
+    destination = tmp_path / "decoded" / "EBOOT.elf"
+
+    try:
+        recompile_game.decode_module(
+            source, destination, unfself_tool=unfself, decrypt_tool=decrypt,
+            keys=keys, log_dir=tmp_path / "logs", label="EBOOT")
+    except recompile_game.PipelineError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("ошибка дочернего SELF-инструмента должна блокировать этап")
+
+    assert "код инструмента=23" in message
+    assert "ELF создан=true" in message
+    assert "phdr[4]" in message
+    assert not destination.exists()
+
+
+def test_normalize_nid_handles_hex_width_and_rejects_invalid_values():
+    assert recompile_game.normalize_nid("0x123") == "00000123"
+    assert recompile_game.normalize_nid("00000123") == "00000123"
+    assert recompile_game.normalize_nid(0x123) == "00000123"
+    assert recompile_game.normalize_nid("not-a-nid") is None
+    assert recompile_game.normalize_nid(0x100000000) is None
+
+
+def test_mega_download_repairs_malformed_manifest(tmp_path, monkeypatch):
+    (tmp_path / "manifest.json").write_text('{"files": "corrupt"}', encoding="utf-8")
+    payload = b"fixture payload"
+
+    def fake_megacmd(url, out):
+        (out / "game.iso").write_bytes(payload)
+        return True
+
+    monkeypatch.setattr(mega_download, "_run_megacmd", fake_megacmd)
+    monkeypatch.setattr(sys, "argv", ["mega_download.py", "--url",
+                                      "https://mega.nz/file/ABC123#key456",
+                                      "--out", str(tmp_path), "--filename", "game.iso"])
+    assert mega_download.main() == 0
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["files"]["game.iso"]["sha256"] == mega_download.sha256_file(tmp_path / "game.iso")
+
+
+def _make_sfo(title_id: str = "BLES00678") -> bytes:
+    entries_data = [
+        ("TITLE_ID", title_id, 0x0204),
+        ("TITLE", "Ice Age 3", 0x0204),
+        ("APP_VER", "01.00", 0x0204),
+        ("ATTRIBUTE", 1, 0x0404),
+    ]
+    key_blob = bytearray()
+    value_blob = bytearray()
+    entries = []
+    for key, value, data_type in entries_data:
+        key_offset = len(key_blob)
+        key_blob.extend(key.encode("ascii") + b"\x00")
+        value_offset = len(value_blob)
+        raw = (value.encode("utf-8") + b"\x00") if isinstance(value, str) else struct.pack("<I", value)
+        value_blob.extend(raw)
+        entries.append((key_offset, data_type, len(raw), len(raw), value_offset))
+    key_start = 0x14 + 0x10 * len(entries)
+    data_start = key_start + len(key_blob)
+    header = struct.pack("<IIIII", 0x46535000, 0x00000101, key_start, data_start, len(entries))
+    table = b"".join(struct.pack("<HHIII", *entry) for entry in entries)
+    return header + table + bytes(key_blob) + bytes(value_blob)
+
+
+def test_parse_param_sfo_real_entry_layout():
+    parsed = iso_analyzer.parse_param_sfo(_make_sfo())
+    assert parsed["TITLE_ID"] == "BLES00678"
+    assert parsed["TITLE"] == "Ice Age 3"
+    assert parsed["APP_VER"] == "01.00"
+    assert parsed["ATTRIBUTE"] == 1
+
+
+def test_parse_param_sfo_rejects_bad_offsets():
+    malformed = bytearray(_make_sfo())
+    struct.pack_into("<I", malformed, 8, 0xFFFFFFF0)  # key table outside the file
+    assert iso_analyzer.parse_param_sfo(bytes(malformed)) == {}
+
+
+def _directory_record(name: bytes, lba: int, size: int, is_dir: bool) -> bytes:
+    length = 33 + len(name) + (1 if len(name) % 2 == 0 else 0)
+    record = bytearray(length)
+    record[0] = length
+    struct.pack_into("<I", record, 2, lba)
+    struct.pack_into(">I", record, 6, lba)
+    struct.pack_into("<I", record, 10, size)
+    struct.pack_into(">I", record, 14, size)
+    record[25] = 0x02 if is_dir else 0
+    struct.pack_into("<H", record, 28, 1)
+    struct.pack_into(">H", record, 30, 1)
+    record[32] = len(name)
+    record[33:33 + len(name)] = name
+    return bytes(record)
+
+
+def _directory(lba: int, size: int, children: list[tuple[bytes, int, int, bool]]) -> bytes:
+    records = [
+        _directory_record(b"\x00", lba, size, True),
+        _directory_record(b"\x01", lba, size, True),
+    ]
+    records.extend(_directory_record(name, child_lba, child_size, is_dir)
+                   for name, child_lba, child_size, is_dir in children)
+    data = b"".join(records)
+    return data + b"\x00" * (size - len(data))
+
+
+def _make_minimal_iso(path: Path, title_id: str | None = "BLES00678") -> None:
+    sectors = 32
+    image = bytearray(sectors * iso_analyzer.SECTOR)
+    pvd = memoryview(image)[16 * iso_analyzer.SECTOR:17 * iso_analyzer.SECTOR]
+    pvd[0] = 1
+    pvd[1:6] = b"CD001"
+    pvd[6] = 1
+    pvd[156:190] = _directory_record(b"\x00", 20, 2048, True)
+    terminator = memoryview(image)[17 * iso_analyzer.SECTOR:18 * iso_analyzer.SECTOR]
+    terminator[0] = 255
+    terminator[1:6] = b"CD001"
+    terminator[6] = 1
+
+    sfo = _make_sfo(title_id) if title_id is not None else b"not-a-valid-sfo"
+    elf_prx = bytearray(64)
+    elf_prx[:6] = b"\x7fELF\x02\x02"
+    elf_prx[18:20] = (0x15).to_bytes(2, "big")
+    spu_elf = bytearray(64)
+    spu_elf[:6] = b"\x7fELF\x01\x02"
+    spu_elf[18:20] = (0x17).to_bytes(2, "big")
+    files = {
+        22: sfo,
+        24: b"SCE\x00" + b"\x00" * 60,
+        25: bytes(elf_prx),
+        26: bytes(spu_elf),
+    }
+    image[20 * 2048:21 * 2048] = _directory(20, 2048, [
+        (b"PS3_GAME", 21, 2048, True),
+    ])
+    image[21 * 2048:22 * 2048] = _directory(21, 2048, [
+        (b"PARAM.SFO;1", 22, len(sfo), False),
+        (b"USRDIR", 23, 2048, True),
+    ])
+    image[23 * 2048:24 * 2048] = _directory(23, 2048, [
+        (b"EBOOT.BIN;1", 24, 64, False),
+        (b"sample.SPRX;1", 25, 64, False),
+        (b"worker.ELF;1", 26, 64, False),
+    ])
+    for lba, payload in files.items():
+        image[lba * 2048:lba * 2048 + len(payload)] = payload
+    path.write_bytes(image)
+
+
+def test_iso_analyzer_hashes_modules_and_extracts_selected_files(tmp_path):
+    iso = tmp_path / "sample.iso"
+    extracted = tmp_path / "extract"
+    _make_minimal_iso(iso)
+    report = iso_analyzer.analyze_iso(iso, extracted)
+    assert report["title_id"] == "BLES00678"
+    assert report["region"]["value"] == "Europe"
+    assert report["disc_version"] == "01.00"
+    assert report["analysis_complete"] is True
+    assert report["eboot"]["kind"].startswith("PS3 SELF")
+    assert len(report["prx"]) == 1
+    assert len(report["spu_candidates"]) == 1
+    assert report["spu_candidates"][0]["spu_elf"] is True
+    assert report["extraction"]["files"] == 4
+    assert (extracted / "PS3_GAME" / "PARAM.SFO").read_bytes() == _make_sfo()
+    assert (extracted / "PS3_GAME" / "USRDIR" / "EBOOT.BIN").read_bytes().startswith(b"SCE\x00")
+    assert len(report["iso_sha256"]) == 64
+    assert len(report["eboot"]["sha256"]) == 64
+
+
+def test_iso_analyzer_marks_unknown_title_id_incomplete(tmp_path):
+    iso = tmp_path / "unknown-region.iso"
+    _make_minimal_iso(iso, title_id="ABCD12345")
+    report = iso_analyzer.analyze_iso(iso)
+    assert report["analysis_complete"] is False
+    assert any("регион" in blocker for blocker in report["analysis_blockers"])
+
+
+def test_iso_analyzer_reports_missing_sfo_without_crashing(tmp_path):
+    iso = tmp_path / "missing-sfo.iso"
+    _make_minimal_iso(iso, title_id=None)
+    report = iso_analyzer.analyze_iso(iso)
+    assert report["analysis_complete"] is False
+    assert any("PARAM.SFO" in blocker for blocker in report["analysis_blockers"])
+
+
+def _complete_manifest() -> dict:
+    return {
+        "schema_version": 1,
+        "status": "complete",
+        "errors": [],
+        "ppu": {
+            "expected_module_count": 1,
+            "modules": [{
+                "status": "lifted",
+                "functions_found": 10,
+                "functions_emitted": 10,
+                "missing_function_count": 0,
+                "unsupported_instruction_count": 0,
+                "unsupported_spr_count": 0,
+                "missing_continuation_count": 0,
+                "unresolved_external_target_count": 0,
+                "relocations_applied": True,
+            }],
+        },
+        "spu": {
+            "inventory_complete": True,
+            "candidate_count": 1,
+            "programs": [{"status": "registered"}],
+            "no_candidates_confirmed": False,
+        },
+        "hle": {
+            "inventory_complete": True,
+            "unique_import_nids": 2,
+            "imports_with_handler": 2,
+            "imports_without_handler": 0,
+        },
+        "dependencies": {
+            "inventory_complete": True,
+            "eboot_exports_scanned": True,
+            "internal_imports_unlinked": 0,
+            "unresolved_imports": 0,
+            "ambiguous_imports": 0,
+        },
+    }
+
+
+def test_recomp_gate_requires_full_evidenced_manifest(tmp_path):
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(_complete_manifest()))
+    stats = recomp_stats.collect(tmp_path)
+    assert recomp_stats.gate(stats)[0] is True
+
+
+def test_recomp_gate_fails_on_unsupported_or_missing_code(tmp_path):
+    manifest = _complete_manifest()
+    manifest["ppu"]["modules"][0]["unsupported_instruction_count"] = 1
+    manifest["ppu"]["modules"][0]["missing_function_count"] = 2
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    stats = recomp_stats.collect(tmp_path)
+    passed, reason = recomp_stats.gate(stats)
+    assert passed is False
+    assert "неполон" in reason or "неподдержанных" in reason
+
+
+def test_scan_lift_output_recognizes_unprefixed_and_prefixed_functions(tmp_path):
+    output = tmp_path / "ppu"
+    output.mkdir()
+    (output / "ppu_recomp_000.cpp").write_text(
+        "void func_00001000(ppu_context* ctx) {\n"
+        "    /* TODO: unknown_opcode r3 */;\n"
+        "}\n"
+        "void module_func_00002000(ppu_context* ctx) {\n"
+        "    /* missing continuation 0x00003000: halt */ return;\n"
+        "}\n",
+        encoding="utf-8")
+    metrics = recompile_game.scan_lift_output(output, {0x1000, 0x2000, 0x4000})
+    assert metrics["functions_emitted"] == 2
+    assert metrics["missing_function_count"] == 1
+    assert "missing_functions_sample" not in metrics
+    assert metrics["unsupported_instruction_count"] == 1
+    assert metrics["unsupported_instruction_mnemonics"] == {"unknown_opcode": 1}
+    assert metrics["unsupported_instruction_encoded_count"] == 0
+    assert metrics["unsupported_instruction_unencoded_count"] == 1
+    assert metrics["missing_continuation_count"] == 1
+    assert "missing_continuation_addresses" not in metrics
+    assert not re.search(r"0x[0-9A-Fa-f]{6,}", json.dumps(metrics))
+
+
+def test_scan_lift_output_groups_unsupported_opcode_fields_without_raw_words(tmp_path):
+    output = tmp_path / "ppu"
+    output.mkdir()
+    (output / "ppu_recomp.cpp").write_text(
+        "void func_00001000(ppu_context* ctx) {\n"
+        "    /* TODO: .word 0x00000000 [addr=0x00001000 raw=0x00000000] */;\n"
+        "    /* TODO: vmx_x531 v1, v2, v3 [raw=0x10221A13] */;\n"
+        "    /* TODO: ld? r1, 0x0(r2) [addr=0x00001008 raw=0xE8000003] */;\n"
+        "}\n",
+        encoding="utf-8")
+    metrics = recompile_game.scan_lift_output(output, {0x1000})
+    assert metrics["unsupported_instruction_count"] == 3
+    assert metrics["unsupported_instruction_encoded_count"] == 3
+    assert metrics["unsupported_instruction_unencoded_count"] == 0
+    assert metrics["unsupported_instruction_opcode_groups"] == {
+        "op00": 1, "op04_vx213": 1, "op3A_ds3": 1,
+    }
+    assert metrics["unsupported_instruction_distinct_encoding_count"] == 3
+    assert metrics["unsupported_instruction_zero_encoding_count"] == 1
+    assert metrics["unsupported_instruction_max_encoding_repeat_count"] == 1
+    assert "0x10221A13" not in str(metrics)
+
+
+def test_scan_lift_output_retains_all_opcode_families_without_raw_addresses(tmp_path, monkeypatch):
+    monkeypatch.setattr(recompile_game, "_create_ppc_reference_disassembler",
+                        lambda: (None, None))
+    output = tmp_path / "ppu"
+    output.mkdir()
+    lines = ["void func_00001000(ppu_context* ctx) {"]
+    expected_groups = {}
+    for primary in range(40):
+        raw = primary << 26
+        address = 0x1000 + primary * 4
+        group = recompile_game.instruction_opcode_group(raw)
+        expected_groups[group] = 1
+        lines.append(f"    /* TODO: unknown [addr=0x{address:08X} raw=0x{raw:08X}] */;")
+    lines.append("}")
+    (output / "ppu_recomp.cpp").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    metrics = recompile_game.scan_lift_output(output, {0x1000})
+    assert metrics["unsupported_instruction_count"] == 40
+    assert metrics["unsupported_instruction_opcode_groups"] == expected_groups
+    assert len(metrics["unsupported_instruction_opcode_group_details"]) == 40
+    assert not re.search(r"0x[0-9A-Fa-f]{6,}", json.dumps(metrics))
+    assert "missing_functions_sample" not in metrics
+    assert "missing_continuation_addresses" not in metrics
+
+
+def test_scan_lift_output_counts_exact_generic_qemu_attn_pattern_as_aggregate(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(recompile_game, "_create_ppc_reference_disassembler",
+                        lambda: (None, None))
+    output = tmp_path / "ppu"
+    output.mkdir()
+    (output / "ppu_recomp.cpp").write_text(
+        "void func_00001000(ppu_context* ctx) {\n"
+        "    /* TODO: attn [addr=0x00001000 raw=0x00000200] */;\n"
+        "    /* TODO: attn [addr=0x00001004 raw=0x00000201] */;\n"
+        "    /* TODO: unknown [addr=0x00001008 raw=0x00000202] */;\n"
+        "}\n",
+        encoding="utf-8")
+
+    metrics = recompile_game.scan_lift_output(output, {0x1000})
+    assert metrics["unsupported_instruction_generic_qemu_attn_exact_pattern_match_count"] == 1
+    assert metrics["unsupported_instruction_opcode_group_details"]["op00"][
+        "generic_qemu_attn_exact_pattern_match_count"] == 1
+    assert "00000200" not in json.dumps(metrics)
+
+
+def test_scan_lift_output_counts_ppu_data_markers_and_rpcs3_invalid_residual(tmp_path):
+    output = tmp_path / "ppu"
+    output.mkdir()
+    (output / "ppu_recomp.cpp").write_text(
+        "void func_00001000(ppu_context* ctx) {\n"
+        "    /* ppu-data primary=0x00 */;\n"
+        "    /* ppu-data primary=0x3F */;\n"
+        "    /* ppu-data primary=0x00 */;\n"
+        # 0x7C00001E: RPCS3-invalid but Capstone-recognized (isel) -- an
+        # ambiguous encoding deliberately retained as real code, so the
+        # residual counter must stay diagnostic-only.
+        "    /* TODO: isel r1, r2, r3, cr0lt [addr=0x00001008 raw=0x7C00001E] */;\n"
+        "}\n",
+        encoding="utf-8")
+
+    metrics = recompile_game.scan_lift_output(output, {0x1000})
+    assert metrics["ppu_data_word_count"] == 3
+    assert metrics["ppu_data_word_primaries"] == {"op00": 2, "op3F": 1}
+    assert metrics["unsupported_instruction_count"] == 1
+    assert metrics["unsupported_instruction_rpcs3_invalid_count"] == 1
+    assert metrics["ppu_data_word_classifier"]
+    assert "0x7C00001E" not in json.dumps(metrics)
+
+
+def test_scan_lift_output_reports_rpcs3_invalid_residual_only_with_table(tmp_path, monkeypatch):
+    output = tmp_path / "ppu"
+    output.mkdir()
+    (output / "ppu_recomp.cpp").write_text(
+        "void func_00001000(ppu_context* ctx) {\n"
+        "    /* TODO: isel r1, r2, r3, cr0lt [addr=0x00001008 raw=0x7C00001E] */;\n"
+        "}\n",
+        encoding="utf-8")
+
+    real_scan = recompile_game.scan_lift_output
+    source = Path(real_scan.__code__.co_filename).read_text(encoding="utf-8")
+    assert "_rpcs3_name is not None" in source
+    metrics = recompile_game.scan_lift_output(output, {0x1000})
+    # The validity table ships with the repo, so the residual metric is
+    # available even when Capstone is absent (python3-only environments).
+    assert metrics["unsupported_instruction_rpcs3_invalid_count"] == 1
+
+
+def test_instrument_lifter_data_words_is_fail_closed_and_idempotent(tmp_path):
+    lifter = tmp_path / "ppu_lifter.py"
+    original = "class PPULifter:\n    pass\n"
+    lifter.write_text(original, encoding="utf-8")
+    with pytest.raises(ppu_data_words.PpuDataWordsError):
+        ppu_data_words.instrument_lifter_data_words(lifter)
+    assert lifter.read_text(encoding="utf-8") == original
+
+
+def test_ppu_data_word_helper_classifies_by_rpcs3_table():
+    """The generated helper is a pure table lookup: RPCS3 = Cell authority."""
+    namespace: dict = {}
+    exec(compile(ppu_data_words._build_helper_source(), "ppu_data_helper", "exec"),
+         namespace)
+    is_data = namespace["_ppu_is_data_word"]
+    cases = {
+        # Data: zero word, attn-family, strict-SC exceptions, POWER7+ lenient
+        # Capstone artifacts, VLE/PMU primaries.
+        0x00000000: True, 0x00000226: True, 0x00000200: True,
+        0x44000000: True, 0x44000003: True, 0xE8410007: True,
+        0xE4100020: True, 0x10600213: True, 0x7C00001E: True, 0x7C0003F8: True,
+        # Real Cell-PPU instructions (RPCS3 decodes them).
+        0x44000001: False, 0x44000002: False, 0x7C000038: False,
+        0x7C00026C: False, 0x7C0003AC: False, 0xFC000018: False,
+        0xFC000080: False, 0x7C6321D6: False, 0x78000FA8: False,
+    }
+    mismatches = [(hex(w), e, is_data(w)) for w, e in cases.items() if is_data(w) != e]
+    assert mismatches == []
+    assert set(namespace["_PPU_STRICT_SC_WORDS"]) == {0x44000001, 0x44000002}
+
+
+def test_opcode_family_annotation_covers_top_32_and_compactly_lists_remaining_groups():
+    groups = {f"op{index:02X}": 100 - index for index in range(80)}
+    details = {
+        group: {
+            "distinct_encoding_count": 2,
+            "zero_encoding_count": 0,
+            "max_encoding_repeat_count": 1,
+            "reference_decoded_count": 1,
+            "reference_unrecognized_count": count - 1,
+            "generic_qemu_attn_exact_pattern_match_count": int(group == "op00"),
+            "reference_decoded_mnemonics": {"attn": 1},
+        }
+        for group, count in groups.items()
+    }
+    module = {
+        "unsupported_instruction_opcode_groups": groups,
+        "unsupported_instruction_opcode_group_details": details,
+        "unsupported_instruction_count": sum(groups.values()) + 5,
+        "unsupported_instruction_reference_decoder": "Capstone test",
+    }
+
+    summaries = recomp_diagnostics.format_opcode_family_detail_summaries(module, "EBOOT")
+    combined = "\n".join(summaries)
+    ranked = sorted(groups.items(), key=lambda item: (-item[1], item[0]))
+    assert len([item for item in summaries if "family-details " in item]) == 2
+    assert len([item for item in summaries if "other-family-TODO " in item]) == 1
+    assert all(len(summary) < 4096 for summary in summaries)
+    assert all(f"{group}(TODO={count};" in combined for group, count in ranked[:32])
+    assert all(f"{group}:{count}" in combined for group, count in ranked[32:])
+    assert "family-coverage groups=80" in combined
+    assert f"grouped-TODO={sum(groups.values())}" in combined
+    assert f"module-TODO={sum(groups.values()) + 5}" in combined
+    assert "ungrouped-TODO=5" in combined and "grouped-excess=0" in combined
+    assert combined.count("generic-QEMU-ATTN-exact-pattern=") == 32
+    assert "raw=" not in combined and "0x00000200" not in combined
+
+
+def test_opcode_family_annotations_bound_a_large_tail_and_list_every_group():
+    groups = {f"op{index:02X}": 100 for index in range(32)}
+    groups.update({f"op{index:02X}": 1 for index in range(32, 64)})
+    groups.update({f"op04_vx{index:03X}": 1 for index in range(1024)})
+    groups.update({f"op3F_xo{index:03X}": 1 for index in range(228)})
+    module = {
+        "unsupported_instruction_opcode_groups": groups,
+        "unsupported_instruction_opcode_group_details": {},
+        "unsupported_instruction_count": sum(groups.values()),
+    }
+
+    summaries = recomp_diagnostics.format_opcode_family_detail_summaries(module, "EBOOT")
+    combined = "\n".join(summaries)
+    tail_summaries = [item for item in summaries if "other-family-TODO " in item]
+    listed_tail = {
+        entry.rsplit(":", 1)[0]
+        for summary in tail_summaries
+        for entry in summary.split(": ", 1)[1].split(",")
+    }
+    expected_tail = set(groups) - {f"op{index:02X}" for index in range(32)}
+    assert len(expected_tail) == 1284
+    assert listed_tail == expected_tail
+    assert len(summaries) <= 10
+    assert all(len(summary) < 4096 for summary in summaries)
+    assert "other-groups=1284" in combined and "other-TODO=1284" in combined
+    assert "grouped-TODO=4484" in combined and "ungrouped-TODO=0" in combined
+    assert "raw=" not in combined and "0x00000200" not in combined
+
+
+def test_instrument_lifter_todo_encodings_is_comment_only_and_idempotent(tmp_path):
+    lifter = tmp_path / "ppu_lifter.py"
+    lifter.write_text(
+        'def lift(mn, insn):\n'
+        '    return f"/* TODO: {mn} {insn.operands} */;"\n',
+        encoding="utf-8")
+    recompile_game.instrument_lifter_todo_encodings(lifter)
+    once = lifter.read_text(encoding="utf-8")
+    assert "[addr=0x{insn.addr:08X} raw=0x{(insn.raw or 0):08X}]" in once
+    assert "return f\"/* TODO:" in once
+    recompile_game.instrument_lifter_todo_encodings(lifter)
+    assert lifter.read_text(encoding="utf-8") == once
+
+
+def test_instrument_lifter_upgrades_older_raw_only_marker(tmp_path):
+    lifter = tmp_path / "ppu_lifter.py"
+    lifter.write_text(
+        'def lift(mn, insn):\n'
+        '    return f"/* TODO: {mn} {insn.operands} [raw=0x{(insn.raw or 0):08X}] */;"\n',
+        encoding="utf-8")
+    recompile_game.instrument_lifter_todo_encodings(lifter)
+    source = lifter.read_text(encoding="utf-8")
+    assert "[addr=0x{insn.addr:08X} raw=0x{(insn.raw or 0):08X}]" in source
+
+
+def test_scan_lift_output_preserves_unknown_mnemonic_suffixes_and_reference_decode(
+        tmp_path, monkeypatch):
+    class FakeDecoder:
+        def disasm(self, code, address, count=1):
+            word = int.from_bytes(code, "big")
+            mnemonic = {0x10221A13: "vperm", 0x7800001C: "rldicl"}.get(word)
+            return iter([SimpleNamespace(mnemonic=mnemonic)] if mnemonic else [])
+
+    monkeypatch.setattr(recompile_game, "_create_ppc_reference_disassembler",
+                        lambda: (FakeDecoder(), "test"))
+    output = tmp_path / "ppu"
+    output.mkdir()
+    (output / "ppu_recomp.cpp").write_text(
+        "void func_00001000(ppu_context* ctx) {\n"
+        "    /* TODO: ld? r3, 0x0(r4) [addr=0x00001000 raw=0xE8000003] */;\n"
+        "    /* TODO: std? r3, 0x0(r4) [addr=0x00001004 raw=0xF8000002] */;\n"
+        "    /* TODO: rld?? r3, r4, 0, 0 [addr=0x00001008 raw=0x7800001C] */;\n"
+        "    /* TODO: vmx_x531 v1, v2, v3 [addr=0x0000100C raw=0x10221A13] */;\n"
+        "    /* TODO: vmx_x531 v1, v2, v3 [addr=0x00001010 raw=0x10221A13] */;\n"
+        "}\n",
+        encoding="utf-8")
+
+    metrics = recompile_game.scan_lift_output(output, {0x1000})
+    assert metrics["unsupported_instruction_mnemonics"] == {
+        "ld?": 1, "rld??": 1, "std?": 1, "vmx_x531": 2,
+    }
+    assert metrics["unsupported_instruction_reference_decoder"] == "Capstone test"
+    assert metrics["unsupported_instruction_reference_decoded_count"] == 3
+    assert metrics["unsupported_instruction_reference_unrecognized_count"] == 2
+    assert metrics["unsupported_instruction_distinct_encoding_count"] == 4
+    assert metrics["unsupported_instruction_zero_encoding_count"] == 0
+    assert metrics["unsupported_instruction_max_encoding_repeat_count"] == 2
+    assert metrics["unsupported_instruction_reference_group_mnemonics"] == {
+        "op04_vx213:vperm": 2,
+        "op1E_subE:rldicl": 1,
+        "op3A_ds3:unrecognized": 1,
+        "op3E_ds2:unrecognized": 1,
+    }
+    detail = metrics["unsupported_instruction_opcode_group_details"]["op04_vx213"]
+    # В тестах ppu_isa_table недоступен -> имена ISA = "unnamed"; сырых слов нет.
+    assert detail["top_encodings"] == [{"isa_name": "unnamed", "count": 2}]
+    assert {k: v for k, v in detail.items() if k != "top_encodings"} == {
+        "count": 2,
+        "distinct_encoding_count": 1,
+        "zero_encoding_count": 0,
+        "max_encoding_repeat_count": 2,
+        "generic_qemu_attn_exact_pattern_match_count": 0,
+        "reference_decoded_count": 2,
+        "reference_unrecognized_count": 0,
+        "reference_decoded_mnemonics": {"vperm": 2},
+    }
+    assert "0x10221A13" not in str(metrics)
+
+
+def _fake_eboot_parser_state(exports=None, imports=None):
+    exports = exports or []
+    imports = imports or []
+    export_start = 0x1100 if exports else 0
+    export_end = export_start + sum(entry.size for entry in exports) if exports else 0
+    import_start = 0x1140 if imports else 0
+    import_end = import_start + sum(entry.size for entry in imports) if imports else 0
+    raw = bytearray(0x500)
+    param_offset = 0x40
+    struct.pack_into(">I", raw, param_offset + 4, 0x1B434CEC)
+    struct.pack_into(">IIII", raw, param_offset + 16,
+                     export_start, export_end, import_start, import_end)
+    struct.pack_into(">II", raw, 0x120, 0x2000, 0x3000)
+    parser = SimpleNamespace(
+        PT_LOAD=1, PT_PROC_PRX_PARAM=0x60000002, ET_EXEC=2,
+        PROC_PRX_PARAM_MAGIC=0x1B434CEC,
+        PRXExportEntry=SimpleNamespace(SIZE_MIN=0x1C),
+        PRXImportEntry=SimpleNamespace(SIZE_MIN=0x2C),
+    )
+    elf = SimpleNamespace(
+        raw_data=raw,
+        elf_offset=0,
+        elf_header=SimpleNamespace(e_type=2, is64=True, big_endian=True),
+        program_headers=[
+            SimpleNamespace(p_type=1, p_vaddr=0x1000, p_offset=0x100, p_filesz=0x300),
+            SimpleNamespace(p_type=0x60000002, p_vaddr=0, p_offset=param_offset, p_filesz=0x20),
+        ],
+        module_info=SimpleNamespace(
+            exports_start=export_start, exports_end=export_end,
+            imports_start=import_start, imports_end=import_end),
+        exports=exports,
+        imports=imports,
+    )
+    return parser, elf
+
+
+def test_eboot_export_scan_accepts_nonzero_empty_table_range():
+    parser, elf = _fake_eboot_parser_state()
+    elf.module_info.exports_start = elf.module_info.exports_end = 0x660F34
+    struct.pack_into(">IIII", elf.raw_data, 0x50,
+                     elf.module_info.exports_start, elf.module_info.exports_end,
+                     elf.module_info.imports_start, elf.module_info.imports_end)
+    exports, metadata = recompile_game.inspect_eboot_prx_tables(elf, parser, [], [])
+    assert exports == []
+    assert metadata["exports_complete"] is True
+    assert metadata["imports_complete"] is True
+
+
+def test_eboot_export_scan_maps_nid_to_lifted_function_symbol():
+    export = SimpleNamespace(size=0x1C, name_str="game_library", num_funcs=1,
+                             num_vars=0, num_tlsvars=0, nids=[0x1234], addrs=[0x1020])
+    parser, elf = _fake_eboot_parser_state(exports=[export])
+    exports, metadata = recompile_game.inspect_eboot_prx_tables(
+        elf, parser, [{"start": "0x2000", "toc": "0x3000"}], [])
+    assert metadata["exports_complete"] is True
+    assert metadata["imports_complete"] is True
+    assert exports == [{"library": "game_library", "nid": "00001234",
+                        "opd": "0x00001020", "code": "0x00002000",
+                        "symbol": "func_00002000"}]
+
+
+def test_eboot_export_scan_rejects_incomplete_export_table():
+    export = SimpleNamespace(size=0x1C, name_str="game_library", num_funcs=1,
+                             num_vars=0, num_tlsvars=0, nids=[0x1234], addrs=[0x1020])
+    parser, elf = _fake_eboot_parser_state(exports=[export])
+    elf.module_info.exports_end += 4
+    struct.pack_into(">I", elf.raw_data, 0x54, elf.module_info.exports_end)
+    exports, metadata = recompile_game.inspect_eboot_prx_tables(
+        elf, parser, [{"start": "0x2000", "opd": "0x1020", "toc": "0x3000"}], [])
+    assert exports[0]["symbol"] == "func_00002000"
+    assert metadata["exports_complete"] is False
+
+
+def test_eboot_import_inventory_is_cross_checked_against_elf_table():
+    imported = SimpleNamespace(size=0x2C, name_str="cellFs", num_funcs=1,
+                               num_vars=0, num_tlsvars=0, nids=[0xABCD],
+                               addrs=[0x5000], nid_table_ptr=0x1200,
+                               stub_table_ptr=0x1210)
+    parser, elf = _fake_eboot_parser_state(imports=[imported])
+    _exports, metadata = recompile_game.inspect_eboot_prx_tables(
+        elf, parser, [], [{"library": "cellFs", "nid": "0xABCD", "stub": "0x5000"}])
+    assert metadata["imports_complete"] is True
+    _exports, mismatch = recompile_game.inspect_eboot_prx_tables(
+        elf, parser, [], [{"library": "cellFs", "nid": "0xABCD", "stub": "0x5004"}])
+    assert mismatch["imports_complete"] is False
+
+
+def test_eboot_dependency_scan_rejects_data_exports_and_imports():
+    export = SimpleNamespace(size=0x1C, name_str="game-library", num_funcs=1,
+                             num_vars=1, num_tlsvars=0, nids=[0x1234, 0x5678],
+                             addrs=[0x1020, 0x1030])
+    imported = SimpleNamespace(size=0x2C, name_str="cellFs", num_funcs=1,
+                               num_vars=1, num_tlsvars=0, nids=[0xABCD, 0xBCDE],
+                               addrs=[0x5000, 0x5004], nid_table_ptr=0x1200,
+                               stub_table_ptr=0x1210)
+    parser, elf = _fake_eboot_parser_state(exports=[export], imports=[imported])
+    exports, metadata = recompile_game.inspect_eboot_prx_tables(
+        elf, parser, [{"start": "0x2000", "opd": "0x1020", "toc": "0x3000"}],
+        [{"library": "cellFs", "nid": "0xABCD", "stub": "0x5000"}])
+    assert exports[0]["symbol"] == "func_00002000"
+    assert metadata["exports_complete"] is False
+    assert metadata["imports_complete"] is False
+    assert metadata["non_function_exports"] == 1
+
+
+def test_normalize_import_records_and_flatten_prx_imports():
+    records, complete = recompile_game.normalize_import_records([
+        {"library": " cellFs ", "nid": "0xABCD", "stub": "0x1000"},
+    ])
+    assert complete is True
+    assert records == [{"library": "cellFs", "nid": "0000ABCD", "stub": "0x00001000"}]
+
+    records, complete = recompile_game.flatten_prx_imports({
+        "cellFs": {"0xABCD": "0x2000"},
+    })
+    assert complete is True
+    assert records == [{"library": "cellFs", "nid": "0000ABCD", "stub": "0x00002000"}]
+    _records, complete = recompile_game.flatten_prx_imports({"cellFs": "not-a-map"})
+    assert complete is False
+
+
+def test_flatten_prx_exports_maps_nested_nids_to_prefixed_lifted_symbols():
+    records, complete = recompile_game.flatten_prx_exports({
+        "toc": "0x02003000",
+        "exports": {"game-library": {"0x1234": "0x02000100"}},
+        "opd_to_code": {"0x02000100": "0x02000200"},
+    }, "game_module_")
+    assert complete is True
+    assert records == [{
+        "library": "game-library", "nid": "00001234", "opd": "0x02000100",
+        "code": "0x02000200", "symbol": "game_module_func_02000200",
+    }]
+    _records, complete = recompile_game.flatten_prx_exports({
+        "exports": {"game-library": {"0x1234": "0x02000100"}},
+        "opd_to_code": {},
+    }, "game_module_")
+    assert complete is False
+
+
+def test_eboot_import_inventory_verifies_psl1ght_zero_count_inference():
+    imported = SimpleNamespace(size=0x2C, name_str="cellFs", num_funcs=0,
+                               num_vars=0, num_tlsvars=0, nids=[], addrs=[],
+                               nid_table_ptr=0x11FC, stub_table_ptr=0x11F8)
+    parser, elf = _fake_eboot_parser_state(imports=[imported])
+    elf.module_info.imports_start = 0x1200
+    elf.module_info.imports_end = 0x122C
+    struct.pack_into(">IIII", elf.raw_data, 0x50,
+                     elf.module_info.exports_start, elf.module_info.exports_end,
+                     elf.module_info.imports_start, elf.module_info.imports_end)
+    struct.pack_into(">I", elf.raw_data, 0x2F8, 0x5000)
+    struct.pack_into(">I", elf.raw_data, 0x2FC, 0xABCD)
+    _exports, metadata = recompile_game.inspect_eboot_prx_tables(
+        elf, parser, [], [{"library": "cellFs", "nid": "0xABCD", "stub": "0x5000"}])
+    assert metadata["imports_complete"] is True
+    assert metadata["import_count_inference_used"] is True
+
+
+def test_prx_table_inventory_matches_lifted_imports_and_exports(monkeypatch):
+    export = SimpleNamespace(size=0x1C, name_str="game-library", num_funcs=1,
+                             num_vars=0, num_tlsvars=0, nids=[0x1234], addrs=[0x1020],
+                             nid_table_ptr=0x1100, stub_table_ptr=0x1110)
+    imported = SimpleNamespace(size=0x2C, name_str="cellFs", num_funcs=1,
+                               num_vars=0, num_tlsvars=0, nids=[0xABCD], addrs=[0x1030],
+                               nid_table_ptr=0x1120, stub_table_ptr=0x1130)
+    parser = SimpleNamespace(
+        PT_LOAD=1, ET_SCE_PPURELEXEC=0xFFA4,
+        PRXExportEntry=SimpleNamespace(SIZE_MIN=0x1C),
+        PRXImportEntry=SimpleNamespace(SIZE_MIN=0x2C),
+    )
+    elf = SimpleNamespace(
+        raw_data=bytearray(0x500),
+        elf_header=SimpleNamespace(e_type=0xFFA4, is64=True, big_endian=True),
+        module_info=SimpleNamespace(exports_start=0x1100, exports_end=0x111C,
+                                    imports_start=0x1120, imports_end=0x114C),
+        program_headers=[SimpleNamespace(p_type=1, p_vaddr=0x1000, p_offset=0x100,
+                                         p_filesz=0x300)],
+        exports=[export], imports=[imported],
+    )
+
+    class FakeELF:
+        def __init__(self, _path):
+            self.__dict__.update(elf.__dict__)
+
+        def load(self):
+            return None
+
+    parser.ELFFile = FakeELF
+    monkeypatch.setattr(recompile_game, "_load_ps3_elf_parser", lambda _path: parser)
+    metadata = recompile_game.scan_prx_module_tables(
+        Path("fake.sprx"), Path("elf_parser.py"),
+        [{"library": "game-library", "nid": "00001234", "code": "0x02000100"}],
+        [{"library": "cellFs", "nid": "0000ABCD", "stub": "0x02000200"}],
+        {0x02000100},
+    )
+    assert metadata["exports_complete"] is True
+    assert metadata["imports_complete"] is True
+    assert metadata["function_exports"] == 1
+    assert metadata["function_imports"] == 1
+
+
+def test_dependency_inventory_matches_prx_exports_but_marks_them_unlinked():
+    modules = [
+        {
+            "path": "EBOOT.BIN", "kind": "EBOOT", "import_inventory_complete": True,
+            "export_inventory_complete": True,
+            "imports": [{"library": "game-library", "nid": "00001234", "stub": "0x00010000"}],
+            "exports": [],
+        },
+        {
+            "path": "game-library.sprx", "kind": "PRX", "import_inventory_complete": True,
+            "export_inventory_complete": True, "imports": [],
+            "exports": [{"library": "game-library", "nid": "00001234",
+                         "code": "0x02000100", "symbol": "game_func_02000100"}],
+        },
+    ]
+    inventory = recompile_game.resolve_module_dependencies(modules, set())
+    assert inventory["inventory_complete"] is True
+    assert inventory["matched_module_exports"] == 1
+    assert inventory["internal_imports_unlinked"] == 1
+    assert inventory["edges"][0]["status"] == "matched-export-not-linked"
+
+
+def test_dependency_inventory_classifies_hle_nids():
+    modules = [{
+        "path": "EBOOT.BIN", "kind": "EBOOT", "import_inventory_complete": True,
+        "export_inventory_complete": True,
+        "imports": [{"library": "cellFs", "nid": "0x0000ABCD", "stub": "0x00010000"}],
+        "exports": [],
+    }]
+    inventory = recompile_game.resolve_module_dependencies(modules, {"0000ABCD"})
+    assert inventory["hle_import_nids"] == ["0000ABCD"]
+    assert inventory["edges"][0]["status"] == "hle-handler"
+    assert inventory["unresolved_imports"] == 0
+
+
+def _write_sysprx_runtime_fixture(root: Path, *, include_boot_call: bool = True,
+                                 fake_thread_create: bool = False,
+                                 add_unparsed_registration: bool = False) -> None:
+    sysprx = root / "runtime/ppu/ppu_sysprx.cpp"
+    sysprx.parent.mkdir(parents=True, exist_ok=True)
+    thread_create_handler = "crt_ok" if fake_thread_create else "hle_ppu_thread_create"
+    registrations = [
+        '    ps3_hle_register_ctx(0x15BAE46Bu, "_cellGcmInitBody", hle_cellGcmInitBody);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("sys_ppu_thread_create"), '
+        f'"sys_ppu_thread_create", {thread_create_handler});',
+        '    ps3_hle_register_ctx(ps3_compute_nid("sys_ppu_thread_get_id"), '
+        '"sys_ppu_thread_get_id", sys_ppu_thread_get_id);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("sys_initialize_tls"), '
+        '"sys_initialize_tls", sys_initialize_tls);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("sys_time_get_system_time"), '
+        '"sys_time_get_system_time", sys_time_get_system_time);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("sys_ppu_thread_exit"), '
+        '"sys_ppu_thread_exit", hle_ppu_thread_exit);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("_sys_process_atexitspawn"), '
+        '"_sys_process_atexitspawn", crt_ok);',
+        *[
+            f'    ps3_hle_register_ctx(ps3_compute_nid("{name}"), "{name}", {handler});'
+            for name, handler in [
+                ("sys_prx_load_module", "sys_prx_load_module"),
+                ("sys_prx_load_module_by_fd", "sys_prx_load_module_by_fd"),
+                ("sys_prx_load_module_on_memcontainer", "sys_prx_load_module_on_memcontainer"),
+                ("sys_prx_load_module_on_memcontainer_by_fd", "sys_prx_load_module_on_memcontainer_by_fd"),
+                ("sys_mmapper_free_memory", "sys_mmapper_free_memory"),
+                ("_sys_spu_printf_initialize", "sys_spu_printf_initialize"),
+                ("sys_mmapper_unmap_memory", "sys_mmapper_unmap_memory"),
+                ("sys_mmapper_map_memory", "sys_mmapper_map_memory"),
+                ("_sys_spu_printf_finalize", "sys_spu_printf_finalize"),
+                ("sys_spu_image_close", "sys_spu_image_close"),
+                ("sys_process_is_stack", "sys_process_is_stack"),
+                ("sys_mmapper_allocate_memory", "sys_mmapper_allocate_memory"),
+            ]
+        ],
+    ]
+    if add_unparsed_registration:
+        registrations.append('    ps3_hle_register_ctx(dynamic_nid(), "unparsed", crt_ok);')
+    source_lines = [
+        "extern void ps3_net_host_register(unsigned int (*guest_alloc)(unsigned int, unsigned int));",
+        "static void hle_cellGcmInitBody(void* ctx) { (void)ctx; }",
+        "static void hle_ppu_thread_create(void* ctx) { (void)ctx; }",
+        "static void sys_ppu_thread_get_id(void* ctx) { (void)ctx; }",
+        "static void sys_initialize_tls(void* ctx) { (void)ctx; }",
+        "static void sys_time_get_system_time(void* ctx) { (void)ctx; }",
+        "static void hle_ppu_thread_exit(void* ctx) { (void)ctx; }",
+        "static void crt_ok(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module_by_fd(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module_on_memcontainer(void* ctx) { (void)ctx; }",
+        "static void sys_prx_load_module_on_memcontainer_by_fd(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_free_memory(void* ctx) { (void)ctx; }",
+        "static void sys_spu_printf_initialize(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_unmap_memory(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_map_memory(void* ctx) { (void)ctx; }",
+        "static void sys_spu_printf_finalize(void* ctx) { (void)ctx; }",
+        "static void sys_spu_image_close(void* ctx) { (void)ctx; }",
+        "static void sys_process_is_stack(void* ctx) { (void)ctx; }",
+        "static void sys_mmapper_allocate_memory(void* ctx) { (void)ctx; }",
+        'extern "C" void ppu_sysprx_register(void) {',
+        "    ps3_net_host_register(0);",
+        *registrations,
+        "}",
+        '// ps3_hle_register_ctx(dynamic_nid(), "comment-only", crt_ok);',
+    ]
+    sysprx.write_text("\n".join(source_lines) + "\n", encoding="utf-8")
+    main = root / "templates/project/main.cpp"
+    main.parent.mkdir(parents=True, exist_ok=True)
+    main_lines = ["void ppu_sysprx_register(void);", "void ppu_fs_register(void);",
+                  "int main() {"]
+    if include_boot_call:
+        main_lines.append("    ppu_sysprx_register();")
+        main_lines.append("    ppu_fs_register();")
+    main_lines.extend(["    return 0;", "}"])
+    main.write_text("\n".join(main_lines) + "\n", encoding="utf-8")
+    net = root / "libs/network/sysNet.c"
+    net.parent.mkdir(parents=True, exist_ok=True)
+    net_pairs = [
+        ("socket", "h_socket"), ("socketclose", "h_close"), ("bind", "h_bind"),
+        ("listen", "h_listen"), ("accept", "h_accept"), ("connect", "h_connect"),
+        ("send", "h_send"), ("sendto", "h_sendto"), ("recv", "h_recv"),
+        ("recvfrom", "h_recvfrom"), ("setsockopt", "h_setsockopt"),
+        ("getsockopt", "h_getsockopt"), ("getsockname", "h_getsockname"),
+        ("socketselect", "h_select"), ("inet_addr", "h_inet_addr"),
+        ("gethostbyname", "h_gethostbyname"), ("_sys_net_errno_loc", "h_errno_loc"),
+        ("sys_net_get_sockinfo", "h_get_sockinfo"),
+        ("shutdown", "h_shutdown"),          # real but not audited
+        ("sys_net_free_thread_context", "h_ok"),   # placeholder: never audited
+    ]
+    net_lines = [f"static void {h}(void* ctx) {{ (void)ctx; }}"
+                 for _, h in net_pairs]
+    net_lines.append("void ps3_net_host_register(unsigned int (*guest_alloc)(unsigned int, unsigned int)) {")
+    net_lines.append("    (void)guest_alloc;")
+    net_lines.append("    static const struct { const char* name; void (*fn)(void*); } tab[] = {")
+    net_lines.extend(f'        {{ "{n}", {h} }},' for n, h in net_pairs)
+    net_lines.append("    };")
+    net_lines.append("}")
+    net.write_text("\n".join(net_lines) + "\n", encoding="utf-8")
+    fs = root / "runtime/ppu/ppu_fs.cpp"
+    fs_registrations = [
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsRmdir"), "cellFsRmdir", cellFsRmdir);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsSdataOpenByFd"), '
+        '"cellFsSdataOpenByFd", cellFsSdataOpenByFd);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsFsync"), "cellFsFsync", cellFsFsync);',
+        '    ps3_hle_register_ctx(ps3_compute_nid("cellFsUtime"), "cellFsUtime", cellFsUtime);',
+        '    ps3_hle_register_ctx(0xB1840B53u, "cellFsSdataOpen", cellFsSdataOpen);',
+    ]
+    fs_source_lines = [
+        "static void cellFsRmdir(void* ctx) { (void)ctx; }",
+        "static void cellFsSdataOpenByFd(void* ctx) { (void)ctx; }",
+        "static void cellFsFsync(void* ctx) { (void)ctx; }",
+        "static void cellFsUtime(void* ctx) { (void)ctx; }",
+        "static void cellFsSdataOpen(void* ctx) { (void)ctx; }",
+        'extern "C" void ppu_fs_register(void) {',
+        *fs_registrations,
+        "}",
+    ]
+    fs.write_text("\n".join(fs_source_lines) + "\n", encoding="utf-8")
+    cmake = root / "templates/project/CMakeLists.txt"
+    cmake.write_text(
+        'set(SOURCES "${PS3RECOMP_DIR}/runtime/ppu/ppu_sysprx.cpp"\n'
+        '            "${PS3RECOMP_DIR}/runtime/ppu/ppu_fs.cpp")\n'
+        'file(GLOB HLE_NID_SOURCES "${PS3RECOMP_DIR}/libs/*.c")\n',
+        encoding="utf-8",
+    )
+
+
+def test_runtime_hle_inventory_counts_only_wired_audited_implementations(tmp_path):
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root)
+    inventory = scan_sysprx_runtime_hle(root)
+
+    expected = {
+        "15BAE46B", "24A1EA07", "350D454E", "744680A2", "8461E528", "AFF080A4",
+        # audited cellFs registry (round 8): real host-backed handlers.
+        # cellFsSdataOpenByFd (6D3BB15B) is audited since the Stage-2 gate
+        # batch turned its stub into the real MSELF member open.
+        "2796FDF3", "967A162B", "BEF554A4", "B1840B53", "6D3BB15B",
+        # audited libnet host-socket table (round 8 net batch)
+        "9C056962", "6DB6E8CD", "B0A59804", "28E208BB", "C94F6939", "64F66D35",
+        "DC751B40", "9647570B", "FBA04F37", "1F953B9F", "88F03575", "5A045BD1",
+        "13EFE7F5", "3F09E20A", "DABBC2C0", "71F4C717", "6005CDE1", "3B27C780",
+        # audited sysPrx batch (round 8): prx_load x4, mmapper map/unmap/free,
+        # spu_image_close, spu_printf init/finalize
+        "26090058", "EF68C17C", "AA6D9BFF", "A330AD84", "409AD939", "45FE2FCE",
+        "4643BA6E", "4F7172C9", "B257540B", "DC578057", "DD3B27AC", "E0DA8EFD",
+        # Stage-2 gate batch (audited library handlers, generated HLE)
+        "48436B2D", "73E06F91", "8A85674D", "918288FB", "B53C54FA", "D3790A86",
+        "BAEDF689", "FF0A21B7",
+    }
+    assert inventory.complete is True
+    assert inventory.source_registration_count == 44   # 19 sysprx + 5 fs + 20 net
+    assert inventory.nids == expected
+    # These two runtime registrations target a generic unconditional-success
+    # placeholder and must not make their imports look implemented.
+    assert compute_ps3_nid("_sys_process_atexitspawn") not in inventory.nids
+    assert "2C847572" not in inventory.nids
+
+
+def test_runtime_hle_inventory_fails_closed_on_unwired_or_unparsed_source(tmp_path):
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root, include_boot_call=False)
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+    _write_sysprx_runtime_fixture(root, add_unparsed_registration=True)
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+
+def test_runtime_hle_inventory_rejects_placeholder_for_audited_handler(tmp_path):
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root, fake_thread_create=True)
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+
+def test_runtime_hle_resolution_uses_registered_behavior_not_symbol_candidates(tmp_path):
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root)
+    inventory = scan_sysprx_runtime_hle(root)
+    candidates = recompile_game.load_hle_symbol_candidates()
+    modules = [{
+        "path": "EBOOT.BIN", "kind": "EBOOT", "import_inventory_complete": True,
+        "export_inventory_complete": True,
+        "imports": [
+            {"library": "sysPrxForUser", "nid": "24A1EA07"},
+            {"library": "sysPrxForUser", "nid": "2C847572"},
+        ],
+        "exports": [],
+    }]
+
+    result = recompile_game.resolve_module_dependencies(modules, set(inventory.nids), candidates)
+    assert [edge["status"] for edge in result["edges"]] == ["hle-handler", "unresolved"]
+    assert result["unresolved_imports"] == 1
+    assert result["edges"][1]["symbol_candidate"] == "_sys_process_atexitspawn"
+
+
+def test_pamf_symbol_candidate_stays_unresolved_until_verified_overlay_nid_is_registered():
+    from hle_overlays import PAMF_NID, PAMF_SYMBOL
+
+    candidates = recompile_game.load_hle_symbol_candidates()
+    modules = [{
+        "path": "EBOOT.BIN", "kind": "EBOOT", "import_inventory_complete": True,
+        "export_inventory_complete": True,
+        "imports": [{"library": "cellPamf", "nid": PAMF_NID}],
+        "exports": [],
+    }]
+    unresolved = recompile_game.resolve_module_dependencies(modules, set(), candidates)
+    assert unresolved["edges"][0]["status"] == "unresolved"
+    assert unresolved["edges"][0]["symbol_candidate"] == PAMF_SYMBOL
+
+    verified = recompile_game.resolve_module_dependencies(
+        modules, set(HLE_OVERLAY_NIDS), candidates)
+    assert verified["edges"][0]["status"] == "hle-handler"
+    assert verified["unresolved_imports"] == 0
+
+
+def test_hle_symbol_candidate_database_has_hash_valid_names_for_all_known_imports():
+    candidates = recompile_game.load_hle_symbol_candidates()
+    assert len(candidates) == 85   # 42 Ice Age + 43 Contrast (round 8)
+    assert candidates[("cellgcmSys".casefold(), "15BAE46B")]["symbol"] == "_cellGcmInitBody"
+    assert candidates[("celll10n".casefold(), "A298CAD2")]["symbol"] == "l10n_convert_str"
+    assert candidates[("cellsail", "3A2D806C")]["symbol"] == "cellSailFutureGet"
+    assert candidates[("sysprxforuser", "24A1EA07")]["symbol"] == "sys_ppu_thread_create"
+
+
+def test_verified_hle_overlay_is_content_addressed_and_idempotent(tmp_path):
+    original = b"exact upstream anchor\n"
+    patched = b"verified runtime handler\n"
+    overlay = FileOverlay(
+        path="libs/codec/example.c",
+        base_sha256=hashlib.sha256(original).hexdigest(),
+        patched_sha256=hashlib.sha256(patched).hexdigest(),
+        replacements=(("exact upstream anchor", "verified runtime handler"),),
+    )
+    target = tmp_path / overlay.path
+    target.parent.mkdir(parents=True)
+    target.write_bytes(original)
+
+    assert _apply_file_overlays(tmp_path, (overlay,)) == (overlay.path,)
+    assert target.read_bytes() == patched
+    assert _apply_file_overlays(tmp_path, (overlay,)) == (overlay.path,)
+    assert target.read_bytes() == patched
+
+
+def test_verified_hle_overlay_refuses_unrecognized_source_without_writing(tmp_path):
+    original = b"locally modified upstream source\n"
+    overlay = FileOverlay(
+        path="libs/codec/example.c",
+        base_sha256=hashlib.sha256(b"expected source\n").hexdigest(),
+        patched_sha256=hashlib.sha256(b"patched source\n").hexdigest(),
+        replacements=(("expected source", "patched source"),),
+    )
+    target = tmp_path / overlay.path
+    target.parent.mkdir(parents=True)
+    target.write_bytes(original)
+
+    try:
+        _apply_file_overlays(tmp_path, (overlay,))
+    except HleOverlayError as exc:
+        assert "refusing to patch an unverified revision" in str(exc)
+    else:
+        raise AssertionError("unrecognized source must fail closed")
+    assert target.read_bytes() == original
+
+
+def test_verified_pamf_overlay_nid_matches_symbol_hash():
+    from hle_overlays import OVERLAY_SPECS, PAMF_NID
+
+    noop_nids = frozenset({
+        "0D3C22CE", "3A33C1FD", "4DD03A4E",
+        "2C847572", "96328741", "42B23552",
+        "3E22CB4B", "48BD97C7"})
+    assert noop_nids <= HLE_OVERLAY_NIDS
+    cellsail_nids = frozenset({
+        "0247C69E",
+        "0D0C2F0C",
+        "17932B26",
+        "1872331B",
+        "18B4629D",
+        "3A2D806C",
+        "44A20E79",
+        "47632810",
+        "4AE979DF",
+        "4CC54F8E",
+        "5783A454",
+        "752F8585",
+        "76488BB1",
+        "7EB8D6B5",
+        "9553AF65",
+        "A37FED15",
+        "C044FAB1",
+        "C2D90EC9",
+        "D1462438",
+        "D1D55A90",
+        "DDEBD2A5",
+        "EEC22809",
+        "F25F197D",
+        "FFD58AA4",
+    })
+    assert HLE_OVERLAY_NIDS == (
+        frozenset({PAMF_NID, "2AD091C6", "A298CAD2", "CC1633CC"})
+        | cellsail_nids | noop_nids)
+    assert [spec.name for spec in OVERLAY_SPECS] == [
+        "cellPamf", "cellL10n", "cellSail", "cellResc", "cellGcmSys", "cellSaveData",
+        "sysPrxForUser", "cellMsgDialog", "sceNpTrophy"]
+    for spec in OVERLAY_SPECS:
+        nids = {nid for nid, _symbol in spec.registrations}
+        assert len(nids) == len(spec.registrations), spec.name
+        for nid, symbol in spec.registrations:
+            assert compute_ps3_nid(symbol) == nid
+
+
+def test_hle_overlay_specs_reference_existing_guest_fixtures():
+    from hle_overlays import OVERLAY_SPECS
+
+    for spec in OVERLAY_SPECS:
+        fixture = Path(__file__).parent / spec.fixture.removeprefix("tools/")
+        assert fixture.is_file(), spec.fixture
+        text = fixture.read_text(encoding="utf-8")
+        assert f"#include {spec.source_define}" in text
+        for nid, symbol in spec.registrations:
+            assert f'0x{nid}u' in text, symbol
+            assert symbol in text
+
+
+def test_hle_symbol_candidate_database_rejects_a_hash_mismatch(tmp_path):
+    database_path = Path(__file__).with_name("hle_nid_symbols.json")
+    database = json.loads(database_path.read_text(encoding="utf-8"))
+    database["symbols"][0]["symbol"] = "not_the_registered_symbol"
+    bad_path = tmp_path / "bad-symbol-map.json"
+    bad_path.write_text(json.dumps(database), encoding="utf-8")
+    try:
+        recompile_game.load_hle_symbol_candidates(bad_path)
+    except ValueError as exc:
+        assert "NID hash mismatch" in str(exc)
+    else:
+        raise AssertionError("hash-inconsistent symbol candidate must be rejected")
+
+
+def test_unresolved_hle_symbol_candidate_is_diagnostic_only():
+    candidates = recompile_game.load_hle_symbol_candidates()
+    modules = [{
+        "path": "EBOOT.BIN", "kind": "EBOOT", "import_inventory_complete": True,
+        "export_inventory_complete": True,
+        "imports": [{"library": "cellSail", "nid": "3A2D806C"}],
+        "exports": [],
+    }]
+    inventory = recompile_game.resolve_module_dependencies(modules, set(), candidates)
+    edge = inventory["edges"][0]
+    assert edge["status"] == "unresolved"
+    assert edge["symbol_candidate"] == "cellSailFutureGet"
+    assert inventory["unresolved_imports"] == 1
+
+
+def test_unresolved_hle_symbol_annotations_include_candidates_without_addresses():
+    candidates = recompile_game.load_hle_symbol_candidates()
+    edges = []
+    for (library, nid), candidate in candidates.items():
+        edges.append({"status": "unresolved", "library": library, "nid": nid,
+                      "symbol_candidate": candidate["symbol"]})
+    messages = recomp_diagnostics.format_unresolved_dependency_summaries(edges)
+    rendered = "\n".join(messages)
+    assert len(messages) >= 1
+    assert all(len(message) <= 3500 for message in messages)
+    assert len({entry for entry in rendered.split(",") if entry}) >= 42
+    assert "cellSailFutureGet" in rendered
+    assert "sys_ppu_thread_create" in rendered
+    assert not re.search(r"0x[0-9A-Fa-f]{6,}", rendered)
+    assert "raw=" not in rendered.lower()
+
+
+def test_dependency_inventory_marks_duplicate_exports_ambiguous():
+    modules = [
+        {
+            "path": "EBOOT.BIN", "kind": "EBOOT", "import_inventory_complete": True,
+            "export_inventory_complete": True,
+            "imports": [{"library": "game-library", "nid": "00001234", "stub": "0x1000"}],
+            "exports": [],
+        },
+        {
+            "path": "first.sprx", "kind": "PRX", "import_inventory_complete": True,
+            "export_inventory_complete": True, "imports": [],
+            "exports": [{"library": "game-library", "nid": "00001234", "symbol": "first_func"}],
+        },
+        {
+            "path": "second.sprx", "kind": "PRX", "import_inventory_complete": True,
+            "export_inventory_complete": True, "imports": [],
+            "exports": [{"library": "game-library", "nid": "00001234", "symbol": "second_func"}],
+        },
+    ]
+    inventory = recompile_game.resolve_module_dependencies(modules, set())
+    assert inventory["ambiguous_imports"] == 1
+    assert inventory["edges"][0]["status"] == "ambiguous-export"
+
+
+def test_recomp_gate_fails_when_eboot_exports_were_not_scanned(tmp_path):
+    manifest = _complete_manifest()
+    manifest["dependencies"]["eboot_exports_scanned"] = False
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    passed, reason = recomp_stats.gate(recomp_stats.collect(tmp_path))
+    assert passed is False
+    assert "EBOOT export table" in reason
+
+
+def test_recomp_gate_fails_without_dependency_inventory(tmp_path):
+    manifest = _complete_manifest()
+    manifest["dependencies"]["inventory_complete"] = False
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    passed, reason = recomp_stats.gate(recomp_stats.collect(tmp_path))
+    assert passed is False
+    assert "dependency inventory" in reason
+
+
+def test_recomp_gate_fails_on_unlinked_module_import(tmp_path):
+    manifest = _complete_manifest()
+    manifest["dependencies"]["internal_imports_unlinked"] = 1
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    passed, reason = recomp_stats.gate(recomp_stats.collect(tmp_path))
+    assert passed is False
+    assert "PRX exports" in reason
+
+
+def test_recomp_gate_fails_on_unresolved_hle_import(tmp_path):
+    manifest = _complete_manifest()
+    manifest["hle"].update(imports_with_handler=1, imports_without_handler=1)
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    passed, reason = recomp_stats.gate(recomp_stats.collect(tmp_path))
+    assert passed is False
+    assert "NID" in reason
+
+
+def test_recomp_gate_fails_without_hle_inventory(tmp_path):
+    manifest = _complete_manifest()
+    manifest["hle"]["inventory_complete"] = False
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    passed, reason = recomp_stats.gate(recomp_stats.collect(tmp_path))
+    assert passed is False
+    assert "HLE inventory" in reason
+
+
+def test_recomp_gate_fails_without_confirmed_spu_inventory(tmp_path):
+    manifest = _complete_manifest()
+    manifest["spu"].update(candidate_count=0, programs=[], no_candidates_confirmed=False)
+    (tmp_path / "recompile-manifest.json").write_text(json.dumps(manifest))
+    assert recomp_stats.gate(recomp_stats.collect(tmp_path))[0] is False
+
+
+def test_recomp_gate_fails_without_actual_run_report(tmp_path):
+    stats = recomp_stats.collect(tmp_path)
+    assert recomp_stats.gate(stats)[0] is False
+
+
+# ---------------------------------------------------------------- B-022 r17:
+# device-vs-ISO digest comparison (fs_digest_compare)
+
+import fs_digest_compare as fdc
+
+
+def test_fs_digest_compare_parses_both_sides():
+    dev = "[fs] sha256 fd=3 path='/dev_bdvd/PS3_GAME/USRDIR/DATA/FILELIST.BIN' " \
+          "bytes=26144 digest=" + "a" * 64
+    parsed = fdc.parse_device_log(dev)
+    assert len(parsed) == 1
+    assert parsed[0].fd == 3 and parsed[0].bytes == 26144
+    iso = fdc.parse_iso_list(f"{'a' * 64}       26144  DATA/FILELIST.BIN\n")
+    assert len(iso) == 1 and iso[0].relpath == "DATA/FILELIST.BIN"
+
+
+def test_fs_digest_compare_ok_verdict():
+    iso = fdc.parse_iso_list(f"{'a' * 64}       26144  DATA/FILELIST.BIN\n")
+    dev = fdc.parse_device_log(
+        "[fs] sha256 fd=3 path='/dev_bdvd/PS3_GAME/USRDIR/DATA/FILELIST.BIN' "
+        f"bytes=26144 digest={'a' * 64}")
+    rows, corrupt = fdc.compare(iso, dev)
+    assert rows[0]["verdict"] == "OK" and corrupt == 0
+
+
+def test_fs_digest_compare_corrupt_verdict():
+    iso = fdc.parse_iso_list(f"{'a' * 64}       1000  DATA/FILE_RUS.BIN\n")
+    dev = fdc.parse_device_log(
+        "[fs] sha256 fd=4 path='/dev_bdvd/PS3_GAME/USRDIR/DATA/FILE_RUS.BIN' "
+        f"bytes=1000 digest={'b' * 64}")
+    rows, corrupt = fdc.compare(iso, dev)
+    assert rows[0]["verdict"] == "CORRUPT" and corrupt == 1
+
+
+def test_fs_digest_compare_partial_and_unknown():
+    iso = fdc.parse_iso_list(f"{'a' * 64}       5000  DATA/FILE_COM.BIN\n"
+                             f"{'c' * 64}       5000  DATA/FILELIST.000\n")
+    dev = fdc.parse_device_log(
+        "[fs] sha256 fd=5 path='/dev_bdvd/PS3_GAME/USRDIR/DATA/FILE_COM.BIN' "
+        f"bytes=4096 digest={'a' * 64}\n"
+        "[fs] sha256 fd=6 path='/dev_hdd0/OTHER/NOT_IN_ISO.BIN' "
+        f"bytes=10 digest={'d' * 64}")
+    rows, corrupt = fdc.compare(iso, dev)
+    assert [r["verdict"] for r in rows] == ["PARTIAL", "UNKNOWN"]
+    assert corrupt == 0
+
+
+def test_fs_digest_compare_cli_exit_codes(tmp_path, capsys):
+    iso = tmp_path / "iso.txt"
+    iso.write_text(f"{'a' * 64}       1000  DATA/FILE_RUS.BIN\n", encoding="utf-8")
+    log = tmp_path / "err.txt"
+    log.write_text(
+        "[fs] sha256 fd=4 path='/dev_bdvd/PS3_GAME/USRDIR/DATA/FILE_RUS.BIN' "
+        f"bytes=1000 digest={'b' * 64}\n", encoding="utf-8")
+    rc = fdc.main(["--iso", str(iso), "--device-log", str(log)])
+    assert rc == 1
+    ok_log = tmp_path / "ok.txt"
+    ok_log.write_text(
+        "[fs] sha256 fd=4 path='/dev_bdvd/PS3_GAME/USRDIR/DATA/FILE_RUS.BIN' "
+        f"bytes=1000 digest={'a' * 64}\n", encoding="utf-8")
+    rc = fdc.main(["--iso", str(iso), "--device-log", str(ok_log)])
+    assert rc == 0
+
+
+def test_fs_digest_compare_device_list_mode(tmp_path, capsys):
+    # The device's «Проверка файлов» output has the same format as the ISO list.
+    iso = tmp_path / "iso.txt"
+    iso.write_text(f"{'a' * 64}       26144  DATA/FILELIST.BIN\n"
+                   f"{'b' * 64}  4700000000  DATA/FILE_RUS.000\n", encoding="utf-8")
+    dev = tmp_path / "filelist-sha256.txt"
+    dev.write_text(f"{'a' * 64}       26144  DATA/FILELIST.BIN\n"
+                   f"{'b' * 64}  4700000000  DATA/FILE_RUS.000\n", encoding="utf-8")
+    rc = fdc.main(["--iso", str(iso), "--device-list", str(dev)])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "OK             DATA/FILELIST.BIN" in out
+    assert "OK             DATA/FILE_RUS.000" in out
+    # corrupt archive on the device -> CORRUPT, exit 1
+    dev.write_text(f"{'a' * 64}       26144  DATA/FILELIST.BIN\n"
+                   f"{'c' * 64}  4700000000  DATA/FILE_RUS.000\n", encoding="utf-8")
+    rc = fdc.main(["--iso", str(iso), "--device-list", str(dev)])
+    out = capsys.readouterr().out
+    assert rc == 1 and "CORRUPT" in out
+
+
+def test_fs_digest_compare_requires_a_source():
+    with pytest.raises(SystemExit):
+        fdc.main(["--iso", "whatever.txt"])
+
+
+# --- Contrast NPUB31364: PS3 PKG (tools/pkg_analyzer.py) ------------------------
+
+import pkg_analyzer as pka
+
+
+def _build_sfo(values: dict) -> bytes:
+    """Синтетический PARAM.SFO (PSF LE) из строки key->str."""
+    items = list(values.items())
+    key_blob = b""
+    key_offsets = []
+    for key, _ in items:
+        key_offsets.append(len(key_blob))
+        key_blob += key.encode("ascii") + b"\x00"
+    key_start = 0x14 + 0x10 * len(items)
+    data_start = key_start + len(key_blob)
+    while data_start % 4:
+        key_blob += b"\x00"
+        data_start += 1
+    rows = b""
+    data_blob = b""
+    for index, (_, value) in enumerate(items):
+        raw = value.encode("utf-8") + b"\x00"
+        rows += struct.pack("<HHIII", key_offsets[index], 0x0204, len(raw), len(raw),
+                            len(data_blob))
+        data_blob += raw
+    header = b"\x00PSF" + struct.pack("<IIII", 0x00000101, key_start, data_start, len(items))
+    return header + rows + key_blob + data_blob
+
+
+def _build_pkg(entries: dict, *, rev=1, pkg_type=1,
+               content_id="UP4133-NPUB31364_00-CONTRASTGAME0001",
+               riv=b"\x00" * 15 + b"\x01", qa=b"\x42" * 16, key=None,
+               kind="finalized") -> bytes:
+    """Синтетический PS3 PKG: таблица+имена+файлы зашифрованы keystream'ом."""
+    items = list(entries.items())
+    name_blob = b"".join(name.encode("ascii") for name, _ in items)
+    table_size = 0x20 * len(items)
+    payload = b"".join(blob for _, blob in items)
+    rows = bytearray()
+    name_cursor = 0
+    file_cursor = table_size + len(name_blob)
+    for name, blob in items:
+        raw_name = name.encode("ascii")
+        rows += struct.pack(">IIQQII", table_size + name_cursor, len(raw_name),
+                            file_cursor, len(blob), 0, 0)
+        name_cursor += len(raw_name)
+        file_cursor += len(blob)
+    plain = bytes(rows) + name_blob + payload
+    use_key = key or pka.PS3_GPKG_KEY
+    ks = pka.generate_keystream(kind, riv, qa, 0, (len(plain) + 15) // 16, key=use_key)
+    enc = bytes(a ^ b for a, b in zip(plain, ks))
+    header = bytearray(0x80)
+    header[0:4] = b"\x7fPKG"
+    struct.pack_into(">HH", header, 4, rev, pkg_type)
+    struct.pack_into(">I", header, 0x14, len(items))
+    struct.pack_into(">Q", header, 0x18, 0x80 + len(enc))
+    struct.pack_into(">Q", header, 0x20, 0x80)
+    struct.pack_into(">Q", header, 0x28, len(enc))
+    cid = content_id.encode("ascii")[:0x30]
+    header[0x30:0x30 + len(cid)] = cid
+    header[0x60:0x70] = qa
+    header[0x70:0x80] = riv
+    return bytes(header) + enc
+
+
+CONTRAST_SFO = {
+    "TITLE_ID": "NPUB31364",
+    "TITLE": "Contrast",
+    "APP_VER": "01.00",
+}
+CONTRAST_EBOOT = b"SCE\x00" + bytes(range(60))
+# ELF32 big-endian, e_machine=0x17 (SPU) — как ждёт iso_analyzer._is_spu_elf
+SPU_ELF_PREFIX = (b"\x7fELF\x01\x02\x01" + b"\x00" * 9 +
+                  b"\x00\x01\x00\x17" + b"\x00" * 44)
+
+
+def test_aes128_block_matches_fips197_vector(monkeypatch):
+    key = bytes.fromhex("000102030405060708090a0b0c0d0e0f")
+    block = bytes.fromhex("00112233445566778899aabbccddeeff")
+    want = bytes.fromhex("69c4e0d86a7b0430d8cdb78070b4c55a")
+    monkeypatch.setattr(pka, "_HAVE_PYCRYPTO", False)  # чистый-python путь
+    assert pka.aes128_encrypt_block(key, block) == want
+    if pka._AES is not None:  # кросс-проверка с pycryptodome, если установлен
+        monkeypatch.setattr(pka, "_HAVE_PYCRYPTO", True)
+        assert pka.aes128_encrypt_block(key, block) == want
+
+
+def test_pkg_reader_parses_finalized_contrast_package():
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+        "USRDIR/DATA/BANK.000": b"bank-data" * 32,
+    })
+    # PkgReader работает с файлом: фикстура пишется во временный файл
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        reader = pka.PkgReader(pka.Path(handle.name))
+        entries = reader.parse_table()
+        assert reader.keystream_kind == "finalized"
+        assert reader.content_id == "UP4133-NPUB31364_00-CONTRASTGAME0001"
+        assert [e.name for e in entries] == [
+            "PARAM.SFO", "USRDIR/EBOOT.BIN", "USRDIR/DATA/BANK.000"]
+        sfo = pka.parse_param_sfo(reader.read_entry(entries[0]))
+        assert sfo["TITLE_ID"] == "NPUB31364"
+        assert reader.read_entry(entries[2], 9) == b"bank-data"
+        # seekable keystream: чтение середины файла совпадает с полным байтом
+        full = reader.read_entry(entries[2])
+        assert reader.read_entry_range(entries[2], 4, 8) == full[4:12]
+        reader.close()
+
+
+def test_pkg_reader_uses_debug_keystream_for_rev0():
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)},
+                      rev=0, kind="debug", qa=b"\x11" * 16)
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        reader = pka.PkgReader(pka.Path(handle.name))
+        entries = reader.parse_table()
+        assert reader.keystream_kind == "debug"
+        assert entries[0].name == "PARAM.SFO"
+        reader.close()
+
+
+def test_pkg_rejects_non_pkg_and_psp_type():
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(b"not a package at all" * 16)
+        handle.flush()
+        try:
+            pka.PkgReader(pka.Path(handle.name))
+        except ValueError as exc:
+            assert "не является PS3 PKG" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для не-PKG")
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)}, pkg_type=2)
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        try:
+            pka.PkgReader(pka.Path(handle.name))
+        except ValueError as exc:
+            assert "PSP" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для pkg_type=2")
+
+
+def test_pkg_truncated_file_is_detected():
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)})[:-64]
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        try:
+            pka.PkgReader(pka.Path(handle.name))
+        except ValueError as exc:
+            assert "обрезан" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для обрезанного PKG")
+
+
+def test_pkg_table_never_decrypts_with_wrong_key():
+    blob = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO)},
+                      key=bytes(range(16)), kind="finalized")
+    import tempfile
+    with tempfile.NamedTemporaryFile(suffix=".pkg") as handle:
+        handle.write(blob)
+        handle.flush()
+        reader = pka.PkgReader(pka.Path(handle.name))
+        try:
+            reader.parse_table()
+        except ValueError as exc:
+            assert "не расшифровалась" in str(exc)
+        else:
+            raise AssertionError("ожидался ValueError для чужого ключа")
+        reader.close()
+
+
+def test_pkg_expectations_match_is_complete(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    import hashlib
+    expected = {
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size": len(blob),
+        "pkg_md5": hashlib.md5(blob).hexdigest(),
+    }
+    report = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert report["analysis_complete"] is True
+    assert report["analysis_blockers"] == []
+    assert report["title_id"] == "NPUB31364"
+    assert report["region"]["value"] == "North America"
+    assert report["verification"]["title_id_ok"] is True
+    assert report["verification"]["content_id_ok"] is True
+    assert report["verification"]["pkg_size_ok"] is True
+    assert report["verification"]["pkg_md5_ok"] is True
+
+
+def test_pkg_expectations_mismatches_become_blockers(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    expected = {
+        "title_id": "NPEB01847",       # другой титул
+        "content_id": "UP4133-NPUB31364_00-WRONGCONTENT01",
+        "pkg_size": len(blob) + 1,
+        "pkg_md5": "0" * 32,
+    }
+    report = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert report["analysis_complete"] is False
+    assert report["verification"]["title_id_ok"] is False
+    assert report["verification"]["content_id_ok"] is False
+    assert report["verification"]["pkg_size_ok"] is False
+    assert report["verification"]["pkg_md5_ok"] is False
+    joined = "; ".join(report["analysis_blockers"])
+    assert "не тот титул" in joined
+    assert "не совпадает" in joined
+    assert "повреждён" in joined
+
+
+def test_pkg_extraction_writes_modules_and_blocks_traversal(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+        "USRDIR/sound.spu.elf": SPU_ELF_PREFIX + b"spu-code",
+        "../evil.txt": b"hostile",
+        "USRDIR/DATA/BANK.000": b"bank",
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    out = tmp_path / "extracted"
+    report = pka.analyze_pkg(pkg, extract_dir=out)
+    assert (out / "PARAM.SFO").is_file()
+    assert (out / "USRDIR/EBOOT.BIN").read_bytes() == CONTRAST_EBOOT
+    assert (out / "USRDIR/sound.spu.elf").is_file()
+    assert report["unsafe_names"] == 1
+    assert not (out / "evil.txt").exists()
+    assert not list(tmp_path.glob("evil.txt"))
+    # обычные data-файлы в Stage 1 не извлекаются — только модули
+    assert not (out / "USRDIR/DATA/BANK.000").exists()
+    assert report["spu_candidates"] and report["spu_candidates"][0]["spu_elf"] is True
+    assert report["eboot"]["kind"].startswith("PS3 SELF/SCE")
+
+
+def test_pkg_analysis_blockers_for_missing_sfo_or_eboot(tmp_path):
+    blob = _build_pkg({"USRDIR/DATA/BANK.000": b"bank"})
+    pkg = tmp_path / "nosfo.pkg"
+    pkg.write_bytes(blob)
+    report = pka.analyze_pkg(pkg)
+    assert report["analysis_complete"] is False
+    assert any("PARAM.SFO" in item for item in report["analysis_blockers"])
+    assert any("EBOOT.BIN" in item for item in report["analysis_blockers"])
+
+    blob2 = _build_pkg({"PARAM.SFO": _build_sfo(CONTRAST_SFO),
+                        "USRDIR/EBOOT.BIN": b"NOTSELF" + b"\x00" * 64})
+    pkg2 = tmp_path / "badeboot.pkg"
+    pkg2.write_bytes(blob2)
+    report2 = pka.analyze_pkg(pkg2)
+    assert any("неподтверждённый формат" in item for item in report2["analysis_blockers"])
+
+
+def test_pkg_analyzer_cli_end_to_end(tmp_path, capsys):
+    import hashlib
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    config = tmp_path / "contrast.json"
+    config.write_text(json.dumps({
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size_bytes": len(blob),
+        "pkg_md5": hashlib.md5(blob).hexdigest(),
+    }), encoding="utf-8")
+    rc = pka.main([str(pkg), "--expect-config", str(config),
+                   "--out", str(tmp_path / "report.md"),
+                   "--json-out", str(tmp_path / "report.json"),
+                   "--extract-dir", str(tmp_path / "x"), "--md5"])
+    assert rc == 0
+    assert (tmp_path / "report.md").stat().st_size > 0
+    assert json.loads((tmp_path / "report.json").read_text())[0]["analysis_complete"] is True
+
+    # повреждённый PKG (битый MD5) -> exit 1 с блокерами
+    config.write_text(json.dumps({
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size_bytes": len(blob),
+        "pkg_md5": "F" * 32,
+    }), encoding="utf-8")
+    rc = pka.main([str(pkg), "--expect-config", str(config),
+                   "--out", str(tmp_path / "report2.md"),
+                   "--json-out", str(tmp_path / "report2.json")])
+    assert rc == 1
+    # не-PKG -> exit 2
+    bad = tmp_path / "bad.pkg"
+    bad.write_bytes(b"garbage")
+    rc = pka.main([str(bad), "--out", str(tmp_path / "r3.md"),
+                   "--json-out", str(tmp_path / "r3.json")])
+    assert rc == 2
+
+
+def test_safe_entry_parts_rejects_hostile_names():
+    assert pka.safe_entry_parts("USRDIR/EBOOT.BIN") == ["USRDIR", "EBOOT.BIN"]
+    assert pka.safe_entry_parts("USRDIR\\DATA\\A") == ["USRDIR", "DATA", "A"]
+    assert pka.safe_entry_parts("./a//b") == ["a", "b"]
+    assert pka.safe_entry_parts("../evil") is None
+    assert pka.safe_entry_parts("a/../../evil") is None
+    assert pka.safe_entry_parts("/etc/passwd") is None
+    assert pka.safe_entry_parts("C:/windows/x") is None
+    assert pka.safe_entry_parts("..") is None
+    assert pka.safe_entry_parts("   ") is None
+
+
+def test_contrast_config_matches_task_constants_without_urls():
+    config = json.loads((Path(__file__).parents[1] / "config/contrast.json").read_text(encoding="utf-8"))
+    assert config["title_id"] == "NPUB31364"
+    assert config["content_id"] == "UP4133-NPUB31364_00-CONTRASTGAME0001"
+    assert config["pkg_size_bytes"] == 899578848
+    assert config["pkg_md5"] == "D9CF42D8E7F824C4730304BA54F095DE"
+    profile = json.loads((Path(__file__).parents[1] / "compat/contrast_profiles.json").read_text(encoding="utf-8"))
+    for source in (config, *[item for item in profile["profiles"]]):
+        for key, value in source.items():
+            if isinstance(value, str):
+                assert "http" not in value.lower() or key == "notes", f"{key} не должен нести URL"
+            if key.endswith("_url") or "key" in key.lower() and key != "title_id":
+                assert key in ("notes",), f"приватное поле {key} в публичном конфиге"
+    assert "MEGA_LINK" not in json.dumps(config)
+
+
+def test_pkg_extract_all_mode_writes_every_safe_entry(tmp_path):
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+        "USRDIR/DATA/BANK.000": b"bank-bytes",
+        "../evil.txt": b"hostile",
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    only = tmp_path / "only-modules"
+    report = pka.analyze_pkg(pkg, extract_dir=only)
+    assert not (only / "USRDIR/DATA/BANK.000").exists()
+    full = tmp_path / "everything"
+    report2 = pka.analyze_pkg(pkg, extract_dir=full, extract_all=True)
+    assert (full / "USRDIR/DATA/BANK.000").read_bytes() == b"bank-bytes"
+    assert (full / "PARAM.SFO").is_file()
+    # враждебное имя не извлекается и в режиме extract_all
+    assert not list(full.rglob("evil*"))
+    assert report["extraction"]["files"] == 2   # PARAM.SFO + EBOOT (модули)
+    assert report2["extraction"]["files"] == 3  # + банк
+
+
+def test_pkg_report_feeds_recompile_lift_interface(tmp_path):
+    """Отчёт pkg_analyzer принимается входом recompile_game (Stage 2): извлечённые
+    модули проходят safe_extract_record с проверкой SHA-256 из отчёта."""
+    import recompile_game
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    out = tmp_path / "extracted"
+    report = pka.analyze_pkg(pkg, extract_dir=out)
+    assert report["analysis_complete"] is True
+    eboot_record = report["eboot"]
+    resolved = recompile_game.safe_extract_record(eboot_record, out,
+                                                  eboot_record["sha256"])
+    assert resolved.is_file()
+    assert resolved.read_bytes() == CONTRAST_EBOOT
+    # несовпадение хеша — fail-closed
+    try:
+        recompile_game.safe_extract_record(eboot_record, out, "0" * 64)
+    except recompile_game.PipelineError:
+        pass
+    else:
+        raise AssertionError("ожидался PipelineError при несовпадении SHA-256")
+
+
+def test_pkg_extraction_handles_directory_marker_entries(tmp_path):
+    """Реальные PS3 PKG содержат записи-каталоги (например USRDIR нулевого
+    размера): извлечение не должно падать [Errno 17] ни в каком порядке записей."""
+    for order in ("marker-first", "marker-last"):
+        items = []
+        if order == "marker-first":
+            items.append(("USRDIR", b""))
+        items += [("USRDIR/EBOOT.BIN", CONTRAST_EBOOT),
+                  ("USRDIR/DATA/BANK.000", b"bank-bytes")]
+        if order == "marker-last":
+            items.append(("USRDIR", b""))
+        blob = _build_pkg(dict([("PARAM.SFO", _build_sfo(CONTRAST_SFO))] + items))
+        pkg = tmp_path / ("contrast-%s.pkg" % order)
+        pkg.write_bytes(blob)
+        out = tmp_path / order
+        report = pka.analyze_pkg(pkg, extract_dir=out, extract_all=True)
+        assert report["analysis_complete"] is True
+        assert (out / "USRDIR").is_dir()
+        assert (out / "USRDIR/EBOOT.BIN").read_bytes() == CONTRAST_EBOOT
+        assert (out / "USRDIR/DATA/BANK.000").read_bytes() == b"bank-bytes"
+        # маркер-каталог не считается извлечённым файлом
+        assert report["extraction"]["files"] == 3  # PARAM.SFO + EBOOT + BANK
+
+
+def test_pkg_variant_mode_records_md5_mismatch_without_blocking(tmp_path):
+    """Режим вариант (B-017): идентичность строго, иной MD5 — наблюдение."""
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    expected = {
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size": len(blob),
+        "pkg_md5": "0" * 32,
+    }
+    # строгий режим — блокер
+    strict = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert strict["analysis_complete"] is False
+    assert any("MD5" in b for b in strict["analysis_blockers"])
+    # режим вариант — наблюдение, анализ завершён
+    variant = pka.analyze_pkg(pkg, expected=expected, want_md5=True,
+                              allow_md5_mismatch=True)
+    assert variant["analysis_complete"] is True
+    assert variant["verification"]["pkg_md5_ok"] is False
+    assert variant["file_variant"]["digest_variant"] is True
+    assert variant["file_variant"]["actual_md5"]
+    # идентичность остаётся строгой и в режиме вариант
+    wrong = dict(expected, title_id="BLES00000")
+    guard = pka.analyze_pkg(pkg, expected=wrong, want_md5=True,
+                            allow_md5_mismatch=True)
+    assert guard["analysis_complete"] is False
+    assert any("не тот титул" in b for b in guard["analysis_blockers"])
+
+
+# ---------------------------------------------------------------------------
+# Contrast (NPUB31364) NID research + SPR diagnostics (round 8)
+# ---------------------------------------------------------------------------
+
+def test_contrast_unresolved_import_names_validate():
+    """The 43 Contrast unresolved imports carry hash-validated names.
+
+    Each name was recovered by searching the PS3 NID hash preimage over the
+    RPCS3 module-source name space; the loader already rejects any entry whose
+    NID does not match compute_ps3_nid(symbol), so merely loading the table is
+    the proof. The sets below are the exact unresolved-import NID list of the
+    first fully-decrypted Contrast run (49126071419).
+    """
+    from hle_nid_symbols import load_hle_symbol_candidates
+    candidates = load_hle_symbol_candidates()
+    expected = {
+        "cellPngDec": {"48436B2D"},
+        "cellSpurs": {"73E06F91", "8A85674D"},
+        "cellSysutil": {"918288FB", "B53C54FA", "D3790A86"},
+        "sceNpTrophy": {"BAEDF689"},
+        "sysPrxForUser": {"26090058", "409AD939", "45FE2FCE", "4643BA6E",
+                          "4F7172C9", "A330AD84", "AA6D9BFF", "B257540B",
+                          "DC578057", "DD3B27AC", "E0DA8EFD", "EF68C17C"},
+        "sys_fs": {"2796FDF3", "6D3BB15B", "967A162B", "B1840B53", "BEF554A4"},
+        "sys_io": {"FF0A21B7"},
+        "sys_net": {"13EFE7F5", "1F953B9F", "28E208BB", "3B27C780", "3F09E20A",
+                    "5A045BD1", "6005CDE1", "64F66D35", "6DB6E8CD", "71F4C717",
+                    "88F03575", "9647570B", "9C056962", "B0A59804", "C94F6939",
+                    "DABBC2C0", "DC751B40", "FBA04F37"},
+    }
+    total = 0
+    for library, nids in expected.items():
+        for nid in nids:
+            key = (library.lower(), nid)
+            assert key in candidates, f"{library}:{nid} без имени"
+            symbol = candidates[key]["symbol"]
+            assert compute_ps3_nid(symbol) == nid, f"{library}:{nid} {symbol}"
+            total += 1
+    assert total == 43
+
+
+def test_spu_lifter_word_data_classifier_overlay_contract():
+    """SPU `.word`/data-word classification overlay: structure + interpreter parity."""
+    import hle_overlays
+    overlays = hle_overlays.SPU_LIFTER_FILE_OVERLAYS
+    assert len(overlays) == 1
+    overlay = overlays[0]
+    assert overlay.path == "tools/spu_lifter.py"
+    assert re.fullmatch(r"[0-9a-f]{64}", overlay.base_sha256)
+    assert re.fullmatch(r"[0-9a-f]{64}", overlay.patched_sha256)
+    assert overlay.base_sha256 != overlay.patched_sha256
+    assert len(overlay.replacements) == 13
+    for old, new in overlay.replacements:
+        assert old and new and old != new
+    # reachability helper introduced with the classification
+    assert "def _reachable_addrs" in hle_overlays.SPU_LIFTER_HELPER_NEW
+    assert "self.data_words = 0" in hle_overlays.SPU_LIFTER_DATAWORDS_NEW
+    # the lift loop must skip words outside the reach set
+    assert "reach = self._reachable_addrs" in hle_overlays.SPU_LIFTER_LOOPFILTER_NEW
+    assert "insn.addr not in reach" in hle_overlays.SPU_LIFTER_LOOPFILTER_NEW
+    # a `.word` terminates flow for tail chaining like a hard stop
+    assert '_TERMINATORS | {".word"}' in hle_overlays.SPU_LIFTER_CHAINING_NEW
+    # a reached undecodable word stops at its own pc -- the spu_interp.c default
+    # case ("A word no table claims stops here") -- with NO TODO marker
+    word_case = hle_overlays.SPU_LIFTER_WORDCASE_NEW
+    assert 'if mn == ".word":' in word_case
+    assert "unimplemented op" in word_case
+    assert "SPU_STATUS_STOPPED_BY_HALT" in word_case
+    assert "spu_interp.c" in word_case
+    assert "/* TODO spu:" not in word_case.split("# ---- fallthrough")[0]
+    assert "self.invalid_ops" in word_case
+    # diagnostics carry the classification counts
+    assert '"data_words"' in hle_overlays.SPU_LIFTER_REPORT_NEW
+    assert '"invalid_ops"' in hle_overlays.SPU_LIFTER_REPORT_NEW
+    # computed bi tail jumps: set membership + literal-target recovery + the
+    # fail-safe fallback that never skips code on an unrecovered jump
+    assert "bi_r0_jump" in hle_overlays.SPU_LIFTER_BIFAMILY_NEW
+    assert "work.extend(by_addr)" in hle_overlays.SPU_LIFTER_BIFAMILY_NEW
+    assert "def _computed_bi_target" in hle_overlays.SPU_LIFTER_BITARGET_NEW
+    # branches/calls to never-seeded PCs hand over to spu_indirect_branch
+    # (the extern-stub semantics) without fabricating function entries
+    for nm in ("CALLSTUB", "CONDSTUB", "UNCONDSTUB"):
+        stub = getattr(hle_overlays, f"SPU_LIFTER_{nm}_NEW")
+        assert "spu_indirect_branch" in stub
+        assert "func_starts" in stub
+
+
+def _spu_reach_fn():
+    import textwrap
+    import hle_overlays
+    src = hle_overlays.SPU_LIFTER_HELPER_NEW
+    assert src.count(hle_overlays.SPU_LIFTER_BIFAMILY_OLD) == 1
+    src = src.replace(hle_overlays.SPU_LIFTER_BIFAMILY_OLD,
+                      hle_overlays.SPU_LIFTER_BIFAMILY_NEW)
+    b2 = hle_overlays.SPU_LIFTER_BITARGET_NEW
+    b2 = b2[:b2.rindex("\n    @staticmethod")]
+    body = src[src.index("    def _reachable_addrs"):src.index("\n    @staticmethod")]
+    ns = {"LV2_RESUMING_STOPS": {0x100, 0x110, 0x111}}
+    exec(textwrap.dedent(body + b2.rstrip() + "\n"), ns)
+    return ns
+
+
+def test_spu_lifter_reachable_addrs_marks_unreachable_data():
+    """Words on no executed path are data; a reached `.word` stops the flow."""
+    ns = _spu_reach_fn()
+
+    class Insn:
+        def __init__(self, addr, mnemonic, operands="", raw=0):
+            self.addr, self.mnemonic, self.operands, self.raw = (
+                addr, mnemonic, operands, raw)
+
+    class Fake:
+        bi_r0_jump = set()
+        _computed_bi_target = staticmethod(ns["_computed_bi_target"])
+
+        @staticmethod
+        def _branch_target(insn):
+            if insn.mnemonic not in ("br", "brsl", "bra", "brasl",
+                                     "brz", "brnz", "brhz", "brhnz"):
+                return None
+            tok = insn.operands.split(",")[-1].strip()
+            return int(tok, 16) if tok.startswith("0x") else None
+
+    insns = [
+        Insn(0x00, "lnop"),
+        Insn(0x04, "br", "0x10"),
+        Insn(0x08, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x0C, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x10, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x14, "stop", "0x0"),
+    ]
+    reach = ns["_reachable_addrs"](Fake(), insns, 0x00, 0x18)
+    assert reach == {0x00, 0x04, 0x10}
+    # the `.word` reached via `br` stops the flow: stop at 0x14 is not reachable
+    # and the data words between the branch pair are classified as data
+    data = [i.addr for i in insns if i.addr not in reach]
+    assert data == [0x08, 0x0C, 0x14]
+
+    # a resuming stop falls through; a plain stop does not
+    insns = [Insn(0x00, "stop", "0x100", 0x100), Insn(0x04, "lnop")]
+    assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00, 0x04}
+    insns = [Insn(0x00, "stop", "0x0", 0x0), Insn(0x04, "lnop")]
+    assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00}
+
+    # a plain `bi` return ends the path
+    insns = [Insn(0x00, "bi", "$r3", 3), Insn(0x04, "lnop")]
+    assert ns["_reachable_addrs"](Fake(), insns, 0x00, 0x08) == {0x00}
+
+
+def test_spu_lifter_computed_bi_follows_literal_or_fails_safe():
+    """`ila $r0, <tgt> / bi $r0` is a tail jump to tgt; unknown targets must
+    never cause code to be skipped (fail-safe full reachability)."""
+    ns = _spu_reach_fn()
+
+    class Insn:
+        def __init__(self, addr, mnemonic, operands="", raw=0):
+            self.addr, self.mnemonic, self.operands, self.raw = (
+                addr, mnemonic, operands, raw)
+
+    class Fake:
+        bi_r0_jump = set()
+        _computed_bi_target = staticmethod(ns["_computed_bi_target"])
+
+        @staticmethod
+        def _branch_target(insn):
+            return None
+
+    # recoverable literal target: the data pool between is skipped, the target
+    # continues the flow
+    fake = Fake()
+    fake.bi_r0_jump = {0x04}
+    insns = [
+        Insn(0x00, "ila", "$r0, 0x10", 0x00),      # r0 = literal 0x10
+        Insn(0x04, "bi", "$r0", 0),                # computed tail jump
+        Insn(0x08, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x0C, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x10, "lnop", "", 0),
+    ]
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x14) == {0x00, 0x04, 0x10}
+
+    # unrecovered target (r0 loaded from memory): fail safe -- nothing skipped
+    fake = Fake()
+    fake.bi_r0_jump = {0x04}
+    insns = [
+        Insn(0x00, "lqd", "$r0, 0x10($sp)", 0x00),
+        Insn(0x04, "bi", "$r0", 0),
+        Insn(0x08, ".word", "0x0A0B0C0D", 0x0A0B0C0D),
+        Insn(0x0C, "lnop", "", 0),
+    ]
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x10) == {0x00, 0x04, 0x08, 0x0C}
+
+    # block boundary: an r0 writer before a stop does not classify the site
+    fake = Fake()
+    fake.bi_r0_jump = set()
+    insns = [
+        Insn(0x00, "ila", "$r0, 0x10", 0x00),
+        Insn(0x04, "stop", "0x0", 0),
+        Insn(0x08, "bi", "$r0", 0),
+    ]
+    # the stop itself executes (it is reachable) but nothing after it does
+    assert ns["_reachable_addrs"](fake, insns, 0x00, 0x0C) == {0x00, 0x04}
+
+
+def test_lifter_spr_tb_overlay_covers_tbl_encoding():
+    """mfspr TBL/TBU (268/269) must lift to the same clock mftb/mftbu use."""
+    import hle_overlays
+    new = hle_overlays.LIFTER_SPR_TB_NEW
+    assert 'if s in ("TBL", "268"):' in new
+    assert 'if s in ("TBU", "269"):' in new
+    assert "ctx->gpr[{g}] = ppu_timebase_now();" in new
+    assert "(ppu_timebase_now() >> 32)" in new
+    old, new_pair = hle_overlays.LIFTER_FILE_OVERLAYS[0].replacements[-1]
+    assert "if spr_field is None:" in old
+    assert "if spr_field is None:" in new_pair
+    # mtspr to the time base must stay an explicit unsupported marker (2
+    # occurrences in the new text) plus the shared fallback (1 more)
+    assert new_pair.count("unsupported SPR") == 3
+
+
+def test_unsupported_spr_operand_diagnostics_extract():
+    line = "        /* mfspr r3, 268: unsupported SPR -- no-op */;"
+    match = recompile_game.UNSUPPORTED_SPR_OPERANDS.search(line)
+    assert match is not None
+    assert match.group(1).strip() == "mfspr r3, 268"
+    assert recompile_game.UNSUPPORTED_SPR.search(line)
+
+
+def test_recomp_stats_merges_spr_operand_counters():
+    merged = recomp_stats._merge_operand_counters([
+        {"mfspr r3, 268": 3, "mfspr r4, 269": 1},
+        {"mfspr r3, 268": 2},
+        None,
+    ])
+    assert merged == {"mfspr r3, 268": 5, "mfspr r4, 269": 1}
+
+
+def test_runtime_hle_inventory_never_audits_net_placeholders(tmp_path):
+    """h_ok (CELL_OK under any name) can never satisfy a net import."""
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root)
+    net = root / "libs/network/sysNet.c"
+    content = net.read_text(encoding="utf-8")
+    # swap the real get_sockinfo shim for the placeholder target
+    content = content.replace("{ \"sys_net_get_sockinfo\", h_get_sockinfo },",
+                              "{ \"sys_net_get_sockinfo\", h_ok },")
+    net.write_text(content, encoding="utf-8")
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+
+def test_runtime_hle_inventory_fails_closed_on_unparsed_net_table(tmp_path):
+    root = tmp_path / "ps3recomp"
+    _write_sysprx_runtime_fixture(root)
+    net = root / "libs/network/sysNet.c"
+    content = net.read_text(encoding="utf-8")
+    content = content.replace('{ "shutdown", h_shutdown },',
+                              '{ "shutdown", dynamic_fn() },')
+    net.write_text(content, encoding="utf-8")
+    inventory = scan_sysprx_runtime_hle(root)
+    assert inventory.complete is False
+    assert inventory.nids == frozenset()
+
+
+def test_net_get_sockinfo_overlay_matches_sdk_contract():
+    import hle_overlays
+    new = hle_overlays.NET_IMPL_NEW
+    # SDK struct order (cell/libnet.h): s, proto, queues, local, remote, state
+    assert "sys_net_get_sockinfo" in new
+    assert "SYS_NET_STATE_ESTABLISHED" in new and "SYS_NET_STATE_LISTEN" in new
+    assert "vm_write32(e + 32, (uint32_t)state);" in new
+    assert "return written;" in new
+    # the -1 all-sockets sentinel from the SDK diagnostics wrapper
+    assert "(s == -1)" in new
+
+
+def test_md5_gate_uses_rap_password_semantics(tmp_path):
+    """«МД5» прошлой версии — пароль лицензии в hex-виде (просьба пользователя:
+    сверка точь-в-точь). Дайджест PKG — наблюдение, не ворота."""
+    blob = _build_pkg({
+        "PARAM.SFO": _build_sfo(CONTRAST_SFO),
+        "USRDIR/EBOOT.BIN": CONTRAST_EBOOT,
+    })
+    pkg = tmp_path / "t.pkg"
+    pkg.write_bytes(blob)
+    import hashlib
+    real_md5 = hashlib.md5(blob).hexdigest().upper()
+    password = "00112233445566778899AABBCCDDEEFF"   # тестовый пароль, не лицензия
+    expected = {
+        "title_id": "NPUB31364",
+        "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+        "pkg_size": len(blob),
+        "pkg_md5": password,
+    }
+    report = pka.analyze_pkg(pkg, expected=expected, want_md5=True, rap_hex=password)
+    assert report["verification"]["pkg_md5_ok"] is True
+    assert report["verification"]["pkg_md5_kind"] == "rap-password"
+    assert report["verification"]["pkg_file_md5"] == real_md5
+    assert not report["analysis_blockers"]
+    wrong = pka.analyze_pkg(pkg, expected=expected, want_md5=True,
+                            rap_hex="FF" * 16)
+    assert wrong["verification"]["pkg_md5_ok"] is False
+    assert any("пароль лицензии" in b for b in wrong["analysis_blockers"])
+    # без .rap — классическое сравнение дайджеста файла с эталоном
+    classic = pka.analyze_pkg(pkg, expected=expected, want_md5=True)
+    assert classic["verification"]["pkg_md5_ok"] is False
+    assert any("MD5 PKG" in b for b in classic["analysis_blockers"])
+    variant = pka.analyze_pkg(pkg, expected=expected, want_md5=True,
+                              rap_hex="FF" * 16, allow_md5_mismatch=True)
+    assert variant["analysis_blockers"] == []
+    assert variant["file_variant"]["digest_variant"] is True
+
+
+def _build_elf64_be_sections(sections):
+    """Tiny ELF64 BE with the given [(name_off, flags, addr, size)] sections."""
+    import struct
+    ehdr = bytearray(0x40)
+    ehdr[0:4] = b"\x7fELF"
+    ehdr[4] = 2      # ELFCLASS64
+    ehdr[5] = 2      # ELFDATA2MSB
+    ehdr[6] = 1
+    struct.pack_into(">H", ehdr, 0x10, 2)       # ET_EXEC
+    struct.pack_into(">H", ehdr, 0x12, 0x15)    # EM_PPC64
+    shoff = 0x40
+    shentsize = 0x40
+    struct.pack_into(">Q", ehdr, 0x28, shoff)
+    struct.pack_into(">H", ehdr, 0x3A, shentsize)
+    struct.pack_into(">H", ehdr, 0x3C, len(sections) + 1)  # + NULL section
+    blob = bytearray(ehdr)
+    null_sh = bytearray(shentsize)              # section 0: SHT_NULL
+    blob += null_sh
+    for name_off, flags, addr, size in sections:
+        sh = bytearray(shentsize)
+        struct.pack_into(">I", sh, 0x00, name_off)
+        struct.pack_into(">I", sh, 0x04, 1)     # SHT_PROGBITS
+        struct.pack_into(">Q", sh, 0x08, flags)
+        struct.pack_into(">Q", sh, 0x10, addr)
+        struct.pack_into(">Q", sh, 0x20, size)
+        blob += sh
+    return bytes(blob)
+
+
+def test_elf_exec_sections_end_prefers_sections_over_segments(tmp_path):
+    import recompile_game as rg
+    blob = _build_elf64_be_sections([
+        (7, 0x6, 0x10000, 0x1000),    # .text: ALLOC|EXECINSTR
+        (13, 0x2, 0x11000, 0x9000),   # .rodata: ALLOC (в R-X сегменте по ошибке)
+        (21, 0x4, 0x20000, 0x40),     # exec-хвост: конец искомой границы
+    ])
+    elf = tmp_path / "g.elf"
+    elf.write_bytes(blob)
+    assert rg._elf_exec_sections_end(elf) == 0x20040
+    no_sections = tmp_path / "s.elf"
+    no_sections.write_bytes(_build_elf64_be_sections([])[:0x40])
+    assert rg._elf_exec_sections_end(no_sections) is None
+    not_elf = tmp_path / "x.bin"
+    not_elf.write_bytes(b"MZ" + b"\x00" * 62)
+    assert rg._elf_exec_sections_end(not_elf) is None

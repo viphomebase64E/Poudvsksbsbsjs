@@ -1,0 +1,70 @@
+# Contrast CI: инструменты, тесты PKG-конвейера и синтаксис Java лаунчера.
+# Это НЕ сборка APK с игрой: полный цикл (recomp gate → libmain.so → APK)
+# подключается отдельным workflow после прохождения Этапа 2 (CONTRAST_STATUS.md).
+# Игровые файлы в артефакты/логи не попадают (D4).
+name: "Contrast CI (инструменты и синтаксис)"
+
+on:
+  push:
+    paths:
+      - "tools/**"
+      - "android-contrast/**"
+      - "config/contrast.json"
+      - "compat/contrast_profiles.json"
+      - "CONTRAST_*.md"
+      - ".github/workflows/contrast-ci.yml"
+  pull_request:
+    paths:
+      - "tools/**"
+      - "android-contrast/**"
+      - "config/contrast.json"
+      - "compat/contrast_profiles.json"
+      - "CONTRAST_*.md"
+      - ".github/workflows/contrast-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contrast-checks:
+    name: "Тесты PKG + синтаксис Java"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Зависимости
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pyyaml pycryptodome tree_sitter tree_sitter_java
+
+      - name: Unit-тесты инструментов (включая PKG Contrast)
+        run: python -m pytest tools/test_tools.py -q
+
+      - name: py_compile всех инструментов
+        run: python -m py_compile tools/*.py
+
+      - name: Синтаксис Java (android-contrast)
+        run: python tools/check_java_syntax.py android-contrast/app/src/main/java
+
+      - name: Валидация workflow YAML
+        run: |
+          python - <<'EOF'
+          import glob, sys, yaml
+          bad = 0
+          for path in glob.glob(".github/workflows/*.yml"):
+              try:
+                  with open(path, encoding="utf-8") as handle:
+                      yaml.safe_load(handle)
+                  print("OK", path)
+              except Exception as exc:
+                  bad += 1
+                  print("FAIL", path, exc)
+          sys.exit(1 if bad else 0)
+          EOF

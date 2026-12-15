@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ice Age 3 (ps3recomp) for Android: SDL3's SDLActivity around libmain.so.
+     The decrypted game goes in /sdcard/Android/data/kz.inurasi.iceage3/files
+     (adb push or a file manager; no storage permission needed).
+     hasFragileUserData: uninstalling asks whether to keep that folder. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    android:installLocation="internalOnly">
+    <!-- Vulkan is what renders: present on essentially all Android 14 Go
+         arm64 devices, but not marked required so the beta still installs
+         everywhere (the runner reports a failed backend init in the log). -->
+    <uses-feature android:name="android.hardware.vulkan.level" android:version="0" android:required="false" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:hasFragileUserData="true"
+        android:extractNativeLibs="false"
+        android:isGame="true"
+        android:appCategory="game"
+        android:theme="@style/AppTheme"
+        android:hardwareAccelerated="true">
+        <activity android:name=".LauncherActivity"
+            android:label="@string/app_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".IceAge3Activity"
+            android:label="@string/app_name"
+            android:alwaysRetainTaskState="true"
+            android:launchMode="singleInstance"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:preferMinimalPostProcessing="true"
+            android:exported="false" />
+
+        <!-- In-game "Export diagnostics (ZIP)": the zip written into files/
+             is shared through this provider (no storage permission). -->
+        <provider android:name=".DiagProvider"
+            android:authorities="kz.inurasi.iceage3.diag"
+            android:grantUriPermissions="true"
+            android:exported="false" />
+    </application>
+</manifest>

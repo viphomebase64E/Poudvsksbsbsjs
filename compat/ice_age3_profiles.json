@@ -1,0 +1,14 @@
+{
+  "profiles": [
+    {
+      "name": "russian-iso-pending-analysis",
+      "status": "pending-analysis",
+      "title_id": null,
+      "region": null,
+      "disc_version": null,
+      "eboot_sha256": null,
+      "modules": [],
+      "notes": "Заполняется после Этапа 1. Другие регионы (BLUS/BLES) не считать совместимыми без проверки кода и структуры модулей."
+    }
+  ]
+}

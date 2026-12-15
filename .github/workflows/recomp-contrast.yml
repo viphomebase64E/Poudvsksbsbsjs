@@ -1,0 +1,599 @@
+# Recompilation Contrast (PPU/SPU): PKG пользователя (NPUB31364) → Stage 1 →
+# строгий Stage 2 гейт. Вход — приватный secret CONTRAST_PKG_URL (прямой https
+# или MEGA, как D2): URL не коммитится и не вводится через открытые inputs.
+# Игровые файлы живут только во временном каталоге runner; в artifacts — только
+# JSON/Markdown-отчёты и списки хешей (D4). Гейт не ослабляется (D3/D15).
+name: "Recompilation Contrast (PPU/SPU)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pkg_url:
+        description: "Разовый канал до установки secret CONTRAST_PKG_URL (маскируется; secret предпочтителен, D12)"
+        required: false
+        default: ""
+      file_mode:
+        description: "эталон = строгий MD5 из config/contrast.json; вариант = идентичность строго (Title/Content ID/размер), иной MD5 фиксируется как наблюдение (B-017)"
+        required: false
+        default: "эталон"
+      rap_url:
+        description: "Ссылка на личный .rap пользователя для NPUB31364 (16 байт; маскируется; secret CONTRAST_RAP_URL предпочтителен)"
+        required: false
+        default: ""
+      rap_hex:
+        description: "Личный .rap как 32 hex-символа (маскируется; secret CONTRAST_RAP_HEX предпочтителен)"
+        required: false
+        default: ""
+  repository_dispatch:
+    types: [contrast-recomp]
+
+permissions:
+  contents: read
+
+env:
+  PS3RECOMP_REF: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
+  DECRYPT_TOOLS_REF: 50e2e9afcb0e0219146a7e19fd2d0c149b75bd45
+
+concurrency:
+  group: contrast-recomp-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recomp:
+    name: Анализ PKG и статический лифтинг
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout проекта
+        uses: actions/checkout@v7
+
+      - name: Источник ссылки на PKG (secret предпочтителен)
+        id: pkg-url
+        env:
+          SECRET_URL: ${{ secrets.CONTRAST_PKG_URL }}
+          INPUT_URL: ${{ inputs.pkg_url }}
+          PAYLOAD_URL: ${{ github.event.client_payload.pkg_url }}
+          SECRET_RAP_URL: ${{ secrets.CONTRAST_RAP_URL }}
+          INPUT_RAP_URL: ${{ inputs.rap_url }}
+          PAYLOAD_RAP_URL: ${{ github.event.client_payload.rap_url }}
+          SECRET_RAP_HEX: ${{ secrets.CONTRAST_RAP_HEX }}
+          INPUT_RAP_HEX: ${{ inputs.rap_hex }}
+          PAYLOAD_RAP_HEX: ${{ github.event.client_payload.rap_hex }}
+        run: |
+          for v in "$INPUT_URL" "$PAYLOAD_URL"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          if [ -n "$SECRET_URL" ]; then
+            echo "источник: secret CONTRAST_PKG_URL (D12)"
+            echo "::add-mask::$SECRET_URL"
+            echo "CONTRAST_PKG_URL=$SECRET_URL" >> "$GITHUB_ENV"
+          elif [ -n "$INPUT_URL" ]; then
+            echo "источник: разовый dispatch-input (до установки secret)"
+            echo "CONTRAST_PKG_URL=$INPUT_URL" >> "$GITHUB_ENV"
+          elif [ -n "$PAYLOAD_URL" ]; then
+            echo "источник: repository_dispatch payload (до установки secret)"
+            echo "CONTRAST_PKG_URL=$PAYLOAD_URL" >> "$GITHUB_ENV"
+          else
+            echo "::error::Нет ссылки на PKG: задайте GitHub Actions secret CONTRAST_PKG_URL (ваша ссылка на PKG Contrast; MEGA или https). Ссылка намеренно не хранится в публичном репозитории (D12)."
+            exit 2
+          fi
+          for v in "$INPUT_RAP_URL" "$PAYLOAD_RAP_URL" "$SECRET_RAP_HEX" "$INPUT_RAP_HEX" "$PAYLOAD_RAP_HEX"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          if [ -n "$SECRET_RAP_URL" ]; then
+            echo "источник .rap: secret CONTRAST_RAP_URL (личный файл лицензии пользователя)"
+            echo "::add-mask::$SECRET_RAP_URL"
+            echo "CONTRAST_RAP_URL=$SECRET_RAP_URL" >> "$GITHUB_ENV"
+          elif [ -n "$INPUT_RAP_URL" ]; then
+            echo "источник .rap: разовый dispatch-input (личный файл лицензии пользователя)"
+            echo "CONTRAST_RAP_URL=$INPUT_RAP_URL" >> "$GITHUB_ENV"
+          elif [ -n "$PAYLOAD_RAP_URL" ]; then
+            echo "источник .rap: repository_dispatch payload"
+            echo "CONTRAST_RAP_URL=$PAYLOAD_RAP_URL" >> "$GITHUB_ENV"
+          elif [ -n "$SECRET_RAP_HEX" ]; then
+            echo "источник .rap: secret CONTRAST_RAP_HEX (hex-строка личной лицензии)"
+            echo "CONTRAST_RAP_HEX=$SECRET_RAP_HEX" >> "$GITHUB_ENV"
+          elif [ -n "$INPUT_RAP_HEX" ]; then
+            echo "источник .rap: разовый dispatch-input rap_hex"
+            echo "CONTRAST_RAP_HEX=$INPUT_RAP_HEX" >> "$GITHUB_ENV"
+          elif [ -n "$PAYLOAD_RAP_HEX" ]; then
+            echo "источник .rap: repository_dispatch payload rap_hex"
+            echo "CONTRAST_RAP_HEX=$PAYLOAD_RAP_HEX" >> "$GITHUB_ENV"
+          else
+            echo "::warning::.rap не предоставлен: продолжаем без него. Для сборок с free-лицензией (NPDRM type 3) он не нужен; для licence 2 (как у файла с CDN) понадобится secret CONTRAST_RAP_URL / CONTRAST_RAP_HEX или dispatch-input (личная лицензия пользователя, 16 байт; никогда не попадает в Git/APK/артефакты, D4)."
+          fi
+
+      - name: Проверка формата ссылки без сетевого обращения
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          url = os.environ.get("CONTRAST_PKG_URL", "")
+          if not url.startswith(("https://", "http://")):
+              print("::error::CONTRAST_PKG_URL должен начинаться с https:// или http://")
+              sys.exit(2)
+          if url.startswith("http://"):
+              print("::warning::Ссылка без TLS (http). Целостность содержимого подтверждается обязательным MD5-гейтом (NPUB31364), маскирование ссылки сохраняется.")
+          if any(ch.isspace() for ch in url):
+              print("::error::CONTRAST_PKG_URL не должен содержать пробелов")
+              sys.exit(2)
+          kind = "MEGA" if ("mega.nz" in url or "mega.co.nz" in url) else "прямой URL"
+          print(f"формат ссылки PKG принят ({kind})")
+          rap = os.environ.get("CONTRAST_RAP_URL", "")
+          if rap:
+              if not rap.startswith(("https://", "http://")) or any(ch.isspace() for ch in rap):
+                  print("::error::CONTRAST_RAP_URL должен быть http(s)-URL без пробелов")
+                  sys.exit(2)
+              print("формат ссылки .rap принят")
+          else:
+              print("::warning::.rap не передан — допустимо для free-лицензии")
+          PY
+
+      - name: Checkout ps3recomp (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: sp00nznet/ps3recomp
+          ref: ${{ env.PS3RECOMP_REF }}
+          path: deps/ps3recomp
+
+      - name: Checkout MIT SELF-инструментов (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: timboat/demons-souls-recomp
+          ref: ${{ env.DECRYPT_TOOLS_REF }}
+          path: deps/demons-souls-recomp
+
+      - name: Python и зависимости
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: deps/ps3recomp/requirements.txt
+
+      - name: Установка Python-пакетов
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deps/ps3recomp/requirements.txt
+          python -m pip install pycryptodome
+          # Изолированный venv для MEGA-клиента (нужен только MEGA-ссылкам).
+          python -m venv "$RUNNER_TEMP/mega-venv"
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install "mega.py==1.0.8"
+          # mega.py pins tenacity<6, чья asyncio.coroutine удалена в Python 3.11+.
+          "$RUNNER_TEMP/mega-venv/bin/python" -m pip install --no-deps "tenacity==9.2.1"
+
+      - name: Подготовка временного каталога
+        run: |
+          umask 077
+          echo "RUN_DIR=$RUNNER_TEMP/contrast-recomp-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/contrast-recomp-$GITHUB_RUN_ID"
+
+      - name: Загрузка PKG пользователя
+        run: |
+          umask 077
+          mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp" "$RUN_DIR/logs"
+          case "$CONTRAST_PKG_URL" in
+            *mega.nz*|*mega.co.nz*)
+              TMPDIR="$RUN_DIR/tmp" "$RUNNER_TEMP/mega-venv/bin/python" tools/mega_download.py \
+                --url "$CONTRAST_PKG_URL" --out "$RUN_DIR/game" --filename "contrast.pkg"
+              ;;
+            *)
+              echo "прямая загрузка https (curl, без вывода URL)"
+              curl -fL --retry 3 --retry-delay 5 --silent --show-error \
+                -o "$RUN_DIR/game/contrast.pkg" "$CONTRAST_PKG_URL"
+              ;;
+          esac
+          PKG_FILES=("$RUN_DIR"/game/*.pkg)
+          if [ "${#PKG_FILES[@]}" -ne 1 ] || [ ! -s "${PKG_FILES[0]}" ]; then
+            echo "::error::PKG не загрузился (файл отсутствует или пуст). Проверьте, что ссылка живая."
+            exit 2
+          fi
+          PKG_PATH="${PKG_FILES[0]}"; export PKG_PATH
+          python3 - <<'PY'
+          import os
+          p = os.environ["PKG_PATH"]
+          size = os.path.getsize(p)
+          with open(p, "rb") as f:
+              head = f.read(16)
+          magic_ok = head[:4] == b"\x7fPKG"
+          level = "notice" if magic_ok else "error"
+          print(f"::{level}::загружено {size} байт; первые байты: {head.hex()}; магия PKG: {'да' if magic_ok else 'НЕТ'}")
+          if not magic_ok or size < 0xC0:
+              raise SystemExit(2)
+          PY
+          if [ -n "$CONTRAST_RAP_URL" ]; then
+            curl -fL --retry 3 --retry-delay 5 --silent --show-error \
+              -o "$RUN_DIR/game/contrast.rap" "$CONTRAST_RAP_URL"
+          elif [ -n "$CONTRAST_RAP_HEX" ]; then
+            printf '%s' "$CONTRAST_RAP_HEX" > "$RUN_DIR/game/contrast.rap.hex"
+          fi
+          if [ -f "$RUN_DIR/game/contrast.rap" ] || [ -f "$RUN_DIR/game/contrast.rap.hex" ]; then
+          python3 - <<'PY'
+          import os, sys
+          root = os.path.join(os.environ["RUN_DIR"], "game")
+          p = os.path.join(root, "contrast.rap")
+          hexpath = os.path.join(root, "contrast.rap.hex")
+          if os.path.exists(hexpath):
+              text = open(hexpath, encoding="ascii").read().strip()
+              try:
+                  data = bytes.fromhex(text)
+              except ValueError:
+                  print("::error::.rap (hex): ожидается ровно 32 hex-символа")
+                  sys.exit(2)
+              if len(data) != 16:
+                  print(f"::error::.rap (hex): ожидается 16 байт, получено {len(data)}")
+                  sys.exit(2)
+              open(p, "wb").write(data)
+              os.unlink(hexpath)
+          size = os.path.getsize(p) if os.path.exists(p) else -1
+          if size != 16:
+              print(f"::error::.rap пользователя: ожидается ровно 16 байт, получено {size}")
+              sys.exit(2)
+          print("::notice::личный .rap принят (16 байт; содержимое и хеш не логируются)")
+          PY
+          else
+            echo "::notice::.rap не запрашивался — free-лицензионный путь"
+          fi
+
+      - name: Анализ PKG (Этап 1)
+        id: pkg
+        env:
+          FILE_MODE: ${{ inputs.file_mode }}
+        run: |
+          shopt -s nullglob
+          MODE="${FILE_MODE:-эталон}"
+          MODE_FLAG=""
+          if [ "$MODE" = "вариант" ]; then MODE_FLAG="--allow-md5-mismatch"; fi
+          echo "режим проверки файла: $MODE"
+          PKG_FILES=("$RUN_DIR"/game/*.pkg)
+          if [ "${#PKG_FILES[@]}" -ne 1 ]; then
+            echo "Ожидался ровно один PKG; найдено: ${#PKG_FILES[@]}"
+            exit 2
+          fi
+          set +e
+          RAP_FLAG=""
+          if [ -f "$RUN_DIR/game/contrast.rap" ]; then RAP_FLAG="--rap $RUN_DIR/game/contrast.rap"; fi
+          python tools/pkg_analyzer.py "${PKG_FILES[0]}" \
+            --expect-config config/contrast.json \
+            $RAP_FLAG \
+            --md5 \
+            --out docs/PKG_ANALYSIS.md \
+            --json-out pkg-report.json \
+            --extract-dir "$RUN_DIR/extracted" \
+            --extract-all $MODE_FLAG 2>&1 | tee "$RUN_DIR/logs/stage1.log"
+          st=${PIPESTATUS[0]}
+          set -e
+          if [ $st -ne 0 ]; then
+            echo "::error::Этап 1 завершился кодом $st; хвост вывода:"
+            tail -n 8 "$RUN_DIR/logs/stage1.log" | sed 's/^/::error::/'
+            exit $st
+          fi
+          cat docs/PKG_ANALYSIS.md
+          python3 - <<'PY'
+          import json
+          rep = json.load(open("pkg-report.json"))
+          rep = rep[0] if isinstance(rep, list) else rep
+          fv = rep.get("file_variant")
+          if fv:
+              print("::warning::Файл-вариант: идентичность подтверждена, MD5 %s != эталону %s (наблюдение зафиксировано, эталон в config не изменён)" % (fv["actual_md5"], fv["expected_md5"]))
+          PY
+      - name: "SHA-256 банков USRDIR (эталон целостности данных устройства)"
+        if: steps.pkg.outcome == 'success'
+        run: |
+          umask 077
+          USRDIR=$(find "$RUN_DIR/extracted" -type d -name USRDIR | head -1)
+          if [ -z "$USRDIR" ]; then
+            USRDIR=$(dirname "$(find "$RUN_DIR/extracted" -type f -name EBOOT.BIN | head -1)")
+          fi
+          if [ -z "$USRDIR" ] || [ ! -d "$USRDIR" ]; then
+            echo "::warning::USRDIR не найден в извлечённом PKG — хэш-список пропущен"
+            exit 0
+          fi
+          echo "USRDIR: $USRDIR"
+          LIST="$RUN_DIR/contrast-bank-sha256.txt"
+          USRDIR="$USRDIR" LIST="$LIST" python3 - <<'PY'
+          import hashlib, os
+          root = os.environ['USRDIR']
+          rows = []
+          for dp, _, fns in os.walk(root):
+              for fn in fns:
+                  p = os.path.join(dp, fn)
+                  rel = os.path.relpath(p, root).replace('\\', '/')
+                  h = hashlib.sha256()
+                  with open(p, 'rb') as f:
+                      for chunk in iter(lambda: f.read(1 << 22), b''):
+                          h.update(chunk)
+                  rows.append((rel, os.path.getsize(p), h.hexdigest()))
+          rows.sort()
+          with open(os.environ['LIST'], 'w', encoding='utf-8') as f:
+              for rel, size, dig in rows:
+                  f.write(f"{dig}  {size:>12}  {rel}\n")
+          print(f"hashed {len(rows)} files under USRDIR")
+          PY
+          echo "Файлов: $(wc -l < "$LIST")"
+          head -50 "$LIST"
+          cp "$LIST" "$GITHUB_WORKSPACE/contrast-bank-sha256.txt"
+          # Список дублируется в check-аннотации (blob-хост недоступен из песочницы).
+          LIST="$LIST" USRDIR="$USRDIR" python3 - <<'PY'
+          import os
+          rows = open(os.environ['LIST'], encoding='utf-8').read().strip().splitlines()
+          def emit(title, text):
+              msg = text.replace(chr(37), '%25').replace(chr(13), '%0D').replace(chr(10), '%0A')
+              print("::notice title={}::{}".format(title, msg))
+          emit("PKG hash diag", "rows={} bytes={} usrdir={}".format(
+              len(rows), os.path.getsize(os.environ['LIST']), os.environ['USRDIR']))
+          chunks, cur = [], ''
+          for r in rows:
+              if len(cur) + len(r) + 1 > 900:
+                  chunks.append(cur); cur = ''
+              cur += r + chr(10)
+          if cur.strip():
+              chunks.append(cur)
+          for i, c in enumerate(chunks, 1):
+              emit("PKG bank hashes {}/{}".format(i, len(chunks)), c)
+          PY
+
+      - name: Проверка SELF-дешифратора и NPDRM-модуля (MIT, по фиксациям)
+        if: steps.pkg.outcome == 'success'
+        run: |
+          curl -fsSL -o deps/demons-souls-recomp/tools/rap2rifkey.py \
+            "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18552d5229b1f3b342424ce1ca98e898a2/base/infamous2-lle/tools/rap2rifkey.py"
+          curl -fsSL -o "$RUNNER_TEMP/key_vault.h" \
+            "https://raw.githubusercontent.com/RPCS3/rpcs3/4e688e77212368e439317dfe913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import re, sys
+          text = open(sys.argv[1] + "/key_vault.h", encoding="utf-8").read()
+          m = re.search(r"RAP_KEY\[0x10\]\s*=\s*\{([^}]*)\}", text)
+          nums = re.findall(r"0x([0-9A-Fa-f]{2})", m.group(1))
+          assert len(nums) == 16, nums
+          open(sys.argv[1] + "/rap_key.hex", "w").write("".join(nums))
+          PY
+          PS3_RAP_KEY=$(cat "$RUNNER_TEMP/rap_key.hex")
+          export PS3_RAP_KEY
+          echo "::add-mask::$PS3_RAP_KEY"
+          echo "PS3_RAP_KEY=$PS3_RAP_KEY" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import hashlib, os, sys
+          sys.path.insert(0, "deps/demons-souls-recomp/tools")
+          import rap2rifkey
+          k = bytes.fromhex(os.environ["PS3_RAP_KEY"])
+          assert hashlib.sha256(k).hexdigest() == rap2rifkey.RAP_KEY_SHA256, "RAP_KEY SHA-256 не совпал"
+          print("::notice::rap2rifkey.py установлен (SamiEnazi/infamous2-port@bb088e18, MIT); RAP_KEY сверен по SHA-256 (RPCS3/rpcs3@4e688e77)")
+          PY
+          python deps/demons-souls-recomp/tools/decrypt_self.py --selftest
+
+      - name: Получение SELF-ключей во временный каталог runner
+        if: steps.pkg.outcome == 'success'
+        run: |
+          umask 077
+          python deps/demons-souls-recomp/tools/fetch_keys.py \
+            --out "$RUNNER_TEMP/contrast-self-keys.txt"
+          chmod 600 "$RUNNER_TEMP/contrast-self-keys.txt"
+
+      - name: Лифтинг PPU/SPU (Этап 2)
+        if: steps.pkg.outcome == 'success'
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python tools/recompile_game.py \
+            --iso-report pkg-report.json \
+            --extract-dir "$RUN_DIR/extracted" \
+            --ps3recomp deps/ps3recomp \
+            --unfself-tool deps/ps3recomp/tools/unfself.py \
+            --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py \
+            --keys "$RUNNER_TEMP/contrast-self-keys.txt" \
+            $([ -f "$RUN_DIR/game/contrast.rap" ] && echo "--rap $RUN_DIR/game/contrast.rap") \
+            --out "$RUN_DIR/recompiled" \
+            --jobs 2 2>&1 | tee "$RUN_DIR/recomp-console.log"
+
+      - name: Хвост консоли лифтинга в аннотации (диагностика сбоя)
+        if: failure()
+        run: |
+          msg=$(tail -n 60 "$RUN_DIR/recomp-console.log" 2>/dev/null | cut -c1-100 | tr '\n' '|' | cut -c1-3800)
+          if [ -n "$msg" ]; then
+            printf '::error title=Лифтинг Этап 2: последние строки консоли::%s\n' "$msg"
+          fi
+          oom=$(sudo dmesg 2>/dev/null | grep -iE "out of memory|oom-killer|killed process" | tail -3 | cut -c1-100 | tr '\n' '|')
+          if [ -n "$oom" ]; then
+            printf '::error title=OOM-killer::%s\n' "$oom"
+          fi
+          for f in $(find "$RUN_DIR/recompiled" -name '*.log' 2>/dev/null | head -4); do
+            m=$(tail -n 8 "$f" | cut -c1-110 | tr '\n' '|' | cut -c1-1400)
+            if [ -n "$m" ]; then
+              printf '::error title=Лифтинг: %s::%s\n' "$(basename "$f")" "$m"
+            fi
+          done
+
+      - name: Статистика и строгий гейт
+        if: always()
+        run: |
+          RECOMP_DIR="${RUN_DIR:-$RUNNER_TEMP/contrast-recomp-$GITHUB_RUN_ID}/recompiled"
+          python tools/recomp_stats.py \
+            --dir "$RECOMP_DIR" \
+            --out recomp-stats.json || true
+
+      - name: Копирование только JSON-отчёта в workspace
+        if: always()
+        run: |
+          if [ -n "${RUN_DIR:-}" ] && [ -f "$RUN_DIR/recompiled/recompile-manifest.json" ]; then
+            install -m 600 "$RUN_DIR/recompiled/recompile-manifest.json" \
+              "$GITHUB_WORKSPACE/recompile-manifest.json"
+          fi
+
+      - name: Загрузка только отчётов (без PKG, SELF, PRX или C/C++ игры)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: contrast-analysis-${{ github.run_id }}
+          path: |
+            docs/PKG_ANALYSIS.md
+            pkg-report.json
+            recomp-stats.json
+            recompile-manifest.json
+            contrast-bank-sha256.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Завершить workflow ошибкой, если строгий гейт не пройден
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path.cwd() / "tools"))
+          from recomp_diagnostics import (
+              format_opcode_family_detail_summaries,
+              format_unresolved_dependency_summaries,
+          )
+          try:
+              with open("recomp-stats.json", encoding="utf-8") as stream:
+                  stats = json.load(stream)
+          except (OSError, json.JSONDecodeError) as exc:
+              print(f"Нет валидного recomp-stats.json: {exc}")
+              sys.exit(1)
+          gate = stats.get("gate", {})
+          passed = gate.get("passed") is True
+
+          def escape(value):
+              return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")[:400]
+
+          reason = escape(gate.get("reason", "нет причины гейта"))
+          command = "notice" if passed else "error"
+          print(f"::{command} title=Strict Stage 2 gate::{reason}")
+          ppu = stats.get("ppu", {}) if isinstance(stats.get("ppu"), dict) else {}
+          spu = stats.get("spu", {}) if isinstance(stats.get("spu"), dict) else {}
+          print("::notice title=PPU lifting evidence::"
+                f"functions={ppu.get('functions_emitted', 0)}/{ppu.get('functions_found', 0)}; "
+                f"missing={ppu.get('missing_functions', 0)}; failed_modules={ppu.get('failed_modules', 0)}; "
+                f"TODO={ppu.get('unsupported_instructions', 0)}")
+          spr_ops = ppu.get("unsupported_spr_operands", {})
+          if spr_ops:
+              print("::notice title=Unsupported SPR operands::"
+                    + escape(", ".join(f"{k} x{v}" for k, v in spr_ops.items())))
+          print("::notice title=SPU inventory::"
+                f"candidates={spu.get('candidates', 0)}; registered={spu.get('registered', 0)}; "
+                f"unsupported={spu.get('unsupported', 0)}; complete={spu.get('inventory_complete', False)}; "
+                f"no_candidates_confirmed={spu.get('no_candidates_confirmed', False)}")
+          for detail in (spu.get("program_details") or [])[:8]:
+              print("::notice title=SPU program::" + escape(str(detail)))
+          if not passed:
+              errors = stats.get("errors", [])
+              if isinstance(errors, list):
+                  for error in errors[:8]:
+                      print(f"::error title=Manifest blocker::{escape(error)}")
+              run_temp = Path(os.environ.get("RUNNER_TEMP", "."))
+              default_run = run_temp / f"contrast-recomp-{os.environ.get('GITHUB_RUN_ID', '')}"
+              manifest_path = Path(os.environ.get("RUN_DIR", str(default_run))) / \
+                  "recompiled" / "recompile-manifest.json"
+              try:
+                  manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError):
+                  manifest = {}
+              ppu_data = manifest.get("ppu", {}) if isinstance(manifest, dict) else {}
+              modules = ppu_data.get("modules", []) if isinstance(ppu_data, dict) else []
+              if isinstance(modules, list):
+                  for index, module in enumerate(modules):
+                      if not isinstance(module, dict):
+                          continue
+                      groups = module.get("unsupported_instruction_opcode_groups", {})
+                      if not isinstance(groups, dict) or not groups:
+                          continue
+                      pairs = [(name, count) for name, count in groups.items()
+                               if isinstance(name, str)
+                               and re.fullmatch(r"op[0-9A-F]{2}(?:_(?:vx|xo|sub|ds)[0-9A-F]{1,3})?", name)
+                               and isinstance(count, int) and not isinstance(count, bool) and count > 0]
+                      pairs.sort(key=lambda item: (-item[1], item[0]))
+                      summary = ",".join(f"{name}:{count}" for name, count in pairs[:12])
+                      label = escape(module.get("kind", f"module-{index + 1}"))[:64]
+                      encoded = module.get("unsupported_instruction_encoded_count", 0)
+                      total = module.get("unsupported_instruction_count", 0)
+                      print(f"::notice title=PPU TODO opcode groups::{label}; encoded={encoded}/{total}; {summary}")
+                      distinct = module.get("unsupported_instruction_distinct_encoding_count")
+                      zero = module.get("unsupported_instruction_zero_encoding_count")
+                      max_repeat = module.get(
+                          "unsupported_instruction_max_encoding_repeat_count")
+                      if all(isinstance(value, int) and not isinstance(value, bool)
+                             and value >= 0 for value in (distinct, zero, max_repeat)):
+                          print("::notice title=PPU TODO encoding shape::"
+                                f"{label}; distinct={distinct}; zero={zero}; max-repeat={max_repeat}")
+                      decoder = module.get("unsupported_instruction_reference_decoder")
+                      for family_summary in format_opcode_family_detail_summaries(module, label):
+                          print("::notice title=PPU TODO opcode family details::" + family_summary)
+                      reference_mnemonics = module.get(
+                          "unsupported_instruction_reference_mnemonics", {})
+                      if isinstance(reference_mnemonics, dict):
+                          safe_mnemonics = [
+                              (mnemonic, count) for mnemonic, count in reference_mnemonics.items()
+                              if isinstance(mnemonic, str) and mnemonic != "unrecognized"
+                              and re.fullmatch(r"[A-Za-z0-9_.+-]{1,32}", mnemonic)
+                              and isinstance(count, int) and not isinstance(count, bool) and count > 0]
+                          safe_mnemonics.sort(key=lambda item: (-item[1], item[0]))
+                          reference_summary = ",".join(
+                              f"{mnemonic}:{count}" for mnemonic, count in safe_mnemonics[:12])
+                          recognized = module.get(
+                              "unsupported_instruction_reference_decoded_count")
+                          unrecognized = module.get(
+                              "unsupported_instruction_reference_unrecognized_count")
+                          if not isinstance(decoder, str) or not decoder:
+                              reference_status = "decoder unavailable"
+                          else:
+                              if not isinstance(recognized, int) or isinstance(recognized, bool):
+                                  recognized = "unknown"
+                              if not isinstance(unrecognized, int) or isinstance(unrecognized, bool):
+                                  unrecognized = "unknown"
+                              reference_status = (
+                                  f"decoder={escape(decoder)}; recognized={recognized}/{encoded}; "
+                                  f"unrecognized={unrecognized}")
+                          print("::notice title=PPU TODO reference decode::"
+                                f"{label}; {reference_status}; top-mnemonics={reference_summary}")
+                      data_count = module.get("ppu_data_word_count")
+                      data_classifier = module.get("ppu_data_word_classifier")
+                      data_primaries = module.get("ppu_data_word_primaries", {})
+                      rpcs3_invalid = module.get("unsupported_instruction_rpcs3_invalid_count")
+                      if isinstance(data_count, int) and not isinstance(data_count, bool) and data_count > 0:
+                          primary_summary = ",".join(
+                              f"{name}:{count}" for name, count in list(data_primaries.items())[:8]
+                              if isinstance(name, str) and isinstance(count, int)
+                              and not isinstance(count, bool) and count > 0) \
+                              if isinstance(data_primaries, dict) else ""
+                          print("::notice title=PPU ppu-data classification::"
+                                f"{label}; demoted={data_count}; "
+                                f"classifier={escape(str(data_classifier))}; "
+                                f"primaries={primary_summary}; "
+                                f"rpcs3-invalid-residual={rpcs3_invalid}")
+              hle = manifest.get("hle", {}) if isinstance(manifest, dict) else {}
+              unresolved = hle.get("unresolved_nids_sample", []) if isinstance(hle, dict) else []
+              nids = sorted({nid.upper() for nid in unresolved
+                             if isinstance(nid, str) and re.fullmatch(r"[0-9A-Fa-f]{8}", nid)})
+              reported_missing = stats.get("hle", {}).get("imports_without_handler", "unknown")
+              known_registered = hle.get("known_registered_handler_count", "unknown")
+              generated_registered = hle.get("generated_handler_count", "unknown")
+              runtime_audited = hle.get("audited_runtime_context_handler_count", "unknown")
+              runtime_source_count = hle.get("runtime_context_registration_count", "unknown")
+              runtime_source_complete = hle.get("runtime_context_inventory_complete", False)
+              print(f"::notice title=HLE NID inventory::known registered handlers={known_registered}; "
+                    f"generated={generated_registered}; audited runtime context={runtime_audited}/"
+                    f"{runtime_source_count}; source complete={runtime_source_complete}; "
+                    f"unresolved imports={reported_missing}; candidate NIDs in sample={len(nids)}")
+              dependencies = manifest.get("dependencies", {}) if isinstance(manifest, dict) else {}
+              edges = dependencies.get("edges", []) if isinstance(dependencies, dict) else []
+              unresolved_edges = sorted({
+                  f"{re.sub(r'[^A-Za-z0-9_.-]', '?', edge['library'])[:64]}:{edge['nid']}"
+                  for edge in edges if isinstance(edge, dict) and edge.get("status") == "unresolved"
+                  and isinstance(edge.get("library"), str)
+                  and isinstance(edge.get("nid"), str)
+                  and re.fullmatch(r"[0-9A-Fa-f]{8}", edge["nid"])
+              })
+              print(f"::notice title=PPU dependency inventory::edges={len(edges)}; "
+                    f"unresolved dependencies={len(unresolved_edges)}")
+              for summary in format_unresolved_dependency_summaries(edges):
+                  print("::error title=Unresolved PPU dependencies::" + summary)
+          sys.exit(0 if passed else 1)
+          PY
+
+      - name: Удаление игровых бинарников и ключей с runner
+        if: always()
+        run: |
+          if [ -n "${RUN_DIR:-}" ]; then
+            rm -rf -- "$RUN_DIR"
+          fi
+          rm -f -- "$RUNNER_TEMP/contrast-self-keys.txt"
+          rm -rf -- "$RUNNER_TEMP/mega-venv"
