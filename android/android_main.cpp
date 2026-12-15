@@ -38,6 +38,7 @@
 #include <string>
 
 int game_main(int argc, char** argv);
+extern "C" void ia3_host_glue_set_dirs(const char* data_dir, const char* native_lib_dir);
 
 #define TAG "IceAge3"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -328,6 +329,10 @@ extern "C" int SDL_main(int argc, char** argv)
     }
     const std::string F = ext;
     s_capture_dir = F;
+    /* D22: the runtime's host-app hooks (dod3_host_glue.c) answer with the
+     * app's folders -- the data dir is where a custom-driver package would
+     * live under drivers/<name>/ if RSX_VULKAN_DRIVER is ever set. */
+    ia3_host_glue_set_dirs(ext, NULL);
 
     const std::string logs = F + "/logs";
     mkdirs(F); mkdirs(logs);

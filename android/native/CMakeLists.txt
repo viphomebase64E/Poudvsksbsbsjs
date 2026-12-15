@@ -129,6 +129,7 @@ if(ANDROID)
         main.cpp
         stubs.cpp
         port_extension.cpp
+        dod3_host_glue.c   # D22: runtime's host-app hooks (custom driver/SGSR2: none)
         ${PS3RECOMP_SCAFFOLD}
         ${HLE_NID_TABLE}
         ${RECOMP_SOURCES}
