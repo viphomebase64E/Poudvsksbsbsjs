@@ -76,6 +76,58 @@ public final class PkgInstaller {
                 "exdata/" + ContrastGame.CONTENT_ID + ".rifkey");
     }
 
+    /** Сохранённый .rap владельца: files/exdata/<content id>.rap (16 сырых байт). */
+    public static File rapFile(File gameDir) {
+        return new File(gameDir.getParentFile(),
+                "exdata/" + ContrastGame.CONTENT_ID + ".rap");
+    }
+
+    private static byte[] readRapBytes(File f) {
+        if (f == null || !f.isFile() || f.length() != 16) return null;
+        try {
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            try {
+                byte[] buf = new byte[16];
+                int n = 0, got;
+                while (n < 16 && (got = in.read(buf, n, 16 - n)) > 0) n += got;
+                return n == 16 ? buf : null;
+            } finally {
+                in.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * D23: синхронная гарантия RIF-ключа ДО старта libmain (блокирующая, мгновенная).
+     *
+     * Контраст умирал чёрным экраном именно здесь: ключ сводился асинхронно и
+     * только из PLAY лаунчера, а старт напрямую (недавние/повтор) шёл в слепую —
+     * EDAT-слой честно отказывал, игра читала шифротекст как конфиг и падала на
+     * собственном OOM-гарде. Теперь старт игры сам доводит ключ из сохранённого
+     * .rap (тот же rap_to_rif, только ключ владельца, D17). Возвращает null,
+     * если ключ на месте; иначе — причину для показа пользователю.
+     */
+    public static String ensureRifkeyBlocking(File gameDir) {
+        try {
+            File out = rifkeyFile(gameDir);
+            if (out.isFile() && out.length() == 16) return null;
+            byte[] rap = readRapBytes(rapFile(gameDir));
+            if (rap == null) {
+                return "нет пароля (RAP): откройте лаунчер, нажмите PLAY "
+                        + "и введите пароль — файл .rap вашей лицензии";
+            }
+            //noinspection ResultOfMethodCallIgnored
+            out.getParentFile().mkdirs();
+            int rc = writeRifkeyFile(ContrastGame.SELF_KEYS_TEXT, rap,
+                    out.getAbsolutePath());
+            return rc == 0 ? null : "не удалось вывести RIF-ключ (код " + rc + ")";
+        } catch (Throwable t) {
+            return "ошибка RIF-ключа: " + t.getMessage();
+        }
+    }
+
     /** D21: гарантировать RIF-ключ для EDAT-файлов игры (идемпотентно). */
     public static void ensureRifkeyAsync(final File gameDir, final byte[] rap,
                                          final Listener listener) {

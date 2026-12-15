@@ -357,14 +357,21 @@ extern "C" int SDL_main(int argc, char** argv)
     // D21: личный RIF-ключ владельца (files/exdata/*.rifkey, 16 сырых байт)
     // нужен слою EDAT ($PS3_RIF_KEY = 32 hex) для EDAT лицензии 1/2 игры.
     // Лаунчер выводит его из того же .rap, что и D8 (только ключ владельца).
+    // D23: scan exdata/ AND game/exdata/, and report on stderr whether a key
+    // is present (LOGI never reaches run logs - the black-screen debugging
+    // depended on this line). No key: EDAT stays fail-closed and refuses the
+    // files outright instead of serving ciphertext (D23).
     {
-        DIR* dx = opendir((F + "/exdata").c_str());
-        if (dx) {
+        std::string found;
+        const char* kDirs[] = { "exdata", "game/exdata" };
+        for (const char* dir : kDirs) {
+            DIR* dx = opendir((F + "/" + dir).c_str());
+            if (!dx) continue;
             struct dirent* e;
             while ((e = readdir(dx)) != nullptr) {
                 size_t n = strlen(e->d_name);
                 if (n < 7 || strcmp(e->d_name + n - 7, ".rifkey") != 0) continue;
-                std::string rp = F + "/exdata/" + e->d_name;
+                std::string rp = F + "/" + dir + "/" + e->d_name;
                 FILE* rf = fopen(rp.c_str(), "rb");
                 if (!rf) continue;
                 unsigned char buf[16];
@@ -374,11 +381,21 @@ extern "C" int SDL_main(int argc, char** argv)
                 char hex[33];
                 for (int i = 0; i < 16; i++) snprintf(hex + i * 2, 3, "%02x", buf[i]);
                 setenv("PS3_RIF_KEY", hex, 0);
-                LOGI("D21: RIF key loaded from exdata for the EDAT layer");
+                found = rp;
                 break;
             }
             closedir(dx);
+            if (!found.empty()) break;
         }
+        if (found.empty()) {
+            fprintf(stderr, "[D21] WARNING: no RIF key in exdata/ or game/exdata/\n"
+                            "[D21] EDAT files will refuse to open (fail-closed, D23) -\n"
+                            "[D21] enter the password (RAP) in the launcher (PLAY).\n");
+        } else {
+            fprintf(stderr, "[D21] RIF key loaded for the EDAT layer: %s\n",
+                    found.c_str());
+        }
+        fflush(stderr);
     }
 
     const std::string eboot = F + "/game/PS3_GAME/USRDIR/EBOOT.elf";

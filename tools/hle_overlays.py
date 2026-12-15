@@ -2408,11 +2408,11 @@ RUNTIME_SDK_SHA256 = {
         ("463546f9b063be0e7cf59d3987d984f6fa25fc75c6c2c403839d4e03cae30ae7",
          "fd8c1ed1acdbebd7b1ee02ccf9e7ed4a8ce873474cb5fd8d57ae57121036aa6b"),
     "runtime/ppu/ppu_sysprx.cpp":
-        ("f9b185e539bf05e0483fe7a0169631bcc29788555f83c3940acb9f1f09c59448",
+        ("1fc6b94928e73f9af6ac2d648b256eb28f2ee6133573373e36d3079a047df5c2",
          # patched пересчитан после слияния sysPrx-батча в replacements
          # (ран 49240029486: stale 6684290d... ломал NDK-сборку build_so.sh;
          # состав проверен локально: base 1fc6b949 + 3 замены -> fe109a87...)
-         "b659fbbb80a5def56279ae686e76315a91af4a3f8b6d3346c4bfae590e0f967f"),
+         "fe109a87645a6dd030552485ccc8b719f4461eaab7f7bdf7fc626e8bf7c06cab"),
     "libs/system/cellMsgDialog.c":
         ("da3b51c997b619bfeee5d63b742a3f2a401e55842c42d4399bbc169d49298fe6",
          "91981766f3ce5307e3d33c786894e2e60edf41bc2c8259a51cf21ed745ef8d4c"),
@@ -2653,13 +2653,7 @@ static vk_rect vk_window_fit(void)
     ),
 )
 
-# D22 rebase (runtime e0d1f93c): upstream subsumed the pre-rotation
-# ("unturned swap chain where the surface is turned") and the driver
-# pipeline cache (its shared cache lock and disk save). Their patch
-# series makes the old overlays above redundant -- the tree already
-# carries the fixes natively -- so they are not applied. Definitions
-# stay for reference.
-# (not applied) RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ROTATION_FILE_OVERLAY)
+RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ROTATION_FILE_OVERLAY)
 # ---------------------------------------------------------------------------
 # Android pre-rotation of the ENGINE's Vulkan present (the active Android
 # path: PS3RECOMP_VULKAN_ENGINE_SDL -> rsx_vulkan_engine.c, which includes
@@ -3034,25 +3028,13 @@ static VkQueue s_queue; static u32 s_qfam;
         ),
     ),
 )
-# D22 rebase (runtime e0d1f93c): upstream subsumed the pre-rotation
-# ("unturned swap chain where the surface is turned") and the driver
-# pipeline cache (its shared cache lock and disk save). Their patch
-# series makes the old overlays above redundant -- the tree already
-# carries the fixes natively -- so they are not applied. Definitions
-# stay for reference.
-# (not applied) RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_ROTATION_FILE_OVERLAY)
-# D22 rebase (runtime e0d1f93c): upstream subsumed the pre-rotation
-# ("unturned swap chain where the surface is turned") and the driver
-# pipeline cache (its shared cache lock and disk save). Their patch
-# series makes the old overlays above redundant -- the tree already
-# carries the fixes natively -- so they are not applied. Definitions
-# stay for reference.
-# (not applied) RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_PSOCACHE_FILE_OVERLAY)
+RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_ROTATION_FILE_OVERLAY)
+RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_PSOCACHE_FILE_OVERLAY)
 
 AUDIO_QUEUE_FILE_OVERLAY = FileOverlay(
     path="libs/audio/cellAudio.c",
-    base_sha256="045e8832fdd6d1bb1b1529045e46f4ef8bc18da538a41b7d35d424d31cbb0de0",
-    patched_sha256="b43d1504d04b9922c7c06a6838283f4a21d430b5df0f3e693a0cdfbbd3ffb1f4",
+    base_sha256="58b026308ed925e5a7894387b2fc2accaf66dd5b48579509625db708b5db6f52",
+    patched_sha256="d8f785bc80010a109cb4917044c5bef7d8a30933371e0d14366024df676a9e37",
     compile=False,   # compiled inside the runtime build; the sha check is the gate here
     replacements=(
         (
@@ -3137,8 +3119,8 @@ RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, AUDIO_QUEUE_FILE_
 
 SPU_TASKSYS_DIAG_FILE_OVERLAY = FileOverlay(
     path="runtime/spu/spu_channels.c",
-    base_sha256="90ad68632b02f0b2cadbaf2221e0ccfaf07104dfa51e2d31e85b7a4ef67dbf54",
-    patched_sha256="23decc3ec3be357162d6c852af0a96a12e803e42e8b1510b1bc50180ea6069ca",
+    base_sha256="267712893074a6eb80cbf9a31b0805af26178ef187b6ef29513d04d35d260657",
+    patched_sha256="997858f89f1bded33ab0445413f020771221736850f2bef6ea84842d72f73125",
     compile=False,
     replacements=(
         (
@@ -3155,8 +3137,8 @@ RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, SPU_TASKSYS_DIAG_
 # at close; recomp.yml hashes the ISO's own files as the reference side.
 SYS_FS_DIGEST_FILE_OVERLAY = FileOverlay(
     path="runtime/ppu/ppu_fs.cpp",
-    base_sha256="ac13f21ec5f84ca6834589f2fa0816909557352ea0321b987de8853cca9839f6",
-    patched_sha256="7a393a236d694fd54b11fbef2969eb7d06b5ad6a3eb40d42adda0ae3bb05b8fb",
+    base_sha256="dd16e7da6d6a1bb38bdb74abd0d180cb34c15b8fd737d3f032cd9901af662593",
+    patched_sha256="46a20b9f8642702ab4d46f7b7a5a6d3043fe8030b9a9b368c0a71785b32b5f33",
     compile=False,   # g++ -fsyntax-only clean (stub ppu_recomp.h); logic harness vs hashlib PASS
     replacements=(
         (
@@ -3302,14 +3284,14 @@ HLE_RUNTIME_SDK_SHA256 = {
         ("a688873af79988400a0b089ac120bc46a2ac4037a55555b88de6124ff8b526cd",
          "3cba620b7f83c20778b894c35d3f9bf89d6da88055c9081ecedc8bbe3eb9f850"),
     "runtime/ppu/ppu_fs.cpp":
-        ("7a393a236d694fd54b11fbef2969eb7d06b5ad6a3eb40d42adda0ae3bb05b8fb",
-         "647babc8901a4c968fd8d3c72c879cfaad68356bb8d9ee4c1f217a9c2ae88f79"),
+        ("46a20b9f8642702ab4d46f7b7a5a6d3043fe8030b9a9b368c0a71785b32b5f33",
+         "bf3a4e661efa70c6f11104cc10e457a7bfa51e5edc94564c83d4bbeb3a979949"),
     "libs/system/cellSysutil.c":
         ("d79a7bb78bd25eaa83f9a2a0505f9dbce5d3e0363efc93e91e24afe260426d31",
          "cc6505939433331c5e7538ea4c10023c31d8e4538045c4c18b829a980a5bab23"),
     "runtime/ppu/ppu_sysprx.cpp":
-        ("b659fbbb80a5def56279ae686e76315a91af4a3f8b6d3346c4bfae590e0f967f",
-         "3a638d4148701d96836509f97090b7ad53c4cdbe9756b17accafaced64882860"),
+        ("fe109a87645a6dd030552485ccc8b719f4461eaab7f7bdf7fc626e8bf7c06cab",
+         "88212c0f4632cde730af71229fdcfcba2786529330375b6b4c88b678b6e34f4c"),
 }
 
 
@@ -3608,8 +3590,141 @@ CellGcmReportData* cellGcmGetReportDataAddressLocation(u32 index, u32 location)
         ),
     ),
 )
+
 HLE_RUNTIME_FILE_OVERLAYS = (*HLE_RUNTIME_FILE_OVERLAYS,
                              REPORTS_GUEST_WINDOW_FILE_OVERLAY)
+
+
+# D23: EDAT fail-closed (see DECISIONS.md). The resolve used to hand
+# back the raw file when decryption failed, and a title read ciphertext as
+# its data -- Contrast's black screen. Refuse instead; the open surfaces a
+# clean ENOENT. Three doors, one decryptor: cellFsOpen, cellFsSdataOpen and
+# sys_fs_open all honour the refusal.
+EDAT_FAILCLOSED_FILE_OVERLAY = FileOverlay(
+    path="libs/filesystem/edat.c",
+    base_sha256="c3bdbcd05ddbaffc8ee0e1fd390b8292d53e6ade3b86585e7037e6a5b2af2887",
+    patched_sha256="6e623ca5392f388ee7b77159a6fa568931cf655548b959af1376479251910982",
+    replacements=(
+        (
+"""    if ((size_t)snprintf(buf, cap, "%s.dec", host_path) >= cap) return host_path;
+""",
+"""    if ((size_t)snprintf(buf, cap, "%s.dec", host_path) >= cap) return NULL;
+""",
+        ),
+        (
+"""    unsigned char h[0x90];
+    FILE* f = fopen(host_path, "rb");
+    size_t n = f ? fread(h, 1, sizeof h, f) : 0;
+    if (f) fclose(f);
+    if (n == sizeof h && be64(h + 0x88) == 0) {
+        FILE* o = fopen(buf, "wb");
+        if (o) {
+            fclose(o);
+            fprintf(stderr, "[edat] %s: empty (size 0 in its header) -- served as an empty file\\n", host_path);
+            return buf;
+        }
+    }
+    return host_path;
+}
+""",
+"""    unsigned char h[0x90];
+    FILE* f = fopen(host_path, "rb");
+    size_t n = f ? fread(h, 1, sizeof h, f) : 0;
+    if (f) fclose(f);
+    if (n == sizeof h && be64(h + 0x88) == 0) {
+        FILE* o = fopen(buf, "wb");
+        if (o) {
+            fclose(o);
+            fprintf(stderr, "[edat] %s: empty (size 0 in its header) -- served as an empty file\\n", host_path);
+            return buf;
+        }
+    }
+    /* D23 (fail-closed): returning host_path here served the CIPHERTEXT as
+     * the file. Contrast read its encrypted COALESCED_INT.BIN that way,
+     * parsed noise as its config, allocated a garbage 589 MiB and exited on
+     * its own OOM guard -- a black loading screen and a silent death. The
+     * resolve now refuses (NULL) and the open path turns that into a clean
+     * ENOENT the title handles with its own error path. PS3_EDAT=0 stays
+     * the deliberate raw-read escape. */
+    fprintf(stderr, "[edat] %s: cannot be decrypted -- refusing to serve ciphertext\\n", host_path);
+    return NULL;
+}
+""",
+        ),
+    ),
+)
+PPU_FS_FAILCLOSED_FILE_OVERLAY = FileOverlay(
+    path="runtime/ppu/ppu_fs.cpp",
+    base_sha256="bf3a4e661efa70c6f11104cc10e457a7bfa51e5edc94564c83d4bbeb3a979949",
+    patched_sha256="9ac929776f057328c41e51dfa265a04e3652e7d70f0f2a1c8a854dac69b66341",
+    replacements=(
+        (
+"""    /* NPDRM: see the note in sys_fs.c -- an EDAT is decrypted once into a cache
+     * file and that is opened in its place. */
+    { char dec_path[1200];
+      const char* use = edat_resolve(hpath, dec_path, sizeof dec_path);
+      if (use != hpath) snprintf(hpath, sizeof hpath, "%s", use); }
+""",
+"""    /* NPDRM: see the note in sys_fs.c -- an EDAT is decrypted once into a cache
+     * file and that is opened in its place. */
+    { char dec_path[1200];
+      const char* use = edat_resolve(hpath, dec_path, sizeof dec_path);
+      if (!use) {
+          /* D23: fail CLOSED on an EDAT with no key -- never serve ciphertext. */
+          fprintf(stderr, "[fs] open REFUSED '%s' (EDAT cannot be decrypted; "
+                  "enter the password (RAP) in the launcher)\\n", gpath);
+          ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_ENOENT; return;
+      }
+      if (use != hpath) snprintf(hpath, sizeof hpath, "%s", use); }
+""",
+        ),
+        (
+"""     * cellFsOpen. One decryptor, reached from both doors. */
+    { char dec_path[1200];
+      const char* use = edat_resolve(hpath, dec_path, sizeof dec_path);
+      if (use != hpath) snprintf(hpath, sizeof hpath, "%s", use); }
+""",
+"""     * cellFsOpen. One decryptor, reached from both doors. */
+    { char dec_path[1200];
+      const char* use = edat_resolve(hpath, dec_path, sizeof dec_path);
+      if (!use) {
+          fprintf(stderr, "[fs] SdataOpen REFUSED '%s' (EDAT cannot be decrypted)\\n", gpath);
+          ctx->gpr[3] = (uint64_t)(int64_t)CELL_FS_ENOENT; return;
+      }
+      if (use != hpath) snprintf(hpath, sizeof hpath, "%s", use); }
+""",
+        ),
+    ),
+)
+SYS_FS_FAILCLOSED_FILE_OVERLAY = FileOverlay(
+    path="runtime/syscalls/sys_fs.c",
+    base_sha256="494ccdded8a819be8cdadbc94c886bdfcd80e85136ac99db3521b4053dda9253",
+    patched_sha256="fabd7fadb226bd2ecb400f8eb4e72ce46958e6321748864d12bface65545d70d",
+    replacements=(
+        (
+"""    { char dec_path[1200];
+      const char* use = edat_resolve(host_path, dec_path, sizeof dec_path);
+      if (use != host_path) snprintf(host_path, sizeof host_path, "%s", use); }
+""",
+"""    { char dec_path[1200];
+      const char* use = edat_resolve(host_path, dec_path, sizeof dec_path);
+      if (!use) {
+          /* D23: fail CLOSED on an EDAT with no key -- never serve ciphertext. */
+          fprintf(stderr, "[sys_fs] open REFUSED '%s' (EDAT cannot be decrypted)\\n", host_path);
+          return (int64_t)(int32_t)CELL_ENOENT;
+      }
+      if (use != host_path) snprintf(host_path, sizeof host_path, "%s", use); }
+""",
+        ),
+    ),
+)
+
+# A separate group, applied after HLE_RUNTIME: _apply_file_overlays validates
+# a whole group against the on-disk state before writing, so two overlays for
+# one path (ppu_fs.cpp) cannot share a group even in sequence.
+FAILCLOSED_FILE_OVERLAYS = (EDAT_FAILCLOSED_FILE_OVERLAY,
+                            PPU_FS_FAILCLOSED_FILE_OVERLAY,
+                            SYS_FS_FAILCLOSED_FILE_OVERLAY)
 
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
@@ -4315,6 +4430,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     # symbols). ppu_fs.cpp chains on RUNTIME_COMPAT, ppu_sysprx.cpp on
     # RUNTIME -- see HLE_RUNTIME_SDK_SHA256.
     _apply_file_overlays(root, HLE_RUNTIME_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4341,7 +4457,7 @@ def main() -> int:
             # ppu_sysprx.cpp: RUNTIME -> the registry definition).
             final_states = {}
             for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
-                            *HLE_RUNTIME_FILE_OVERLAYS):
+                            *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:

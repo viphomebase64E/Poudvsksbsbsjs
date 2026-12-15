@@ -291,3 +291,51 @@ eng_pso_cache) — «матчащиеся» репы ссылались на у�
 pytest 105/105; edat 11/11. Follow-up (D23): опция warm-up
 `rsx_warmup_set_blocking` (config/schema rsxWarmup) — требует rootfs/ini, после
 первого прогончика.
+
+## D23 (2026-12-15): чёрный экран убит по причине — fail-closed EDAT + RIF-ключ ДО старта;
+пин рантайма возвращён на базу Ice Age 3 (7c346c0a)
+
+**Отвергнут билд `contrast-beta-27a4c3612b`**: `27a4c36` (пин master e0d1f93c) —
+«Сенң портында қара экран әлі». Причина найдена по свежим логам (`$18775713466`,
+`$18775938732`), она ДВУХСЛОЙНАЯ и НЕ в рантайме:
+
+1. **Старт мимо лаунчера** (недавние приложений / повтор singleInstance, видно в
+   обоих `start 16:15:35` — одновременно с тапом PLAY): `ensureRifkeyAsync` не
+   успевал, а `ContrastActivity` стартовала без проверки → env `PS3_RIF_KEY`
+   пустой («none was supplied», **без** «is not 32 hex» = getenv вообще NULL).
+2. **`edat_resolve()` fail-open** (`libs/filesystem/edat.c:671`): при неудачной
+   расшифровке EDAT возвращал `host_path` → все три двери ФС (cellFsOpen,
+   cellFsSdataOpen, sys_fs_open) открывали ШИФРОТЕКСТ → UE3 читала
+   `COALESCED_INT.BIN.EDAT` как конфиг → `size=618164224 (589.527344 MiB)` →
+   собственный OOM-гард UE3 → тихий `sys_process_exit(0)` → чёрный экран. В логе
+   это `[fs] open ...COALESCED_INT.BIN.EDAT -> fd 5` после трёх «needs a RIF key».
+
+**D23 (fail-closed контракт)**:
+- `edat_resolve` при неудаче → NULL (был `host_path`); громкий лог
+  «cannot be decrypted — refusing to serve ciphertext»; исключения D21/D22
+  (PS3_EDAT=0; пустой файл DOD3 «где нечего декриптовать») сохранены.
+- Три двери ФС → `CELL_FS_ENOENT` (как нет файла): `ppu_fs.cpp` cellFsOpen +
+  cellFsSdataOpen (`use` → NULL), `sys_fs.c` sys_fs_open (`CELL_ENOENT`).
+  Игра получает честную ошибку файла вместо мусорного конфига — OOM-гард и
+  тихий exit исчезают.
+- **ContrastActivity.onCreate**: `PkgInstaller.ensureRifkeyBlocking` ДО
+  `super.onCreate` (загрузка libmain) — синхронный вывод ключа из сохранённого
+  `.rap` (тот же `rap_to_rif`, ключ владельца); нет пароля → Toast + лаунчер.
+  Старт напрямую больше не может пройти без ключа.
+- **android_main**: скан `exdata/` и `game/exdata/`, статус на stderr
+  (`[D21] RIF key loaded…` / `WARNING: no RIF key…`) — LOGI в run-логи не идёт.
+- **Пин рантайма = форк `7c346c0a`** (база рабочего порта Ice Age 3): D22-оверлей
+  отчётов подтверждён бинарно идентичным между деревьями; D23-оверлеи и 3
+  Vulkan-оверлея (пре-ротация/PSO) возвращены. Апгрейд на master e0d1f93c
+  (79 коммитов, D22) отложен до после игры (D24): функционально независим.
+
+**Оверлей-механика**: `_apply_file_overlays` валидирует группу против диска ДО
+записи — два оверлея на один файл не могут жить в одной группе (даже
+последовательно). D23 вынесен в `FAILCLOSED_FILE_OVERLAYS`, применяемый ПОСЛЕ
+`HLE_RUNTIME_FILE_OVERLAYS`. Верификация `--target android-runtime` на чистом
+fork-дереве: **33 файла подтверждены** (5+36+D22+D23).
+
+**Проверки**: pytest 105/105; edat 11/11 (харнесс требует существующий scratch-каталог);
+оверлеи 33/33 fail-closed. **Диагностика на устройстве**: искать
+`[edat] license type 2: using the supplied RIF key` (или новый
+«refusing to serve ciphertext») в `last_run_err.txt`.

@@ -46,3 +46,4 @@ SELECT GAME → PKG → PLAY». dod3-recomp = сосед по рантайму �
 - venv /tmp/contrast-venv (tree_sitter jdk4py pyyaml cmake ninja pytest).
 - Качество — приоритет №1; только ключи владельца (D21); pkg_md5=rap-password
   не менять; пошаговые dispatch-параметры — в DECISIONS.md/memory (A+B).
+- **(2026-12-15, вечер) `27a4c36` ОТВЕРГНУТ («қара экран әлі»); делать по образцу РАБОЧЕГО порта Ice Age 3 (github.com/INurasI/Mancjosgagah). D23: fail-closed EDAT (edat_resolve→NULL, 3 двери ФС→ENOENT), RIF-ключ ДО старта SDL (ContrastActivity, синхронно из .rap), stderr-статус; пин рантайма = форк 7c346c0a (база Ice Age 3). Сравнивать с любыми портами; качество №1.**

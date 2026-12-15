@@ -1,6 +1,7 @@
 package kz.inurasi.contrast;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.WindowManager;
@@ -25,6 +26,26 @@ public class ContrastActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // D23: RIF-ключ — ДО загрузки libmain. Без него EDAT-слой честно
+        // отказывается отдавать шифротекст (fail-closed), но лучше увести
+        // пользователя в лаунчер, где пароль (RAP) вводится, чем стартовать
+        // в слепую. Старт напрямую (недавние/повтор) — тот путь, на котором
+        // Contrast жил без ключа и умирал чёрным экраном.
+        try {
+            java.io.File files = getExternalFilesDir(null);
+            String rifError = PkgInstaller.ensureRifkeyBlocking(
+                    files == null ? null : new java.io.File(files, "game"));
+            if (rifError != null) {
+                android.widget.Toast.makeText(this, "Contrast: " + rifError,
+                        android.widget.Toast.LENGTH_LONG).show();
+                finish();
+                startActivity(new Intent(this, ContrastLauncherActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));
+                return;
+            }
+        } catch (Throwable ignored) {
+            // падать здесь нельзя; нативный слой всё равно fail-closed
+        }
         try {
             super.onCreate(savedInstanceState);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
