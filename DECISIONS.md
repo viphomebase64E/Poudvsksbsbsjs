@@ -573,7 +573,10 @@ back-end writes are 0x10000 apart.**
   (the log's flood), pinning the walk at `0x1C4` while the guest's `put`
   reached `0x334`.
 * Third: `[usercmd] #1 ... qid=0` -- a user command that fires before the
-  event queue exists is dropped (it is the guest's fill-progress notification).
+  ISR event queue exists is dropped on that path (`rsx_send_event` returns at
+  `!s_isr_qid`; the log's `[gcm-user] delivered` line is the separate HLE-pump
+  path, which did deliver). The event path is the guest's notification channel;
+  it must not depend on queue-creation order.
 
 Fixes (FAILCLOSED4, three files):
 1. `libs/video/rsx_commands.c`: the 0x1D70/0x1D74 releases write through
