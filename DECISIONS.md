@@ -591,3 +591,35 @@ Fixes (FAILCLOSED4, three files):
 
 Verified on a fresh clone of `7c346c0a`: the chain reproduces all three
 patched files byte-identically; 105/105 tool tests pass.
+
+## D31 — Ice Age 3 APK-ның UI қабатын қою (үстіңгі тапсырма)
+
+Қара экран жалғасқан соң пайдаланушы: «УПРАВЛЕНИЕ, фпс счетчик жоқ. Жай ғана
+Ice Age 3-тің APK-сын қолдан. Тек рекомпиляцияны ауыстыр» — яғни жұмыс
+істейтін Ice Age 3 қабатын алу, ойынды (рекомпиляцияны) ауыстыру. Тексеру
+растағаны: біздің android-contrast APK-да Ice Age 3 қабаты мүлде жоқ екен:
+
+* **TouchControls (экраннық геймпад + FPS санағы + статистика + диагностика)
+  жоқ** — Java оверлейі көшірілмеген. Native жағы (android_main.cpp,
+  `Java_kz_inurasi_iceage3_TouchControls_*`, cellPad port-0 host hook) libmain.so-да
+  бұрыннан бар: hook port 0-ді «байланысты» ұстайды, бірақ батырмалар ешқашан
+  түспеген — тач құрылғыда ойынға кірудің жалғыз жолы жоқ. «PRESS START» күйінде
+  ойын мәңгі күтеді деген гипотеза күшті (расталғаны: input жолы мүлде жоқ).
+* **ini сәйкессіздігі**: TouchControls тек `iceage3.ini` оқиды, ал контраст
+  лаунчері `contrast.ini`-ге жазады → FPS/прозрачность/батырма өлшемі
+  баптаулары оверлейге жетпеген.
+
+D31 (apk қабаты ғана, native өзгеріссіз):
+1. `kz.inurasi.iceage3.TouchControls` + `DiagProvider` android-contrast-ке
+   дәл көшірілді (пакет атауы сақталды — JNI символдары сәйкес келеді);
+   ini файлы бір жолмен `contrast.ini`-ге түзетілді (лаунчер мен
+   android_main.cpp оқитын файл).
+2. `ContrastActivity` TouchControls-ті SDL бетінің үстіне қояды
+   (IceAge3Activity схемасы), `onPause` → `releaseAll()`.
+3. Manifest-ке DiagProvider қосылды (authorities базовтықтай).
+
+ТЗ ағыны (APK → SELECT GAME → өз PKG → PLAY) сақталды; libmain.so дәл
+сол күйінде қалды («тек рекомпиляция ауыстыру»). Run #8-дегі қара экранға
+қатысты расталған фактілер: label-фикс жұмыс істеді (0x20010FF0, qid=1,
+10 flip), ойын EDAT-кэштерді жүктеп жатыр (fios әлі белсенді), бірақ батырма
+басу мүмкіндігі болмады.

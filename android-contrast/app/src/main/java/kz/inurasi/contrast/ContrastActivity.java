@@ -19,6 +19,12 @@ import org.libsdl.app.SDLActivity;
  */
 public class ContrastActivity extends SDLActivity {
 
+    /** Ice Age 3 APK-ның жұмыс істейтін UI қабаты: экраннық геймпад (port 0),
+     *  FPS санағы, RAM/разрешение статистикасы, диагностика. Native жағы
+     *  (android_main.cpp: Java_kz_inurasi_iceage3_TouchControls_*) libmain.so-да
+     *  бұрыннан бар — тек Java оверлейі жетіспеді. */
+    private kz.inurasi.iceage3.TouchControls touch;
+
     @Override
     protected String[] getLibraries() {
         return new String[]{"SDL3", "main"};
@@ -49,10 +55,24 @@ public class ContrastActivity extends SDLActivity {
         try {
             super.onCreate(savedInstanceState);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            // TouchControls-ті SDL бетінің үстіне қоямыз (IceAge3Activity-тегі
+            // дәл сол схема): экраннық геймпад, FPS санағы, статистика. Ойын
+            // батырманы күтсе де («PRESS START»), енді басуға болады.
+            touch = new kz.inurasi.iceage3.TouchControls(this);
+            FrameLayout root = (FrameLayout) findViewById(android.R.id.content);
+            root.addView(touch, new FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT));
         } catch (Throwable missingRuntime) {
             // Рантайм игры ещё не включён в сборку: без библиотек SDL падает.
             showRuntimeMissing(missingRuntime);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (touch != null) touch.releaseAll();   // кеткенде ештеңе басылмаған
     }
 
     private void showRuntimeMissing(Throwable cause) {
