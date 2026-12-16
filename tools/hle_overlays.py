@@ -3801,6 +3801,26 @@ FAILCLOSED2_FILE_OVERLAYS = (
     ),
 )
 
+# D29: a separate group again -- one overlay per path per group. Orphan
+# flip-marker recovery: a marker the FIFO walker consumed without
+# decoding (a dropped region -- the D28 run's 0x1C4 packet) is found by
+# the end-of-pass scan and the walker is rewound to it, so the flip it
+# requests runs after all. The fence push dedups re-walked regions.
+FAILCLOSED3_FILE_OVERLAYS = (
+    FileOverlay(
+        "libs/video/cellGcmSys.c",
+        base_sha256='946b31246e71f211c4fdde9a123da47d229d962d1db0456facb648cfa47fdd0b',
+        patched_sha256='41a98fc2c076a2fe539a77e0397026cac8937565056c129c22f29454546370b2',
+        replacements=(
+            ('            { static unsigned long long flips = 0; static int dbg = -1;\n              if (dbg < 0) dbg = getenv("GCM_FLIPCOUNT") ? 1 : 0;\n              ++flips;', '            { static unsigned long long flips = 0; static int dbg = -1;\n              if (dbg < 0) dbg = getenv("GCM_FLIPCOUNT") ? 1 : 0;\n              ++flips;\n              s_fea_seen[s_fea_seen_i++ & 31] = s_fifo_getoff;'),
+            ('/* D28: called by the flip heartbeat.', '/* D29: flip markers the walker decoded, by io offset (ring). A marker behind\n * get that is not in here was passed over without being seen -- dropped, not\n * walked -- and the flip it requests will never come. */\nstatic u32 s_fea_seen[32], s_fea_seen_i;\n\n/* Orphan flip-marker recovery, run at the end of every drain pass. The D28\n * run\'s stream proved a marker can sit in well-formed command data the walker\n * consumed without decoding (Contrast: its first frame\'s SetPrepareFlip word\n * at io 0x1C4, in a packet the walker dropped -- flipword stayed 1, req\n * stayed 1, and the title polled for that flip for the rest of the run while\n * main sat in join(FlipPump)). Scan what has been consumed for exactly such\n * a marker and rewind the walker to it: re-walking from there decodes it as\n * the command it is, and re-runs what follows (method writes are idempotent;\n * the fence push is deduplicated). Markers at or ahead of get are left alone\n * -- the walker has not reached those and will decode them itself. */\nstatic void gcm_fea_orphan_check(void)\n{\n    const u32 put = vm_read32(GCM_CONTROL_GUEST_ADDR + 0);\n    if (!put) return;\n    const u32 lo = (put > 0x4000u) ? put - 0x4000u : 0;\n    for (u32 off = lo; off < put; off += 4) {\n        const u32 ea = gcm_io2ea(off);\n        if (!ea) continue;\n        const u32 w = vm_read32(ea);\n        if (((w & 0xFFFFFF00u) != 0xFEAD0100u &&\n             (w & 0xFFFFFF00u) != 0xFEAD0200u) || (w & 0xFFu) > 7u)\n            continue;\n        if (off >= s_fifo_getoff) break;    /* not consumed yet */\n        { int seen = 0;\n          for (u32 k = 0; k < 32; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }\n          if (seen) continue; }\n        fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X behind get=%08X -- rewinding the walker to it\\n",\n                w, off, (unsigned)s_fifo_getoff);\n        s_fifo_getoff = off;\n        return;\n    }\n}\n\n/* D28: called by the flip heartbeat.'),
+            ('    AcquireSRWLockExclusive(&s_ref_pub_lock);                           /* ref */\n    gcm_ref_publish_one();\n    ReleaseSRWLockExclusive(&s_ref_pub_lock);\n}', '    /* D29: recover a flip marker the walker passed over (rewinds get). */\n    gcm_fea_orphan_check();\n    AcquireSRWLockExclusive(&s_ref_pub_lock);                           /* ref */\n    gcm_ref_publish_one();\n    ReleaseSRWLockExclusive(&s_ref_pub_lock);\n}'),
+            ('    s_ref_q[t % GCM_REF_QLEN] = v;\n    s_ref_qtail = t + 1;', '    if (t != s_ref_qhead && s_ref_q[(t - 1) % GCM_REF_QLEN] == v) return;  /* D29 dedup */\n    s_ref_q[t % GCM_REF_QLEN] = v;\n    s_ref_qtail = t + 1;'),
+            ('    for (u32 t = 6; t >= 1; t--) {', '    for (u32 t = 32; t >= 1; t--) {'),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4507,6 +4527,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, HLE_RUNTIME_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED2_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED3_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4534,7 +4555,7 @@ def main() -> int:
             final_states = {}
             for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
                             *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS,
-                            *FAILCLOSED2_FILE_OVERLAYS):
+                            *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:

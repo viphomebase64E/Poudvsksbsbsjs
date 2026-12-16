@@ -515,3 +515,36 @@ libs/video/sys_rsx.c); pytest 105/105; edat-rifkey ok.
 
 **Верификация:** таза клонда 7 топтық тізбек PASS (хэш дәл 946b3124);
 gcc -fsyntax-only PASS; pytest 105/105.
+
+---
+
+## D29 (2026-12-16): жоғалған flip-маркерін қалпына келтіру (orphan recovery)
+
+**Жүгіріс #6 (D28 APK) деректері — расталған:**
+- `[refq]/[refpub]`: 3 fence (0/1/2) толық өтті (getoff 0x58/0x80/0xA8) —
+  fence жолы таза, кінәрат онда емес.
+- Стрим құрылымы `[wait] win/tail/decoded` бойынша толық көрінді: 0x1C4-тегі
+  **FEAD0200 — шынайы команда** (алдындағы 0x41800 method count=1 + payload
+  0x1C0; кейін 0x4EB00). Walker-дің декод ізі (0x2E4..0x330) мен бут-fence
+  декодтары (0x58..0xA8) — дұрыс; бірақ **0x1A0..0x1CC пакеті мүлде
+  декодталмаған**: flipword=1 (тек бут-маркері), req=1, prepared=-1.
+- `[fifo] FEAD` guard 0 рет істеді — яғни маркер counted payload-да ЖОҚ;
+  walker аймақты толығымен АЙНАЛЫП ӨТКЕН (жұтылған payload емес, тасталған
+  аймақ). Resync/FIFODUMP іздері де жоқ → жасырын skip-жолы (park-follow не
+  forward jump) аймақты тастаған. Салдары: flip сұралмады → FlipPump күтті →
+  main join(3).
+
+**D29 (cellGcmSys.c, FAILCLOSED3 тобы, base 946b3124 → 41a98fc2):**
+1. **Orphan-marker recovery**: walker декодаған әр FEAD-сөздің offset-і
+   32-қатарлы сақинаға жазылады; әр drain-pass соңында соңғы 16K байт
+   сканерленеді — consumed (offset<get), бірақ декодталмаған нақты
+   flip/prepare маркері табылса, `get` сол жерге қайтарылады (`[fifo] orphan
+   FEAD ... rewinding`), walker қайта жүріп, маркерді команда ретінде
+   өңдейді → flip сұралады → tick аяқтайды → хэндлер жүреді. Маркерлер
+   get-тен алға қозғалмайды (оларды walker өзі декодтайды).
+2. Fence-push дедупликациясы (қайта жүрілген аймақ бір fence-ті қайта
+   итермейді).
+3. `[wait] decoded:` терезесі 6→32 сөз.
+
+**Верификация:** таза клонда тізбек PASS (хэш дәл 41a98fc2); gcc
+-fsyntax-only PASS; pytest 105/105.
