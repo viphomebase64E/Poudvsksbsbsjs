@@ -3863,6 +3863,39 @@ FAILCLOSED4_FILE_OVERLAYS = (
     ),
 )
 
+FAILCLOSED5_FILE_OVERLAYS = (
+    FileOverlay(
+        'libs/spurs/cellSpurs.c',
+        base_sha256='5d0d9bf1772d45a06ef8c3d723ef29d0ff89e0a1a47082a217a037bb9aea566b',
+        patched_sha256='249b31c349d74bcc5f03f11cf5c974ec12596b3f13dcd6743a7f5e247a644fc7',
+        replacements=(
+        ('    const u32 slot = (u32)(push % w3);\n    memcpy(vm_base + buf + (size_t)slot * sz,\n           vm_base + (u32)data_ea, (size_t)sz);\n\n    const u32 v = (u32)((push + 1) % (2 * w3));\n    vm_base[q + 4] = (u8)(v >> 24); vm_base[q + 5] = (u8)(v >> 16);\n    vm_base[q + 6] = (u8)(v >> 8);  vm_base[q + 7] = (u8)v;',
+         "    const u32 slot = (u32)(push % w3);\n    /* D32: these stores must honour the lock-line contract (spu_coherency.h).\n     * The consumer's GETLLAR/PUTLLC pop loop holds a reservation on the queue\n     * line, and a raw PPU store to a reserved line can land inside PUTLLC's\n     * compare/commit window, where the consumer's own commit silently REVERTS\n     * it -- the job then sits invisible in a ring whose push index never\n     * advanced. Taking the lock-line lock and notifying closes that window and\n     * raises SPU_EVENT_LR on the reserving consumer, exactly as the PPU store\n     * paths (ppu_memory.h/ppu_loader.cpp) do. */\n    extern void spu_lockline_lock(void);\n    extern void spu_lockline_unlock(void);\n    extern void spu_coh_notify_write(uint32_t);\n    spu_lockline_lock();\n    memcpy(vm_base + buf + (size_t)slot * sz,\n           vm_base + (u32)data_ea, (size_t)sz);\n\n    const u32 v = (u32)((push + 1) % (2 * w3));\n    vm_base[q + 4] = (u8)(v >> 24); vm_base[q + 5] = (u8)(v >> 16);\n    vm_base[q + 6] = (u8)(v >> 8);  vm_base[q + 7] = (u8)v;\n    spu_coh_notify_write(q);\n    spu_coh_notify_write(buf + slot * sz);\n    spu_lockline_unlock();"),
+        ('    if (used == 0) {\n        extern int spu_taskset_signal_parked_obj_any(uint32_t);\n        int w = spu_taskset_signal_parked_obj_any(q);\n        if (w) { static int _w = 0; if (PS3_LOG_FIRST(_w, 8))\n            fprintf(stderr, "[cellSpurs] LFQueuePush woke %d parked consumer(s) "\n                    "of q=0x%08X (empty->non-empty)\\n", w, q); }\n    }\n    return CELL_OK;',
+         '    if (used == 0) {\n        extern int spu_taskset_signal_parked_obj_any(uint32_t);\n        int w = spu_taskset_signal_parked_obj_any(q);\n        /* D32: always log this. The empty->non-empty wake fires once per drain\n         * cycle and is the only link between the PPU producer and the SPU\n         * consumer; if this line is missing from a log the consumer never\n         * learned about the job. */\n        fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X empty->non-empty: %s\\n",\n                q, w ? "woke the parked consumer(s)"\n                     : "no parked consumer -- latched for the next WAIT_SIGNAL");\n    }\n    return CELL_OK;'),
+        ('            if (++waits % 500 == 0) {\n                static int _n = 0;\n                if (_n < 24) { _n++;',
+         '            if (++waits % 500 == 0) {\n                static int _n = 0;\n                /* D32: keep reporting past the first 24 lines (~24 s) -- a load\n                 * screen outlives that easily and the stall went dark exactly\n                 * when it got interesting. Every ~5 s from then on. */\n                if (_n < 24 || (waits % 2500u) == 0) { if (_n < 24) _n++;'),
+        ),
+    ),
+    FileOverlay(
+        'runtime/spu/spu_workload.c',
+        base_sha256='c14d1784b3cdefd0a6c81720f0b9bf8fab3e713586a4edc04b98387a1787b500',
+        patched_sha256='5f4ac66bbc433132693eaf80d8f766f4d2f2717b37ad4c418ef98298c6f5a651',
+        replacements=(
+        ('void spu_taskset_parked_add(uint32_t taskset_ea, uint32_t taskId, uint32_t wait_obj)\n{\n    uint64_t key = ((uint64_t)taskset_ea << 32) | (uint64_t)(taskId + 1);\n    spu_round_note(key);',
+         "/* D32: a queue notification (LFQueuePush's empty->non-empty wake) addresses\n * its consumer by WAIT OBJECT -- the producer knows the queue EA but no\n * taskset EA -- so the taskset-keyed latch below cannot hold it. Same\n * lost-wakeup window the Set path closes with spu_taskset_latch_wake: the\n * consumer can be between the handler's latch check and its parked\n * registration when the push lands, finds no parked table entry to signal,\n * and sleeps through the notification with the job sitting in the ring.\n * Latch by object; the park path consumes it after registering, so no\n * ordering of push and park loses the wake. */\n#define SPU_WAKE_OBJ_LATCH_MAX 16\nstatic volatile uint32_t s_wake_obj_latch[SPU_WAKE_OBJ_LATCH_MAX];   /* wait obj, 0 = free */\n\nstatic void spu_taskset_latch_wake_obj(uint32_t wait_obj)\n{\n    if (!wait_obj) return;\n    for (int i = 0; i < SPU_WAKE_OBJ_LATCH_MAX; i++)\n        if (s_wake_obj_latch[i] == wait_obj) return;          /* already latched */\n    for (int i = 0; i < SPU_WAKE_OBJ_LATCH_MAX; i++)\n        if (s_wake_obj_latch[i] == 0) { s_wake_obj_latch[i] = wait_obj; return; }\n}\n\nstatic int spu_taskset_consume_wake_obj(uint32_t wait_obj)\n{\n    if (!wait_obj) return 0;\n    for (int i = 0; i < SPU_WAKE_OBJ_LATCH_MAX; i++)\n        if (s_wake_obj_latch[i] == wait_obj) { s_wake_obj_latch[i] = 0; return 1; }\n    return 0;\n}\n\nvoid spu_taskset_parked_add(uint32_t taskset_ea, uint32_t taskId, uint32_t wait_obj)\n{\n    uint64_t key = ((uint64_t)taskset_ea << 32) | (uint64_t)(taskId + 1);\n    spu_round_note(key);"),
+        ('            s_parked_obj[i] = wait_obj;\n            __atomic_fetch_add(&s_parked_count, 1, __ATOMIC_RELAXED);\n            return;',
+         "            s_parked_obj[i] = wait_obj;\n            __atomic_fetch_add(&s_parked_count, 1, __ATOMIC_RELAXED);\n            /* D32: consume the object-keyed wake latch AFTER the registration\n             * is visible -- a push that landed before it found nobody to\n             * signal and latched instead; anything landing after sees the\n             * parked entry and signals directly. Either way the task's signal\n             * bit is set before the handler calls wait_signal, which consumes\n             * it and returns without sleeping. */\n            if (wait_obj && spu_taskset_consume_wake_obj(wait_obj))\n                spu_taskset_signal_task(taskset_ea, taskId);\n            return;"),
+        ('        spu_taskset_signal_task((uint32_t)(k >> 32), (uint32_t)(k & 0xFFFFFFFFu) - 1u);\n        n++;\n    }\n    return n;\n}',
+         "        spu_taskset_signal_task((uint32_t)(k >> 32), (uint32_t)(k & 0xFFFFFFFFu) - 1u);\n        n++;\n    }\n    /* D32: nobody is parked on this object yet -- latch the notification so\n     * the consumer's park consumes it instead of sleeping through it. */\n    if (!n && wait_obj) spu_taskset_latch_wake_obj(wait_obj);\n    return n;\n}"),
+        ('        if (!SleepConditionVariableSRW(&s_sig_cv, &s_sig_lock, 1000, 0)) {\n            static int _n = 0;\n            if (++secs && _n < 16) { _n++;',
+         '        if (!SleepConditionVariableSRW(&s_sig_cv, &s_sig_lock, 1000, 0)) {\n            static int _n = 0;\n            /* D32: keep reporting past the first 16 lines -- 16 s is nothing\n             * during a load screen and the stall went dark after it. */\n            if (++secs && (_n < 16 || (secs % 15u) == 0)) { if (_n < 16) _n++;'),
+        ('        if (pthread_cond_timedwait(&s_sig_cv, &s_sig_lock, &ts) != 0) {\n            static int _n = 0;\n            if (++secs && _n < 16) { _n++;',
+         '        if (pthread_cond_timedwait(&s_sig_cv, &s_sig_lock, &ts) != 0) {\n            static int _n = 0;\n            /* D32: keep reporting past the first 16 lines -- 16 s is nothing\n             * during a load screen and the stall went dark after it. */\n            if (++secs && (_n < 16 || (secs % 15u) == 0)) { if (_n < 16) _n++;'),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4571,6 +4604,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED2_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED3_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED4_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED5_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4599,7 +4633,8 @@ def main() -> int:
             for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
                             *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS,
                             *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS,
-                            *FAILCLOSED4_FILE_OVERLAYS):
+                            *FAILCLOSED4_FILE_OVERLAYS,
+                            *FAILCLOSED5_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:

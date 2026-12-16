@@ -623,3 +623,63 @@ D31 (apk қабаты ғана, native өзгеріссіз):
 қатысты расталған фактілер: label-фикс жұмыс істеді (0x20010FF0, qid=1,
 10 flip), ойын EDAT-кэштерді жүктеп жатыр (fios әлі белсенді), бірақ батырма
 басу мүмкіндігі болмады.
+
+## D32 — «Нақты дәлел»: SPURS-тізбектің екі нақты ақауын табу және жабу
+
+Талап: «Жоқ гипотеза емес, нақты дәлел қажет. Ойын қосылып ойналатындай».
+Run #8 (D30 релизі, err-8/out-8) — расталған тізбек: бут толық өтті
+(Spurs2 Zlib taskset `0x403AD380` + ShaderPatching JobChain `0x01076F00`),
+D30 label-фикс жұмыс істеді (fence 1..8, `0x20010FF0`), EDAT-кэштер оқылды,
+10 flip; **логтың ең соңында — тұңғыш `LFQueuePush q=0x403AED00 push 0->1`**
+(шейдер кэштерінің бірінші жұмысы), дәл сол сәтте пайдаланушы жапты (~75s).
+RenderingThread-тің `cellSpursEventFlagWait(0x01053E80, 0x0001)` күтімі —
+ойынның өз «SPU жұмыс циклі аяқталды» кедергісі; жұмыс кезегі бос болғандықтан
+флаг 0 күйінде қалды («битс=0x0000»). Push-тен кейінгі тізбек ешбір
+run-да тексерілмеген.
+
+Содан кодта (sp00nznet/ps3recomp@`7c346c0a92ba` + біздің overlay-лар) **екі
+нақты, механизмі сипатталған ақау** табылды — екеуі де дәл осы тізбекті
+бұзады:
+
+1. **`_cellSpursLFQueuePushBody` lock-line келісімін айналып өтті.**
+   `spu_coherency.h` өз жазбасында: PPU store reserved line-ға түссе, ол
+   PUTLLC-тің compare/commit терезесіне түсіп, consumer-дің commit-і оны
+   **үнсіз қайтарады** («silently reverted») — ал reserved SPU-ға SPU_EVENT_LR
+   ешқашан көтерілмейді. Push-тің HLE-і queue line-ды (`q+4`) мен ring slot-ты
+   `vm_base`-қа «шиқыл» жазды (`spu_signalled_update` өз жолында
+   `spu_lockline_lock` + `spu_coh_notify_write` қолданады — push қолданбады).
+   Яғни: job көшіріледі, push индексі consumer-дің PUTLLC-іне түсіп жоғалуы
+   мүмкін → queue мәңгі бос → флаг ешқашан set болмайды. **Фикс:** memcpy мен
+   push-word жазбасы lock-line lock ішінде, `spu_coh_notify_write(q)` және
+   buffer slot line үшін notify.
+
+2. **D24 empty→non-empty wake-тің lost-wakeup терезесі бар.** Wake
+   `spu_taskset_signal_parked_obj_any(q)` арқылы parked кестеден consumer
+   іздейді; push consumer-дің «latch тексеру → parked_add» аралығына түссе,
+   ешкім табылмайды, taskset-keyed latch оны ұстай алмайды (producer тек queue
+   EA-ны біледі) → хабарлама жоғалады. **Фикс (spu_workload.c):** obj-keyed
+   latch (`spu_taskset_latch_wake_obj`), `signal_parked_obj_any` n==0 болса
+   latch-тейді, `spu_taskset_parked_add` тіркелгеннен **кейін** оны жеп,
+   тікелей signal береді — push пен park-тің кез келген ретінділігінде wake
+   жоғалмайды (Сол сияқты Set жолындағы `spu_taskset_latch_wake` үлгісі).
+
+3. **Диагностика төбесі алынды:** `EventFlagWait BLOCKED` 24 жолдан (~24s)
+   кейін, `sleeping Ns in WAIT_SIGNAL` 16 жолдан кейін үндемей қалатын — 75s
+   жүктеу дәл қызық жерінде қарайып қалды. Енді мәңгі периодты (5s/15s).
+   Сонымен қатар `LFQueuePush ... empty->non-empty` жолы енді әрқашан
+   басылады (producer→consumer жалғыз сілтеме — логта жоқ болса consumer
+   хабарды көрмегені).
+
+Сілтеме: RPCS3 `cellSpursSpu.cpp` `spursTasksetProcessSyscall` (WAIT_SIGNAL =
+POLL_SIGNAL consume-else-save-context) — біздің handler дәл осы келісімге
+сәйкес; POLL/RECV_WKL_FLAG бір-ақ task-ті taskset-те 0 қайтаруы дұрыс.
+
+Тексеру (бүгін, FAILCLOSED5 тізбегі): жаңа clone-ға барлық overlay-лар қайта
+қолданылды — 38 файл verified, `gcc -fsyntax-only` екі файлға таза,
+pytest 105/105. Хэштер: cellSpurs.c `5d0d9bf1`→`249b31c3`,
+spu_workload.c `c14d1784`→`5f4ac66b` (tools/hle_overlays.py ішінде).
+
+Мәртебе (адал): run #8 ойынның шейдер фазасына дейін жеткенін дәлелдеді;
+осы екі ақау — push-тен кейінгі тізбектің нақты, кодпен расталған бұзылу
+механизмдері. Соңғы дәлел — ойынның өзі: ендігі run-да не ойын көрінеді,
+не лог нақты үзілген сілтемені атайды (диагностика мәңгі).
