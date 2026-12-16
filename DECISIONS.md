@@ -548,3 +548,43 @@ gcc -fsyntax-only PASS; pytest 105/105.
 
 **Верификация:** таза клонда тізбек PASS (хэш дәл 41a98fc2); gcc
 -fsyntax-only PASS; pytest 105/105.
+
+## D30 — the frame fence lands where the title polls it (root cause + 3 more)
+
+Analysis of the D28/D29 runs (both black screen) settled the whole saga with
+one log section: **the label window the guest reads and the window our
+back-end writes are 0x10000 apart.**
+
+* `cellGcmGetLabelAddress` (D22) reports labels at `0x20010000 + i*0x10` --
+  the log's own `[gcm] GetLabelAddress(0xFF) -> 0x20010FF0` is the address
+  Contrast polls for its **frame fence** (labels 0xFF/0xFE/0xFC).
+* The fences *are* written -- the log shows `[RSX] label write @0x20000FF0 =
+  0x6..0x8 (sync fence)` -- but at `VM_HLE_INJECT_BASE + off`, 64 KB lower.
+  D22 moved the window (`GCM_LABEL_GUEST_BASE = VM_HLE_INJECT_BASE + 0x10000`)
+  and cellGcmSys's accessors followed; **rsx_commands.c's 0x1D70/0x1D74
+  releases still used the raw base** (the Ice Age engine wrote it that way and
+  rsx_commands.c was never in the overlay chain). The title polls the label
+  for a value that moves 64 KB away -> waits forever -> **black screen with
+  flips, fences and the user command all healthy**. The fork itself is
+  consistent (its label base is `+0x0000`); our D22 move created the mismatch.
+* Secondary D29 bug (run #7): the orphan recovery recorded `s_fifo_getoff`
+  which had already advanced past the marker (+4), so every decoded marker
+  looked orphaned -- the drain rewound to it and re-decoded it **5400 times**
+  (the log's flood), pinning the walk at `0x1C4` while the guest's `put`
+  reached `0x334`.
+* Third: `[usercmd] #1 ... qid=0` -- a user command that fires before the
+  event queue exists is dropped (it is the guest's fill-progress notification).
+
+Fixes (FAILCLOSED4, three files):
+1. `libs/video/rsx_commands.c`: the 0x1D70/0x1D74 releases write through
+   `gcm_label_guest_ea()` -- `GCM_LABEL_GUEST_BASE + off`, the address
+   `GetLabelAddress` hands the title. The fence now moves at `0x20010FF0`.
+2. `libs/video/cellGcmSys.c`: the orphan bookkeeping records the marker's own
+   offset (`getoff - 4`), and rewinds per offset are capped at 3 before giving
+   up loudly (a rewind starts the walk AT the marker, so the decode loop always
+   recognizes it; the cap only guards the unforeseen).
+3. `libs/video/sys_rsx.c`: `rsx_raise_user_cmd` brings the ISR queue up on
+   demand before raising, so an early command is delivered instead of dropped.
+
+Verified on a fresh clone of `7c346c0a`: the chain reproduces all three
+patched files byte-identically; 105/105 tool tests pass.

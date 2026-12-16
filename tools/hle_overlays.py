@@ -3820,6 +3820,48 @@ FAILCLOSED3_FILE_OVERLAYS = (
         ),
     ),
 )
+# D30: the frame fence lands where the title polls it. D22 moved the GCM
+# label window up 0x10000 (cellGcmSys.c derives every accessor from
+# GCM_LABEL_GUEST_BASE), but rsx_commands.c's NV4097 back-end releases still
+# wrote VM_HLE_INJECT_BASE + off. Contrast polls label 0xFF at
+# GetLabelAddress's answer (0x20010FF0) for its frame fence; the release
+# counter landed at 0x20000FF0 and the title waited on the label forever --
+# black screen with fences, flips and the user command all healthy. Also the
+# D29 orphan-recovery off-by-4 (it recorded getoff, already past the marker,
+# so every decoded marker looked orphaned and the drain pinned at it: 5400
+# re-decodes in one run), and a user command dropped for a queue that did not
+# exist yet.
+FAILCLOSED4_FILE_OVERLAYS = (
+    FileOverlay(
+        "libs/video/cellGcmSys.c",
+        base_sha256='41a98fc2c076a2fe539a77e0397026cac8937565056c129c22f29454546370b2',
+        patched_sha256='fd48d500877ecc08ffb0d2f1f186e0516cc3316a6d83ff0d1916c75fd0c83b54',
+        replacements=(
+            ('              s_fea_seen[s_fea_seen_i++ & 31] = s_fifo_getoff;', "              s_fea_seen[s_fea_seen_i++ & 31] = s_fifo_getoff - 4u;  /* the marker's offset: getoff is already past it */"),
+            ('#define GCM_LABEL_GUEST_BASE  (VM_HLE_INJECT_BASE + 0x10000u)\n#define GCM_LABEL_STRIDE      0x10u', "#define GCM_LABEL_GUEST_BASE  (VM_HLE_INJECT_BASE + 0x10000u)\n#define GCM_LABEL_STRIDE      0x10u\n/* D30: THE label-window EA for a semaphore offset -- every label write must\n * land through this. D22 moved the window up 0x10000 and cellGcmSys's\n * accessors followed, but rsx_commands.c's back-end releases still wrote\n * VM_HLE_INJECT_BASE + off. Contrast asks GetLabelAddress(0xFF) = 0x20010FF0\n * and polls it for its frame fence; the release counter (1,2,3..) landed at\n * 0x20000FF0 instead and the title waited on the label for the rest of the\n * run -- black screen with the whole flip flow healthy. */\nu32 gcm_label_guest_ea(u32 sem_off) { return GCM_LABEL_GUEST_BASE + (sem_off & 0x00FFFFFFu); }"),
+            ('        { int seen = 0;\n          for (u32 k = 0; k < 32; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }\n          if (seen) continue; }\n        fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X behind get=%08X -- rewinding the walker to it\\n",', '        { int seen = 0;\n          for (u32 k = 0; k < 32; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }\n          if (seen) continue; }\n        /* D30: cap rewinds per offset. A rewind starts the walker at the\n         * marker, which the decode loop always recognizes -- so the same\n         * offset orphaning twice means something unforeseen is re-skipping\n         * it, and an endless rewind would pin the drain at the marker (the\n         * D29 off-by-4 did exactly that: 5400 re-decodes and no progress).\n         * Try three times, then give up loudly. */\n        { static u32 last_off = 0xFFFFFFFFu; static u32 tries = 0;\n          if (off != last_off) { last_off = off; tries = 0; }\n          if (++tries > 3) {\n              if (tries == 4)\n                  fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X keeps being skipped -- giving up on it\\n", w, off);\n              continue;\n          } }\n        fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X behind get=%08X -- rewinding the walker to it\\n",'),
+        ),
+    ),
+    FileOverlay(
+        "libs/video/rsx_commands.c",
+        base_sha256='7e69e033c5392b0f5e42c890fb3a08f2dd35da03be0e47aa8e68a33f6be3e1bc',
+        patched_sha256='9962b46737b21a8fa14edb57affacc7731e690265ba221861fa54c2ca15a8501',
+        replacements=(
+            ('    { static u32 s_sem_off = 0, s_sem_ctx = 0;\n      if (method == 0x01A4) {', '    /* D30: the label window moved up 0x10000 in D22 (cellGcmSys.c derives\n     * every accessor from GCM_LABEL_GUEST_BASE); these writes still used the\n     * raw inject base and landed 64 KB below the address cellGcmGetLabelAddress\n     * hands the title to poll. */\n    extern u32 gcm_label_guest_ea(u32 sem_off);\n    { static u32 s_sem_off = 0, s_sem_ctx = 0;\n      if (method == 0x01A4) {'),
+            ('        vm_write32(VM_HLE_INJECT_BASE + (s_sem_off & 0x00FFFFFFu), val);', '        vm_write32(gcm_label_guest_ea(s_sem_off), val);'),
+            ('VM_HLE_INJECT_BASE+(s_sem_off&0xFFFFFF), val, data); }', 'gcm_label_guest_ea(s_sem_off), val, data); }'),
+            ('      if (method == 0x1D74) {\n        extern void vm_write32(uint32_t a, uint32_t v);\n        vm_write32(VM_HLE_INJECT_BASE + (s_sem_off & 0x00FFFFFFu), data);\n        return 0;\n      } }', '      if (method == 0x1D74) {\n        extern void vm_write32(uint32_t a, uint32_t v);\n        vm_write32(gcm_label_guest_ea(s_sem_off), data);\n        return 0;\n      } }'),
+        ),
+    ),
+    FileOverlay(
+        "libs/video/sys_rsx.c",
+        base_sha256='701e515f0317daa7eca95969cd1194e82626ee92f51c22b91ba6ae34a653c18f',
+        patched_sha256='86bdbfc18e05d612d48b834eca35dc0adda526c31340a14335013838a1a72947',
+        replacements=(
+            ('void rsx_raise_user_cmd(uint32_t arg)\n{\n    { static unsigned long n = 0;', 'static void rsx_isr_queue_bringup(void);   /* below */\nvoid rsx_raise_user_cmd(uint32_t arg)\n{\n    /* D30: bring the queue up on demand. A user command that fired before\n     * the queue existed was dropped ("[usercmd] ... qid=0" in the D28 run),\n     * taking with it the event that posts the semaphore a flip path blocks\n     * on. */\n    rsx_isr_queue_bringup();\n    { static unsigned long n = 0;'),
+        ),
+    ),
+)
 
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
@@ -4528,6 +4570,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED2_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED3_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED4_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4555,7 +4598,8 @@ def main() -> int:
             final_states = {}
             for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
                             *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS,
-                            *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS):
+                            *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS,
+                            *FAILCLOSED4_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
