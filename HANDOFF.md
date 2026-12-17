@@ -1,0 +1,102 @@
+# HANDOFF — Contrast (NPUB31364) PS3 recomp → Android APK
+
+Last updated at D32 (commit `7b65ad5`). Read this first, then `DECISIONS.md`
+(the full decision log, D19–D32), then `docs/run-logs/`.
+
+## Mission & acceptance criteria (user's, unchanged)
+
+* The game **Contrast** (NPUB31364) must launch and be **playable** in our APK
+  — visible picture (no black screen), **touch controls + Bluetooth gamepad**,
+  **FPS counter**. App flow stays: APK → SELECT GAME → user's own PKG → PLAY.
+* Reports must be **proven facts (code/log chains), not hypotheses**. Mark
+  anything unproven explicitly. Fix immediately; do not keep asking for logs.
+* The user's own emulator run of the same PKG also showed a black screen →
+  **no RAP was packaged** (the instruction to provide it was issued). The RAP
+  (16 bytes, hex) is a password-equivalent: it is passed as the `rap_hex`
+  workflow input and is **never committed to this repo**. Ask the user for it
+  if a build needs dispatching. `config/contrast.json` `pkg_md5` is the
+  rap-password derivation input — do not change it. PKG md5 must equal
+  `DE70FEE391D22C9CD7F2BA61043E662B`.
+* Base app = the working **Ice Age 3** APK layer ("only swap the recompilation").
+
+## Repo map
+
+* `android-contrast/` — the Contrast app (launcher `ContrastLauncherActivity`,
+  `ContrastActivity`, `PkgInstaller`, …). D31 added `kz.inurasi.iceage3.TouchControls`
+  + `DiagProvider` (on-screen pad + FPS overlay; JNI names kept for libmain.so)
+  and the `iceage3.ini`→`contrast.ini` one-line fix.
+* `android/` — the Ice Age 3 app (source of the UI layer).
+* `tools/` — **tracked**; `tools/hle_overlays.py` is the engine patch system
+  (see below), `tools/test_tools.py` = 105 tests.
+* `.github/workflows/build-contrast-apk.yml` — the build (see below).
+* `DECISIONS.md` — decision log (D19–D32 with evidence). `BUILD_HISTORY.md`,
+  `CONTRAST_*.md`, `docs/` — supporting analysis.
+* `docs/run-logs/` — the decisive device log captures (D29/D30 runs).
+* `.scratch/` — untracked scratch (platform wipes it). Recipe for the engine
+  tree: `git clone --depth 1 https://github.com/sp00nznet/ps3recomp.git .scratch/t9`
+  → `git fetch --depth 1 origin 7c346c0a92ba33eaed138d50af35bc02c787aa61 && git checkout FETCH_HEAD`
+  → `PYTHONPATH=tools python3 -m hle_overlays --target android-runtime .scratch/t9`
+  (python3 direct, no venv; pytest needs a venv). After overlays, hashes must be:
+  cellGcmSys `fd48d500877ecc08…`, rsx_commands `9962b46737b21a8f…` (full list in
+  `tools/hle_overlays.py` `*_sha256` fields).
+
+## Engine patch system (`tools/hle_overlays.py`)
+
+Hash-guarded overlays (FAILCLOSED1–5) applied at build time to a pristine
+`sp00nznet/ps3recomp@7c346c0a92ba33eaed138d50af35bc02c787aa61` checkout.
+**Never hand-edit the engine outside the overlay data**; add a new
+`FileOverlay` (base_sha256 → patched_sha256 + exact replacement pairs) and
+append it to `FAILCLOSED4_FILE_OVERLAYS` / a new `FAILCLOSED5…` list that is
+applied last. Gate: overlay run on a fresh clone must print
+`Verified runtime SDK overlays: …`, `gcc -fsyntax-only` clean for touched C,
+`python3 -m pytest tools/test_tools.py -q` 105 passed. Do not re-run the old
+one-shot generators (`gen*.py`, gone anyway).
+
+## Build & release
+
+```
+gh workflow run build-contrast-apk.yml -r arena/a4450e6a-poudvsksbsbsjs \
+  -f file_mode=эталон \
+  -f pkg_url="http://zeus.dl.playstation.net/cdn/UP4133/NPUB31364_00/McMKIgDMiOhEUYwTHTJKekLdGNlKTuZvlLgsimYWTEsrAIVdDnFmjaMmVSpfxIzp.pkg" \
+  -f rap_hex="<32 hex chars — ask the user>" -f release=true
+```
+
+Run ≈ 15–45 min (Stage 2 gate → lift → NDK libmain.so → signed APK →
+auto GitHub Release `contrast-beta-<sha>` with `app-release.apk`).
+Known flake: Gradle dependency fetch from Maven Central can return HTTP 429 —
+just re-dispatch the same run (that is not a code failure).
+
+Latest release: **`contrast-beta-7b65ad5db5`** (D32) — contains D31 UI layer +
+D32 engine fixes. Log-download from Actions is blocked in some sandboxes
+(Azure blob); use the check-run **annotations** API instead for failures.
+
+## Where the black-screen investigation stands (D32)
+
+Proven (run #8, `docs/run-logs/last_run_*8`): boot completes; D30 label-window
+fix works (fence 1..8 at `GetLabelAddress(0xFF)`=0x20010FF0); EDAT caches
+decrypt (a `.dec` cache lands on the device — later launches load faster);
+10 flips; the run ends exactly at the **first `LFQueuePush`** (first
+shader-cache job) — the post-push chain has never been exercised on device.
+
+The renderer's `cellSpursEventFlagWait(0x01053E80, 0x0001)` is the game's own
+"an SPU work cycle completed" barrier; it can only lift after an SPU task pops
+a queue job and sets the flag.
+
+D32 closed two proven wake-loss holes in exactly that chain (see DECISIONS.md):
+1. `_cellSpursLFQueuePushBody` wrote guest memory outside the lock-line
+   contract — a PPU store to a GETLLAR-reserved line can be silently reverted
+   by the consumer's PUTLLC (`spu_coherency.h` documents this failure) and
+   SPU_EVENT_LR is never raised. Now serialized + notified.
+2. The empty→non-empty wake could be lost if the push landed between the
+   consumer's latch check and its parked registration. Now an object-keyed
+   latch, consumed by the park after registering.
+
+Diagnostics after D32 never go dark: `EventFlagWait BLOCKED` every ~5 s,
+`sleeping Ns in WAIT_SIGNAL` every ~15 s, and every empty→non-empty
+`LFQueuePush` logs whether it woke or latched the consumer.
+
+**Next step**: run the game on a device with the D32 APK. Either it reaches
+the picture, or the log names the exact broken link (post-push candidates:
+SPU job processing in the lifted task code, the flag set, the ShaderPatching
+job chain on the 5-SPU instance, then draws). Do not report hypotheses as
+facts.

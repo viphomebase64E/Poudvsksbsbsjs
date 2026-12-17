@@ -1,0 +1,96 @@
+=== ps3recomp game runner ===
+[boot] VFS root: /storage/emulated/0/Android/data/kz.inurasi.contrast/files/game
+[sys_net] PS3_NET_ONLINE: host sockets registered (29 exports)
+
+[boot] dispatching entry OPD 0x00FB2498 (stack top 0x0FF00000)
+
+[sysPrxForUser] _sys_process_atexitspawn(func=0x00FB24A8)
+[sysPrxForUser] _sys_process_at_Exitspawn(func=0x00FB24A0)
+[cellSysmodule] LoadModule(id=0x000E 'CELL_SYSMODULE_FS')
+[cellSysmodule] LoadModule(id=0x000A 'CELL_SYSMODULE_SPURS')
+[cellSysmodule] LoadModule(id=0x0015 'CELL_SYSMODULE_SYSUTIL')
+[cellSysmodule] LoadModule(id=0x0009 'CELL_SYSMODULE_RTC')
+[cellSysmodule] LoadModule(id=0x0010 'CELL_SYSMODULE_GCM_SYS')
+[cellSysmodule] LoadModule(id=0x0011 'CELL_SYSMODULE_AUDIO')
+[cellSysmodule] LoadModule(id=0x0017 'CELL_SYSMODULE_IO')
+[cellSysmodule] LoadModule(id=0x0033 'CELL_SYSMODULE_SYSUTIL_SAVEDATA')
+[cellSysmodule] LoadModule(id=0x003E 'CELL_SYSMODULE_SYSUTIL_GAME')
+[cellSysmodule] LoadModule(id=0x0016 'CELL_SYSMODULE_SYSUTIL_NP')
+[cellSysmodule] LoadModule(id=0xF035 'CELL_SYSMODULE_SYSUTIL_NP_TROPHY')
+[cellSysutil] RegisterCallback(slot=0, func=0x00FB05E8)
+[cellSysutil] CheckCallback: the title pumps sysutil
+[cellGcmSys] Init(cmdSize=0x2FF000, ioSize=0x300000, ioAddr=0x40000000)
+[cellVideoOut] GetNumberOfDevice(videoOut=0)
+[cellVideoOut] GetDeviceInfo(videoOut=0, deviceIndex=0)
+[cellVideoOut] GetResolution(id=2) -> 1280x720
+[cellVideoOut] Configure(videoOut=0)
+[cellVideoOut] Configure: resId=2, format=0, aspect=2, pitch=5120
+[cellGcmSys] SetFlipMode(mode=1)
+[cellGcmSys] SetVBlankHandler(opd=0x00FB02C8)
+[cellGcmSys] SetFlipHandler(opd=0x00FB02C0)
+[cellGcmSys] SetUserHandler(opd=0x00FB02D0)
+[cellGcmSys] SetGraphicsHandler(0xfb02d8)
+[cellGcmSys] MapMainMemory(ea=0x30000000, size=0xA00000)
+[cellGcmSys] MapMainMemory -> io=0x00300000 (ea 0x30000000, 2 mappings active)
+[cellGcmSys] SetDisplayBuffer(id=0, offset=0x4A0000, pitch=5120, 1280x720)
+[cellGcmSys] SetDisplayBuffer(id=1, offset=0x840000, pitch=5120, 1280x720)
+[cellGcmSys] SetDisplayBuffer(id=2, offset=0x100000, pitch=5120, 1280x720)
+[cellGcmSys] SetPrepareFlip(bufferId=0) -> queued in the FIFO
+[cellGame] BootCheck()
+[cellGame] content root (host /dev_hdd0/game): /storage/emulated/0/Android/data/kz.inurasi.contrast/files/hdd0/game
+[cellGame] BootCheck: type=1, titleId='BLES00000'
+[cellGame] GetParamString(id=100, bufsize=10)
+[cellGame] ContentPermit() -> /dev_bdvd/PS3_GAME
+[GET_REPORT] type=1 off=0x7FE0 dma=0xFEED0000
+[sysPrxForUser] sys_ppu_thread_once: running init 0x00FB3340 (ctrl 0x010CCC24)
+[cellSpurs] AttributeInitialize(nSpus=5)
+[cellSpurs] Initialize "Spurs1 5SPU " ea=0x01080500 nSpus=5 (real BE instance + kernel poll)
+[cellSpurs] AttributeInitialize(nSpus=1)
+[cellSpurs] Initialize "Spurs2 Zlib " ea=0x01081500 nSpus=1 (real BE instance + kernel poll)
+[cellSpurs] _TasksetAttributeInitialize(rev=1 prio=0F0F0F0F0F0F0000 maxContention=8)
+[cellSpurs] CreateTaskset() ea=0x403AD380 spurs=0x01081500 (real BE layout)
+[cellSpurs] _EventFlagInitialize(clearMode=0, dir=1)
+[cellSpurs] EventFlagInitialize(clearMode=0, direction=1) flagEA=0x01053E80 taskset=0x00000000
+[cellSpurs] EventFlagAttachLv2EventQueue()
+[cellSpurs] _LFQueueInitialize(owner=0x01081501 q=0x403AED00 buf=0x403AED80 size=32 depth=16 dir=3) -> BE line written
+[cellSpurs] LFQueueAttachLv2EventQueue(q=0x403AED00)
+[cellSpurs] CreateTask(id=0, entry=0xf6a280, arg=403AED00 00000000 00000000 00FD0000 ctx=0x40350E80 lsp=00000000 00000000 00000000 00000001) (#1)
+[cellPad] Init(max_connect=8)
+[cellKb] Init(max_connect=8)
+[cellMouse] Init(max_connect=8)
+[cellKb] SetCodeType(port=0, codetype=1)
+[cellKb] End()
+[sceNp] Init(poolSize=131072, username="PS3Player")
+[cellSysmodule] LoadModule(id=0x0017 'CELL_SYSMODULE_IO')
+[cellSysmodule] LoadModule(id=0x000E 'CELL_SYSMODULE_FS')
+FIOS 1.3.5 initialized
+[sceNpTrophy] Init()
+[sceNpTrophy] CreateContext(commId="NPWR05188_00") -> ctx=1
+[sceNpTrophy] CreateHandle() -> handle=1
+[sceNpTrophy] GetRequiredDiskSpace(ctx=1) -> 1048576 bytes
+[cellGame] DataCheck(type=3, dir='BLES00000')
+[cellSysutil] system language 1 (default)
+[cellGame] CreateGameData()
+[cellPad] SDL 3.4.22
+[cellGame] ContentPermit() -> game-data dir
+HOSTFS will not be used
+[cellSysutil] SysCacheMount(id='BLES00000')
+[cellSysutil] SysCacheMount: host cache dir /storage/emulated/0/Android/data/kz.inurasi.contrast/files/hdd1/cache/BLES00000 ready
+Creating new disk-based cache files
+[cellSpurs] _TasksetAttributeInitialize(rev=1 prio=0F0F0F0F0F0F0F0F maxContention=8)
+[cellSpurs] CreateTaskset() ea=0x40529080 spurs=0x01081500 (real BE layout)
+[cellSpurs] _EventFlagInitialize(clearMode=0, dir=1)
+[cellSpurs] EventFlagInitialize(clearMode=0, direction=1) flagEA=0x4052A980 taskset=0x00000000
+[cellSpurs] EventFlagAttachLv2EventQueue()
+[cellSpurs] _LFQueueInitialize(owner=0x01081501 q=0x4052AA00 buf=0x4052AA80 size=32 depth=12 dir=3) -> BE line written
+[cellSpurs] LFQueueAttachLv2EventQueue(q=0x4052AA00)
+[cellSpurs] CreateTask(id=1, entry=0xf6a280, arg=4052AA00 00E6A6F4 00000000 0000001C ctx=0x40528080 lsp=00000000 00000000 00000000 00000001) (#2)
+[sceNpTrophy] pack /storage/emulated/0/Android/data/kz.inurasi.contrast/files/game/PS3_GAME/TROPDIR/NPWR05188_00/TROPHY.TRP: 'Contrast', 21 trophies (TROP.SFM)
+[sceNpTrophy] 0 unlocked, from /storage/emulated/0/Android/data/kz.inurasi.contrast/files/gamedata/trophies/NPWR05188.json
+[sceNpTrophy] RegisterContext(ctx=1, handle=1, statusCb=0x00FB04B8, arg=0x00000000) -> loaded saved data
+[sceNpTrophy] GetGameInfo(ctx=1): 0 of 21
+[cellSysmodule] LoadModule(id=0x0031 'CELL_SYSMODULE_AVCONF_EXT')
+[cellAvconfExt] VideoOutSetGamma(0.85)
+[cellSysmodule] UnloadModule(id=0x0031 'CELL_SYSMODULE_AVCONF_EXT')
+[quit] requested (window closed)
+[quit] REQUEST_EXITGAME to 1 sysutil callback(s); waiting up to 3000 ms for the game
