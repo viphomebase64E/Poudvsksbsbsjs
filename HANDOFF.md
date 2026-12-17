@@ -1,7 +1,21 @@
 # HANDOFF — Contrast (NPUB31364) PS3 recomp → Android APK
 
-Last updated at D32 (commit `7b65ad5`). Read this first, then `DECISIONS.md`
-(the full decision log, D19–D32), then `docs/run-logs/`.
+Last updated at **D34 (FAILCLOSED7)**. Read this first, then `DECISIONS.md`
+(the full decision log, D19–D34), then `docs/run-logs/`.
+
+## Current state (D34)
+
+The D32/D33 wake chain is **proven working** (run #9: `empty->non-empty wake:
+parked=0 bound=1`, the reader woke twice). The reader never popped because the
+push never planted the consumer's work-presence bytes in the +0x20..+0x2F
+shift register (front byte = the pop-admit test `m_bs[0] != 0`, per cellSpurs.c's
+own trace notes) and never delivered the received-event words the task reads
+at object+0x30 (RPCS3 CellSyncLFQueue `push2.pack`/`m_hs1[]` protocol).
+D34 writes both inside the lock-line section and logs `presence +%02X=1
+front_before=%02X ev=0x0001 x16` per push. Run #10 is decisive either way:
+`front_before` shows the reader's own shift-register state; if it still does
+not pop, disassemble the reader's pop path (LS 0x12914 region, SPU image
+418550864) via the lifter.
 
 ## Mission & acceptance criteria (user's, unchanged)
 
@@ -27,7 +41,7 @@ Last updated at D32 (commit `7b65ad5`). Read this first, then `DECISIONS.md`
   and the `iceage3.ini`→`contrast.ini` one-line fix.
 * `android/` — the Ice Age 3 app (source of the UI layer).
 * `tools/` — **tracked**; `tools/hle_overlays.py` is the engine patch system
-  (see below), `tools/test_tools.py` = 105 tests.
+  (see below), `tools/test_tools.py` = 106 tests.
 * `.github/workflows/build-contrast-apk.yml` — the build (see below).
 * `DECISIONS.md` — decision log (D19–D32 with evidence). `BUILD_HISTORY.md`,
   `CONTRAST_*.md`, `docs/` — supporting analysis.

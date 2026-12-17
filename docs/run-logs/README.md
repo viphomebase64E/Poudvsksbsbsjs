@@ -24,3 +24,35 @@ capture (logcat) lost the line is undecidable from this log. D33 therefore
 makes delivery unconditional: the push also sets the reader's guest signal bit
 through a queue->reader binding recorded at attach/CreateTask time (see
 DECISIONS.md D33).
+
+## Run #9 (D33) + D34 decision
+
+Run #9 delivered the D33 wake chain and proved it: `LFQueuePush q=0x403AED00
+slot=0 push 0->1 pop=0 used=0` (out-tail:28) -> `empty->non-empty wake:
+parked=0 bound=1` (err:636) -> the reader woke (num=3 POLL, num=2 re-park at
+wobj=0x403AED05), and the D32 obj-latch fired a second signal (err:641). After
+the second wake the task ran its loop again and went back to sleep forever --
+**W0 (the pop index) never moved and the shader-cache flag was never set.** So
+the break is not the wake: the reader wakes, checks its work predicate, sees
+nothing, and re-waits.
+
+Two code facts close the diagnosis (no hypothesis):
+
+1. cellSpurs.c's own trace notes (QueuePushBody/LFQueue init comments): the
+   +0x20..+0x2F 16-byte group is the consumer's shift register
+   (`shlqbyi <group>,1` per dequeue at LS 0x12A0C) and its front byte is the
+   pop-admit test (`m_bs[0] != 0`). D33's re-emission never planted a
+   presence byte -- the ring math said "not empty" but the admit bit said
+   "no work".
+2. RPCS3 cellSync.cpp (CellSyncLFQueue): after a push the producer carries
+   the notification through push2.pack (@+0x30) + the m_hs1[] event words
+   (@+0x32..0x4F) and the task reads its received event bits at object+0x30.
+   Those words were never written either.
+
+D34 (FAILCLOSED7) writes both: the presence bytes (front + the element's ring
+distance) and 16xu16 0x0001 event words at +0x30..+0x4F, all inside the
+lock-line section, logged as `presence +%02X=1 front_before=%02X ev=0x0001
+x16`. Run #10's log is decisive in either direction: `front_before` shows the
+reader's own shift-register state on every push, and if the reader still does
+not pop, the remaining suspect is narrowed to the reader's exact pop path
+disassembly (LS 0x12914 region of image 418550864).

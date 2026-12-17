@@ -2351,3 +2351,33 @@ def test_elf_exec_sections_end_prefers_sections_over_segments(tmp_path):
     not_elf = tmp_path / "x.bin"
     not_elf.write_bytes(b"MZ" + b"\x00" * 62)
     assert rg._elf_exec_sections_end(not_elf) is None
+
+
+def test_failclosed7_queue_presence_chain_links_and_delivers_events():
+    """D34 (FAILCLOSED7): the queue push must plant the consumer's
+    work-presence bytes and deliver the received-event words.
+
+    Run #9 proved the wake chain works (parked/bound both fire) while the
+    reader never pops: the +0x20..+0x2F shift-register front byte and the
+    object+0x30 event words were never written. This test pins the overlay's
+    chain position (its base must be exactly FAILCLOSED6's output) and the
+    two deliveries, so neither can be dropped silently."""
+    import hle_overlays
+    f6 = [o for o in hle_overlays.FAILCLOSED6_FILE_OVERLAYS
+          if o.path == "libs/spurs/cellSpurs.c"][0]
+    f7 = [o for o in hle_overlays.FAILCLOSED7_FILE_OVERLAYS
+          if o.path == "libs/spurs/cellSpurs.c"][0]
+    assert f7.base_sha256 == f6.patched_sha256
+    assert re.fullmatch(r"[0-9a-f]{64}", f7.patched_sha256)
+    assert f7.patched_sha256 != f7.base_sha256
+    joined = "\n".join(new for _, new in f7.replacements)
+    # the shift-register presence bytes (front + the element's ring distance)
+    assert "vm_base[q + 0x20] = 1;" in joined
+    assert "vm_base[q + 0x20 + (used & 15u)] = 1;" in joined
+    # the received-event words at object+0x30 (bits=0x0001, all 16 slots)
+    assert "vm_base[q + 0x30 + 2 * ei]" in joined
+    assert "0x30 + 2 * ei + 1] = 1;" in joined
+    # the placements are reported to the log
+    assert "presence" in joined and "front_before" in joined
+    for old, new in f7.replacements:
+        assert old and new and old != new

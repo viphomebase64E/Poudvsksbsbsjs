@@ -3921,6 +3921,71 @@ FAILCLOSED6_FILE_OVERLAYS = (
     ),
 )
 
+
+FAILCLOSED7_FILE_OVERLAYS = (
+    FileOverlay(
+        'libs/spurs/cellSpurs.c',
+        base_sha256='eee91108b7ad2b8dd16e208abf15f64e0687541233b9e19931e5b28f30f8541e',
+        patched_sha256='fe868494068908311ea8e1404d89a52f2746e1155564ae263288cb448fb6e678',
+        replacements=(
+        (r'''    spu_lockline_lock();
+    memcpy(vm_base + buf + (size_t)slot * sz,
+           vm_base + (u32)data_ea, (size_t)sz);
+
+    const u32 v = (u32)((push + 1) % (2 * w3));
+    vm_base[q + 4] = (u8)(v >> 24); vm_base[q + 5] = (u8)(v >> 16);
+    vm_base[q + 6] = (u8)(v >> 8);  vm_base[q + 7] = (u8)v;
+    spu_coh_notify_write(q);
+    spu_coh_notify_write(buf + slot * sz);
+    spu_lockline_unlock();''',
+         r'''    spu_lockline_lock();
+    memcpy(vm_base + buf + (size_t)slot * sz,
+           vm_base + (u32)data_ea, (size_t)sz);
+
+    const u32 v = (u32)((push + 1) % (2 * w3));
+    vm_base[q + 4] = (u8)(v >> 24); vm_base[q + 5] = (u8)(v >> 16);
+    vm_base[q + 6] = (u8)(v >> 8);  vm_base[q + 7] = (u8)v;
+    /* D34: work-presence bytes in the consumer's +0x20..+0x2F shift register.
+     * The title's own reader advances that register one byte per dequeue
+     * (shlqbyi <group>,1 at 0x12A0C) and admits a pop only when its front
+     * byte is nonzero (m_bs[0] != 0) -- the ring math alone is not the gate.
+     * Run #9: one element pushed, the reader woken twice (parked/bound), and
+     * W0 never moved: the element's presence byte was never planted. The
+     * element sits `used` slots behind the front, so plant there too; the
+     * consumer's per-dequeue shift walks it forward to the front. */
+    const u8 grp0 = vm_base[q + 0x20];
+    vm_base[q + 0x20] = 1;
+    vm_base[q + 0x20 + (used & 15u)] = 1;
+    /* D34: deliver the received-event words the task reads at object+0x30
+     * ("its received event bits", whose slot 0 is +0x30): bits=0x0001, the
+     * one event the attach registers (1<<0), into every slot of +0x30..+0x4F
+     * -- the ponytail convention that fills all slots rather than guessing
+     * which one the guest picked. */
+    for (int ei = 0; ei < 16; ei++) {
+        vm_base[q + 0x30 + 2 * ei]     = 0;
+        vm_base[q + 0x30 + 2 * ei + 1] = 1;
+    }
+    spu_coh_notify_write(q);
+    spu_coh_notify_write(buf + slot * sz);
+    spu_lockline_unlock();'''),
+        (r'''               q, slot, push, (push + 1) % (2 * w3), pop, used, w3, sz,
+               isBlocking);''',
+         r'''               q, slot, push, (push + 1) % (2 * w3), pop, used, w3, sz,
+               isBlocking);
+    /* D34: report the presence byte placement and the front byte as we found
+     * it -- the reader's own shift-register state lives there, and this line
+     * is what the next log is read against. */
+    {
+        static int n2 = 0;
+        if (PS3_LOG_FIRST(n2, 16))
+            fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X presence "
+                    "+%02X=1 front_before=%02X ev=0x0001 x16\n",
+                    q, used & 15u, (unsigned)grp0);
+    }'''),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4631,6 +4696,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED4_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED5_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED6_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED7_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4661,7 +4727,8 @@ def main() -> int:
                             *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS,
                             *FAILCLOSED4_FILE_OVERLAYS,
                             *FAILCLOSED5_FILE_OVERLAYS,
-                            *FAILCLOSED6_FILE_OVERLAYS):
+                            *FAILCLOSED6_FILE_OVERLAYS,
+                            *FAILCLOSED7_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:

@@ -713,3 +713,49 @@ D32-дің obj-latch-і бұл жағдайды жаппайды (latch тек p
 verified, хэштер дәл: cellSpurs `eee91108b7ad`, spu_workload `39e180327540`),
 gcc -fsyntax-only таза, pytest 105/105. RPCS3 `spursTasksetProcessSyscall`
 (POLL_SIGNAL-then-WAIT) контрактысына сәйкес.
+
+## D34 — Run #9: wake тізбегі дәлелденді, үзіліс — pop-қа кіру шартында (FAILCLOSED7)
+
+Run #9 (D33) шешуші тізбегі: `LFQueuePush ... slot=0 push 0->1 pop=0 used=0`
+→ `empty->non-empty wake: parked=0 bound=1` (err:636) → task оянды (num=3 POLL,
+num=2 re-park) → **екінші рет те оянды (D32 latch екінші signal берді)** →
+содан кейін мәңгі sleep. Яғни **D24/D32/D33 wake жеткізуі толық жұмыс істейді**,
+бірақ тұтынушы queue-дан элементті ЕШҚАШАН алмады (W0 pop-индексі 0 күйінде
+қалды, флаг ешқашан set болмады). Гипотезалар жоқ — келесі дәлел тікелей
+кодтан алынды:
+
+1. **`cellSpurs.c` ішіндегі өз трейс-комментарийлері** (QueuePushBody/LFQueue
+   init): `+0x20..+0x2F` 16-байттық топ — **тұтынушының shift-регистрі**
+   (`shlqbyi <group>,1 at 0x12A0C` — әр dequeue-да 1 байт), ал оның
+   **front-байты (`m_bs[0]`) != 0 — pop-қа кіру тесті**. Run #9-да біз W1
+   (push-индекс) жаздық, wake қостық — бірақ **presence-байтты ЕШҚАШАН
+   жазған жоқпыз** (D33 re-emission оны тастаған). Тұтынушы оянды,
+   `m_bs[0]==0` көрді → «жұмыс жоқ» → қайта ұйықтады. W0 неге қозғалмағаны —
+   осы.
+2. **RPCS3 `cellSync.cpp` (эталон `CellSyncLFQueue`)**: producer push-тан кейін
+   `push2.pack` (@+0x30) + `m_hs1[]` (@+0x32..0x4F) event-сөздерін тасымалдап,
+   `fpSendSignal(m_eaSignal, payload)` шақырады; ал тас өзінің «received event
+   bits»-ін **object+0x30-дан оқиды** (spu_channels.c комменті, D32 attach
+   ескертпесі: «whose +0x30 slot is 0»). Біз ол сөздерді де жазбағанбыз.
+
+**D34 (FAILCLOSED7) жеткізуі** (`_cellSpursLFQueuePushBody`, lock-line
+ішінде, индекс-жазбадан кейін):
+
+1. Presence-байттар: `qp[0x20] = 1` (front — «жұмыс бар») **және**
+   `qp[0x20 + (used & 15)] = 1` (элементтің өз ring-алыстығы — тұтынушының
+   per-dequeue shift-і оны алға жылжытады).
+2. Received-event сөздері: `+0x30..+0x4F` 16×u16 = `0x0001` (attach
+   тіркеген жалғыз event `1<<0`; ponytail «барлық slot-тарды толтыру»
+   конвенциясы — қонақ қай slot-ты таңдағанын болжамаймыз).
+3. Лог: `presence +%02X=1 front_before=%02X ev=0x0001 x16` — reader-дің
+   shift-регистріндегі өз күйі (`front_before`) енді әр push-та көрінеді.
+
+Қауіпсіздік: `+0x20..0x2F`-қа басқа ештеңе жазылмайды (RPCS3 sync-init-тің
+`m_bs=0xFF/push2=0xffff` күйін **әдейі қостық жоқ** — бұл SPURS-отбасы үшін
+тұтынушының shift-регистрі, және ол жерге -1 жазу waiter-ring логикасын
+бұзар еді); init өзгеріссіз (тізбек `+0x24/+0x2C`-ға жазбау трейсімен
+дәлелденген), барлық D32/D33 wake жолдары қалды.
+
+Тексеру: FAILCLOSED7 тізбегі жаңа clone-ға толық қайта қолданылды (хэштер дәл:
+cellSpurs `eee91108b7ad` → `fe8684940689`), gcc -fsyntax-only таза,
+pytest 106/106 (жаңа регресс-тест: chain-link + presence/event-жазбалар).
