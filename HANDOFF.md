@@ -82,6 +82,12 @@ The renderer's `cellSpursEventFlagWait(0x01053E80, 0x0001)` is the game's own
 "an SPU work cycle completed" barrier; it can only lift after an SPU task pops
 a queue job and sets the flag.
 
+D33 (next commit) additionally makes the push->reader wake unconditional: run #8's
+push logged no parked wake although the reader sat in WAIT_SIGNAL (capture loss or
+lookup miss — undecidable from that log), so the push now also sets the reader's
+guest signal bit via a queue->reader binding (attach + CreateTask arg[0]); the bit is
+the wait's own predicate and cannot be lost to park/run timing.
+
 D32 closed two proven wake-loss holes in exactly that chain (see DECISIONS.md):
 1. `_cellSpursLFQueuePushBody` wrote guest memory outside the lock-line
    contract — a PPU store to a GETLLAR-reserved line can be silently reverted

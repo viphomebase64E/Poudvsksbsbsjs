@@ -13,3 +13,14 @@ Note: `SPURS taskset syscall` lines with `wobj@2FDC=0x403AED05` (masked to
 `[spu_workload] sleeping Ns in WAIT_SIGNAL` + `[cellSpurs] EventFlagWait
 BLOCKED` pairs are the two sides of the stall (SPU consumer + PPU producer).
 After D32 those watchdogs never stop printing (every ~5–15 s).
+
+## D33 addendum (re-analysis of run #8)
+
+The single `LFQueuePush` at out-8:147 printed **no** `woke N parked consumer(s)`
+line and no later `signal task` line, although the reader task was inside
+`spu_taskset_wait_signal` at that moment (sleeping 1..16s, err-8:644-925,
+parked with obj=0x403AED00). Whether the parked lookup returned 0 or the
+capture (logcat) lost the line is undecidable from this log. D33 therefore
+makes delivery unconditional: the push also sets the reader's guest signal bit
+through a queue->reader binding recorded at attach/CreateTask time (see
+DECISIONS.md D33).

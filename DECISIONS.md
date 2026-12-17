@@ -683,3 +683,33 @@ spu_workload.c `c14d1784`→`5f4ac66b` (tools/hle_overlays.py ішінде).
 осы екі ақау — push-тен кейінгі тізбектің нақты, кодпен расталған бұзылу
 механизмдері. Соңғы дәлел — ойынның өзі: ендігі run-да не ойын көрінеді,
 не лог нақты үзілген сілтемені атайды (диагностика мәңгі).
+
+## D33 — Run #8-дегі «woke» жолының жоқтығы: wake жеткізуін сөзсіз ету
+
+Run #8 логын қайта талдау (docs/run-logs/): `LFQueuePush q=0x403AED00 push 0->1`
+(out-8:147) кейін **«LFQueuePush woke N parked consumer(s)» жолы мүлде жоқ**
+(«signal task» да жоқ — олар 263-жолдан кейін үнсіз). Ал reader task сол
+сәтте `spu_taskset_wait_signal` ішінде ұйықтап жатыр еді («sleeping 1..16s»
+644–925-жолдар, парктелген кестеде obj=0x403AED00 тіркелген). Яғни wake
+lookup нөл қайтарды немесе logcat жолды жоғалтты — бұл логтан АЖЫРАТЫЛМАЙДЫ.
+D32-дің obj-latch-і бұл жағдайды жаппайды (latch тек park кезінде жұтылады,
+ал тас ұйықтап тұр). Сондықтан D33 жеткізуді **сөзсіз** етеді:
+
+1. `cellSpursLFQueueAttachLv2EventQueue` → `spu_workload_note_attached_queue(q)`.
+2. CreateTask кезінде arg[0] attach-талған queue болса → `spu_workload_bind_queue_consumer(arg0, taskset, taskId)`.
+   (Run #8: `arg={403AED00 ...}` → taskset 0x403AD380 task 0; `4052AA00` → 0x40529080 task 1.)
+3. `LFQueuePush` empty→non-empty: parked-table wake **әрқашан** орындалады, оған
+   қоса `spu_workload_signal_queue_consumers(q)` — reader-дің **guest signal битін**
+   тікелей қояды. Бит — wait-тің өз предикаты (`spurs_bitset_test`), оны
+   signalled-line coherence hook арқылы ұйықтаушыға broadcast етеді. Ешқандай
+   park/run реттілігі оны жоғалта алмайды: парктелмеген тас бірінші park-та
+   битті көреді, парктелген тас бірден оянады, mid-round тас қайта WAIT_SIGNAL
+   шақырып бірден қайтады. Дубликат тегін (сигналдар битте coalesce болады,
+   reader бір оянғанда ring-ті толық босатады).
+4. Лог: `empty->non-empty wake: parked=%d bound=%d` — келесі run-да жеткізу
+   екі жолмен де дәлелденеді.
+
+Тексеру: FAILCLOSED6 тізбегі жаңа clone-ға толық қайта қолданылды (38 файл
+verified, хэштер дәл: cellSpurs `eee91108b7ad`, spu_workload `39e180327540`),
+gcc -fsyntax-only таза, pytest 105/105. RPCS3 `spursTasksetProcessSyscall`
+(POLL_SIGNAL-then-WAIT) контрактысына сәйкес.

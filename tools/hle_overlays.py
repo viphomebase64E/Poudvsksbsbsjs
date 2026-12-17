@@ -3896,6 +3896,31 @@ FAILCLOSED5_FILE_OVERLAYS = (
     ),
 )
 
+FAILCLOSED6_FILE_OVERLAYS = (
+    FileOverlay(
+        'runtime/spu/spu_workload.c',
+        base_sha256='5f4ac66bbc433132693eaf80d8f766f4d2f2717b37ad4c418ef98298c6f5a651',
+        patched_sha256='39e1803275405d4a7a5fe9395184c7fe3b6803e41380c17e2990370b19fcd159',
+        replacements=(
+        ('static int spu_taskset_consume_wake_obj(uint32_t wait_obj)\n{\n    if (!wait_obj) return 0;\n    for (int i = 0; i < SPU_WAKE_OBJ_LATCH_MAX; i++)\n        if (s_wake_obj_latch[i] == wait_obj) { s_wake_obj_latch[i] = 0; return 1; }\n    return 0;\n}',
+         "static int spu_taskset_consume_wake_obj(uint32_t wait_obj)\n{\n    if (!wait_obj) return 0;\n    for (int i = 0; i < SPU_WAKE_OBJ_LATCH_MAX; i++)\n        if (s_wake_obj_latch[i] == wait_obj) { s_wake_obj_latch[i] = 0; return 1; }\n    return 0;\n}\n\n/* D33: queue -> reader binding. The empty->non-empty wake must reach the task\n * that reads the ring, and the parked-table lookup can only see a task that is\n * parked RIGHT NOW -- run #8's single LFQueuePush logged no wake although the\n * reader was demonstrably inside WAIT_SIGNAL (whether the entry was unlisted\n * or the capture lost the line is undecidable from that log). So the delivery\n * gets a second, unconditional address: cellSpursLFQueueAttachLv2EventQueue\n * names the queue, CreateTask names the reader whose arg[0] is that queue, and\n * the push can set the task's signal bit in the guest taskset -- which is the\n * wait's own predicate (spurs_bitset_test), broadcast to the sleeper by the\n * signalled-line coherence hook. No park/run ordering can lose it: a task\n * that has not parked yet sees the bit at its first park, a parked task is\n * broadcast at once, and a task mid-round re-enters WAIT_SIGNAL and returns\n * immediately. Signals coalesce in the bit and the reader drains the whole\n * ring per wake, so duplicates are free. */\n#define SPU_QBIND_MAX 16\nstatic volatile uint32_t s_qbind_attached[SPU_QBIND_MAX];   /* queues the PPU attached */\nstatic volatile uint32_t s_qbind_q[SPU_QBIND_MAX];          /* bound queue EA, 0 = free */\nstatic volatile uint32_t s_qbind_ts[SPU_QBIND_MAX];\nstatic volatile uint32_t s_qbind_tid[SPU_QBIND_MAX];\n\nvoid spu_workload_note_attached_queue(uint32_t queue_ea)\n{\n    if (!queue_ea) return;\n    for (int i = 0; i < SPU_QBIND_MAX; i++)\n        if (s_qbind_attached[i] == queue_ea) return;\n    for (int i = 0; i < SPU_QBIND_MAX; i++)\n        if (s_qbind_attached[i] == 0) { s_qbind_attached[i] = queue_ea; return; }\n}\n\n/* Bind the reader of a queue, at task creation, from the task's arg[0].\n * Only binds when arg[0] is a queue the PPU attached -- any other task family\n * keeps no binding and the parked-table wake stays the primary path. */\nvoid spu_workload_bind_queue_consumer(uint32_t arg0, uint32_t taskset_ea, uint32_t taskId)\n{\n    if (!arg0 || !taskset_ea) return;\n    int known = 0;\n    for (int i = 0; i < SPU_QBIND_MAX; i++)\n        if (s_qbind_attached[i] == arg0) { known = 1; break; }\n    if (!known) return;\n    for (int i = 0; i < SPU_QBIND_MAX; i++) {\n        if (s_qbind_q[i] == arg0 && s_qbind_ts[i] == taskset_ea && s_qbind_tid[i] == taskId) return;\n        if (s_qbind_q[i] == 0) {\n            s_qbind_ts[i] = taskset_ea; s_qbind_tid[i] = taskId; s_qbind_q[i] = arg0;\n            return;\n        }\n    }\n}\n\n/* Signal the bound reader(s) of `queue_ea` through the guest signal bit.\n * Returns how many tasks were signalled (0 = no binding). */\nint spu_workload_signal_queue_consumers(uint32_t queue_ea)\n{\n    int n = 0;\n    if (!queue_ea) return 0;\n    for (int i = 0; i < SPU_QBIND_MAX; i++)\n        if (s_qbind_q[i] == queue_ea) {\n            spu_taskset_signal_task(s_qbind_ts[i], s_qbind_tid[i]);\n            n++;\n        }\n    return n;\n}"),
+        ),
+    ),
+    FileOverlay(
+        'libs/spurs/cellSpurs.c',
+        base_sha256='249b31c349d74bcc5f03f11cf5c974ec12596b3f13dcd6743a7f5e247a644fc7',
+        patched_sha256='eee91108b7ad2b8dd16e208abf15f64e0687541233b9e19931e5b28f30f8541e',
+        replacements=(
+        ('s32 cellSpursLFQueueAttachLv2EventQueue(u64 queue_ea)\n{\n    static int _n = 0;\n    if (PS3_LOG_FIRST(_n, 8)) printf("[cellSpurs] LFQueueAttachLv2EventQueue(q=0x%08X)\\n", (u32)queue_ea);\n    return CELL_OK;\n}',
+         's32 cellSpursLFQueueAttachLv2EventQueue(u64 queue_ea)\n{\n    static int _n = 0;\n    if (PS3_LOG_FIRST(_n, 8)) printf("[cellSpurs] LFQueueAttachLv2EventQueue(q=0x%08X)\\n", (u32)queue_ea);\n    /* D33: remember the attached queue -- a later CreateTask whose arg[0] is\n     * this EA binds the ring\'s reader (spu_workload.c qbind), giving the\n     * empty->non-empty push wake an unconditional address. */\n    extern void spu_workload_note_attached_queue(uint32_t);\n    spu_workload_note_attached_queue((u32)queue_ea);\n    return CELL_OK;\n}'),
+        ('                    spu_workload_dispatch_task(host_elf, (uint32_t)sz,\n                                               (uint32_t)(uintptr_t)context, taskset_ea, i);',
+         '                    /* D33: bind this task as the reader of arg[0] when that is\n                     * an attached LFQueue -- the empty->non-empty push wake\n                     * addresses the reader through this binding. */\n                    { extern void spu_workload_bind_queue_consumer(uint32_t, uint32_t, uint32_t);\n                      spu_workload_bind_queue_consumer(vm_read32((uint32_t)(uintptr_t)argument_ea),\n                                                       taskset_ea, i); }\n                    spu_workload_dispatch_task(host_elf, (uint32_t)sz,\n                                               (uint32_t)(uintptr_t)context, taskset_ea, i);'),
+        ('    if (used == 0) {\n        extern int spu_taskset_signal_parked_obj_any(uint32_t);\n        int w = spu_taskset_signal_parked_obj_any(q);\n        /* D32: always log this. The empty->non-empty wake fires once per drain\n         * cycle and is the only link between the PPU producer and the SPU\n         * consumer; if this line is missing from a log the consumer never\n         * learned about the job. */\n        fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X empty->non-empty: %s\\n",\n                q, w ? "woke the parked consumer(s)"\n                     : "no parked consumer -- latched for the next WAIT_SIGNAL");\n    }\n    return CELL_OK;',
+         '    if (used == 0) {\n        extern int spu_taskset_signal_parked_obj_any(uint32_t);\n        extern int spu_workload_signal_queue_consumers(uint32_t);\n        int w = spu_taskset_signal_parked_obj_any(q);\n        int b = spu_workload_signal_queue_consumers(q);\n        /* D32: always log this. The empty->non-empty wake fires once per drain\n         * cycle and is the only link between the PPU producer and the SPU\n         * consumer; if this line is missing from a log the consumer never\n         * learned about the job. D33: also signal the bound reader through the\n         * guest signal bit -- run #8\'s push logged no parked wake although the\n         * reader sat in WAIT_SIGNAL, and the bit is the wait\'s own predicate,\n         * so this delivery cannot be lost to park/run timing. */\n        fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X empty->non-empty wake: "\n                "parked=%d bound=%d%s\\n", q, w, b,\n                (w || b) ? "" : " (latched for the next WAIT_SIGNAL)");\n    }\n    return CELL_OK;'),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4605,6 +4630,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED3_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED4_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED5_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED6_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4634,7 +4660,8 @@ def main() -> int:
                             *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS,
                             *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS,
                             *FAILCLOSED4_FILE_OVERLAYS,
-                            *FAILCLOSED5_FILE_OVERLAYS):
+                            *FAILCLOSED5_FILE_OVERLAYS,
+                            *FAILCLOSED6_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
