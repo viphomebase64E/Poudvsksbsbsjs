@@ -1,0 +1,192 @@
+# Диагностика SPU-reader (без APK): PKG пользователя -> Этап 1 -> лифтинг
+# PPU/SPU -> дамп кода reader-областей (syscall link addresses из логов
+# устройства) + артефакт с SPU ELF/лифтингом.
+#
+# Зачем: run #10 (D34) показал, что wake-цепочка доходит до SPURS-задачи
+# (image 418550864), но та никогда не потребляет элемент очереди. Все
+# producer-side предположения (W1, presence-байты, event-слова object+0x30)
+# доставлены и проигнорированы -- контракт надо читать из КОДА ридера, а не
+# додумывать. Этот workflow даёт дисассемблю областей вокруг call-sites
+# syscall-ов (link=0x032D4 POLL, 0x09580 WAIT_SIGNAL) и полные SPU ELF
+# артефактом для офлайн-разбора. NDK/APK стадии не выполняются.
+name: "SPU reader diagnostic (lift + disasm dump)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pkg_url:
+        description: "Ссылка на PKG (как в build-contrast-apk; маскируется)"
+        required: true
+      rap_hex:
+        description: "Личный .rap как 32 hex-символа (маскируется)"
+        required: false
+        default: ""
+      sys_links:
+        description: "Адреса link для дампа (через запятую)"
+        required: false
+        default: "0x32D4,0x9580"
+
+permissions:
+  contents: read
+
+env:
+  PS3RECOMP_REF: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
+  DECRYPT_TOOLS_REF: 50e2e9afcb0e0219146a7e19fd2d0c149b75bd45
+
+concurrency:
+  group: contrast-spu-diag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  diag:
+    name: "Этап 1/2 -> дамп reader-областей"
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout проекта
+        uses: actions/checkout@v7
+
+      - name: Источник ссылки на PKG
+        env:
+          INPUT_URL: ${{ inputs.pkg_url }}
+          INPUT_RAP_HEX: ${{ inputs.rap_hex }}
+        run: |
+          for v in "$INPUT_URL" "$INPUT_RAP_HEX"; do
+            [ -n "$v" ] && echo "::add-mask::$v"
+          done
+          [ -n "$INPUT_URL" ] || { echo "::error::нет pkg_url"; exit 2; }
+          echo "CONTRAST_PKG_URL=$INPUT_URL" >> "$GITHUB_ENV"
+          if [ -n "$INPUT_RAP_HEX" ]; then
+            echo "CONTRAST_RAP_HEX=$INPUT_RAP_HEX" >> "$GITHUB_ENV"
+          fi
+
+      - name: Checkout ps3recomp (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: sp00nznet/ps3recomp
+          ref: ${{ env.PS3RECOMP_REF }}
+          path: deps/ps3recomp
+
+      - name: Checkout MIT SELF-инструментов (зафиксированный commit)
+        uses: actions/checkout@v7
+        with:
+          repository: timboat/demons-souls-recomp
+          ref: ${{ env.DECRYPT_TOOLS_REF }}
+          path: deps/demons-souls-recomp
+
+      - name: Python и зависимости
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: deps/ps3recomp/requirements.txt
+
+      - name: Установка Python-пакетов
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r deps/ps3recomp/requirements.txt
+          python -m pip install pycryptodome
+
+      - name: Подготовка временного каталога
+        run: |
+          umask 077
+          echo "RUN_DIR=$RUNNER_TEMP/contrast-diag-$GITHUB_RUN_ID" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/contrast-diag-$GITHUB_RUN_ID"
+
+      - name: Загрузка PKG пользователя
+        run: |
+          umask 077
+          mkdir -p "$RUN_DIR/game" "$RUN_DIR/logs"
+          curl -fL --retry 3 --retry-delay 5 --silent --show-error \
+            -o "$RUN_DIR/game/contrast.pkg" "$CONTRAST_PKG_URL"
+          [ -s "$RUN_DIR/game/contrast.pkg" ] || { echo "::error::PKG не загрузился"; exit 2; }
+          if [ -n "$CONTRAST_RAP_HEX" ]; then
+            printf '%s' "$CONTRAST_RAP_HEX" > "$RUN_DIR/game/contrast.rap.hex"
+            python3 - <<'PY'
+          import os
+          root = os.path.join(os.environ["RUN_DIR"], "game")
+          text = open(os.path.join(root, "contrast.rap.hex"), encoding="ascii").read().strip()
+          data = bytes.fromhex(text)
+          assert len(data) == 16, "rap: ожидается 16 байт"
+          open(os.path.join(root, "contrast.rap"), "wb").write(data)
+          os.unlink(os.path.join(root, "contrast.rap.hex"))
+          print("::notice::.rap принят (16 байт)")
+          PY
+          fi
+
+      - name: Анализ PKG (Этап 1)
+        run: |
+          shopt -s nullglob
+          RAP_FLAG=""
+          if [ -f "$RUN_DIR/game/contrast.rap" ]; then RAP_FLAG="--rap $RUN_DIR/game/contrast.rap"; fi
+          python tools/pkg_analyzer.py "$RUN_DIR/game/contrast.pkg" \
+            --expect-config config/contrast.json \
+            $RAP_FLAG --md5 \
+            --out docs/PKG_ANALYSIS.md \
+            --json-out pkg-report.json \
+            --extract-dir "$RUN_DIR/extracted" \
+            --extract-all 2>&1 | tee "$RUN_DIR/logs/stage1.log"
+
+      - name: SELF-ключи (rap2rifkey + key_vault)
+        run: |
+          curl -fsSL -o deps/demons-souls-recomp/tools/rap2rifkey.py \
+            "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18552d5229b1f3b342424ce1ca98e898a2/base/infamous2-lle/tools/rap2rifkey.py"
+          curl -fsSL -o "$RUNNER_TEMP/key_vault.h" \
+            "https://raw.githubusercontent.com/RPCS3/rpcs3/4e688e77212368e439317dfe913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import re, sys
+          text = open(sys.argv[1] + "/key_vault.h", encoding="utf-8").read()
+          m = re.search(r"RAP_KEY\[0x10\]\s*=\s*\{([^}]*)\}", text)
+          nums = re.findall(r"0x([0-9A-Fa-f]{2})", m.group(1))
+          assert len(nums) == 16, nums
+          open(sys.argv[1] + "/rap_key.hex", "w").write("".join(nums))
+          PY
+          PS3_RAP_KEY=$(cat "$RUNNER_TEMP/rap_key.hex")
+          echo "::add-mask::$PS3_RAP_KEY"
+          echo "PS3_RAP_KEY=$PS3_RAP_KEY" >> "$GITHUB_ENV"
+          python deps/demons-souls-recomp/tools/fetch_keys.py \
+            --out "$RUNNER_TEMP/contrast-self-keys.txt"
+          chmod 600 "$RUNNER_TEMP/contrast-self-keys.txt"
+
+      - name: Лифтинг PPU/SPU (Этап 2)
+        run: |
+          set -o pipefail
+          PYTHONUNBUFFERED=1 python tools/recompile_game.py \
+            --iso-report pkg-report.json \
+            --extract-dir "$RUN_DIR/extracted" \
+            --ps3recomp deps/ps3recomp \
+            --unfself-tool deps/ps3recomp/tools/unfself.py \
+            --decrypt-tool deps/demons-souls-recomp/tools/decrypt_self.py \
+            --keys "$RUNNER_TEMP/contrast-self-keys.txt" \
+            $([ -f "$RUN_DIR/game/contrast.rap" ] && echo "--rap $RUN_DIR/game/contrast.rap") \
+            --out "$RUN_DIR/recompiled" \
+            --jobs 2 2>&1 | tee "$RUN_DIR/recomp-console.log"
+
+      - name: Дамп reader-областей
+        run: |
+          python tools/spu_reader_dump.py \
+            --recompiled "$RUN_DIR/recompiled" \
+            --ps3recomp deps/ps3recomp \
+            --sys-links "${{ inputs.sys_links }}" \
+            2>&1 | tee "$RUN_DIR/logs/spu-reader-dump.log"
+
+      - name: Артефакт (SPU ELF + лифтинг + дамп)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spu-reader-dump
+          path: |
+            ${{ env.RUN_DIR }}/recompiled/spu/
+            ${{ env.RUN_DIR }}/logs/spu-reader-dump.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Артефакт (SPU ELF-файлы)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spu-elfs
+          path: |
+            ${{ env.RUN_DIR }}/recompiled/modules/*/source/*.elf
+          if-no-files-found: warn
+          retention-days: 14
