@@ -3986,6 +3986,28 @@ FAILCLOSED7_FILE_OVERLAYS = (
     ),
 )
 
+FAILCLOSED8_FILE_OVERLAYS = (
+    FileOverlay(
+        'libs/spurs/cellSpurs.c',
+        base_sha256='fe868494068908311ea8e1404d89a52f2746e1155564ae263288cb448fb6e678',
+        patched_sha256='e8245ca74f3e4cba4e2601bd890a0dde6b541f432cf6f772ba74909274f33e78',
+        replacements=(
+        ('    /* W3 at +0x0C is the ring modulus the consumer reduces indices by: the\n     * empty test is (W1-W0) mod 2*W3 and the buffer slot is index mod W3\n     * (derived at 0x12914..0x129B8). Leaving it zero degenerated both and made\n     * the queue look permanently empty no matter what a producer wrote. */\n    vm_write32(q + 0x0C, depth);\n    vm_write32(q + 0x10, size);',
+         "    /* D36: the line layout between +0x0C and +0x2F depends on the queue\n     * family, and direction is the discriminator the SDK reader itself uses:\n     * the Contrast task's consumer (image 8f29450d, fn 0x9B38 -- disassembled\n     * end to end for D35) branches on the m_direction word at +0x24\n     * (ceqi == 3 -> the ANY2ANY hint path) and reads the counters in the\n     * pop1/push1 line and m_depth at +0x14. For ANY2ANY the SDK state is the\n     * CellSyncLFQueue one (cellSpurs.h: using CellSpursLFQueue =\n     * CellSyncLFQueue), initialised exactly like syncLFQueueInitialize's\n     * ANY2ANY arm (RPCS3 cellSync.cpp:752): m_bs[0..3] = -1 over the zeroed\n     * line, m_direction = 3, init = 1. For the other directions keep the old\n     * W3 ring modulus at +0x0C and the zeroed +0x20..+0x2F the W0/W1/W3\n     * reader family (LS 0x12914..0x129B8) owns as its shift register. */\n    if (direction == 3) {\n        vm_write32(q + 0x20, 0xFFFFFFFFu);   /* m_bs[4] = -1 */\n        vm_write32(q + 0x24, 3u);            /* m_direction = ANY2ANY */\n        vm_write32(q + 0x2C, 1u);            /* init: constructed */\n    } else {\n        vm_write32(q + 0x0C, depth);         /* W3 ring modulus */\n    }\n    vm_write32(q + 0x10, size);"),
+        ('    /* Raw big-endian reads: the index words and modulus are the SPU task\'s\n     * protocol fields, read here exactly as the consumer decodes them. */\n    #define LFQ_R32(a) ((u32)vm_base[(a)] << 24 | (u32)vm_base[(a)+1] << 16 \\\n                       | (u32)vm_base[(a)+2] << 8 | (u32)vm_base[(a)+3])\n    s32 w0 = (s32)LFQ_R32(q + 0x00);\n    s32 w1 = (s32)LFQ_R32(q + 0x04);\n    s32 w3 = (s32)LFQ_R32(q + 0x0C);\n    u32 sz  = LFQ_R32(q + 0x10);\n    u32 buf = LFQ_R32(q + 0x1C);   /* low word of the BE u64 at +0x18 */\n    #undef LFQ_R32\n\n    if (w3 <= 0 || !sz || !buf) {\n        static int bad_n = 0;\n        if (PS3_LOG_FIRST(bad_n, 16))\n            printf("[cellSpurs] LFQueuePush INVALID q=0x%08X data=0x%08X "\n                   "w3=%d size=%u buffer=0x%08X\\n",\n                   q, (u32)data_ea, w3, sz, buf);\n        return CELL_SPURS_TASK_ERROR_INVAL;\n    }\n\n    /* One\'s-complement tolerance (see the comment above). */\n    const s32 pop  = (w0 < 0) ? ~w0 : w0;\n    const s32 push = (w1 < 0) ? ~w1 : w1;\n    const s32 used = (((push - pop) % (2 * w3)) + 2 * w3) % (2 * w3);\n\n    if (used >= w3) {\n        static int full_n = 0;\n        if (PS3_LOG_FIRST(full_n, 16))\n            printf("[cellSpurs] LFQueuePush FULL q=0x%08X push=%d pop=%d "\n                   "used=%d depth=%d blocking=%u\\n",\n                   q, push, pop, used, w3, isBlocking);\n        return CELL_SPURS_TASK_ERROR_AGAIN;\n    }\n\n    const u32 slot = (u32)(push % w3);',
+         '    /* D36: the consumer\'s real protocol, read from its own code. The D35\n     * dump disassembled the Contrast task\'s queue reader end to end (image\n     * 8f29450d, fn 0x9B38..0x9F78): GETLLAR the 128-byte line, branch on the\n     * m_direction word at +0x24 (3 = ANY2ANY), then\n     *   empty  = (push1.m_h8 (+0x0E) - pop1.m_h3 (+0x04)) mod 2*m_depth == 0\n     *   slot   = pos >= m_depth ? pos - m_depth : pos\n     *   commit = PUTLLC the line with the pop counter advanced (its +1 lands\n     *            at pop1.m_h4 (+0x06), the claim side), retry on conflict,\n     * and on empty it registers itself in the +0x30 push2/m_hs1 pack and\n     * calls the task-API WAIT with wobj = queue|5. The W0/W1/W3 words this\n     * body used to maintain (+0x00/+0x04/+0x0C) belong to the OTHER queue\n     * family (_cellSpursQueueInitialize\'s CellSpursQueue ring): writing the\n     * push index at +0x04 landed on pop1.m_h3/m_h4 while the reader\'s own\n     * push counter (+0x0E) never moved -- run #10 pushed an element, woke the\n     * task twice, and the reader still saw an empty queue. */\n    #define LFQ_R32(a) ((u32)vm_base[(a)] << 24 | (u32)vm_base[(a)+1] << 16 \\\n                       | (u32)vm_base[(a)+2] << 8 | (u32)vm_base[(a)+3])\n    #define LFQ_R16(a) ((u16)(((u32)vm_base[(a)] << 8) | (u32)vm_base[(a)+1]))\n    u32 sz    = LFQ_R32(q + 0x10);   /* m_size */\n    u32 depth = LFQ_R32(q + 0x14);   /* m_depth */\n    u32 buf   = LFQ_R32(q + 0x1C);   /* low word of the BE u64 at +0x18 */\n    u32 dir   = LFQ_R32(q + 0x24);   /* m_direction */\n\n    s32 push, pop;\n    if (dir == 3) {\n        /* CellSyncLFQueue ANY2ANY counters (the reader\'s fields). */\n        push = (s32)LFQ_R16(q + 0x0E);           /* push1.m_h8: push claim */\n        s32 p3 = (s32)(s16)LFQ_R16(q + 0x04);    /* pop1.m_h3: reader pop */\n        s32 p4 = (s32)(s16)LFQ_R16(q + 0x06);    /* pop1.m_h4: its commit */\n        s32 p1 = (s32)(s16)LFQ_R16(q + 0x00);    /* pop1.m_h1 */\n        pop = p3;\n        if (p4 < pop) pop = p4;\n        if (p1 < pop) pop = p1;\n    } else {\n        /* W0/W1/W3 ring (the CellSpursQueue family reader). One\'s-complement\n         * tolerance: the SPU side may transiently store ~index while its\n         * lock-line update is in flight. */\n        s32 w0 = (s32)LFQ_R32(q + 0x00);\n        s32 w1 = (s32)LFQ_R32(q + 0x04);\n        s32 w3 = (s32)LFQ_R32(q + 0x0C);\n        depth = (u32)(w3 > 0 ? w3 : (s32)depth);\n        pop  = (w0 < 0) ? ~w0 : w0;\n        push = (w1 < 0) ? ~w1 : w1;\n    }\n    #undef LFQ_R32\n    #undef LFQ_R16\n    if (!depth || !sz || !buf) {\n        static int bad_n = 0;\n        if (PS3_LOG_FIRST(bad_n, 16))\n            printf("[cellSpurs] LFQueuePush INVALID q=0x%08X data=0x%08X "\n                   "dir=%u depth=%u size=%u buffer=0x%08X\\n",\n                   q, (u32)data_ea, dir, depth, sz, buf);\n        return CELL_SPURS_TASK_ERROR_INVAL;\n    }\n\n    const s32 used = (((push - pop) % (2 * depth)) + 2 * depth) % (2 * depth);\n\n    if (used >= (s32)depth) {\n        static int full_n = 0;\n        if (PS3_LOG_FIRST(full_n, 16))\n            printf("[cellSpurs] LFQueuePush FULL q=0x%08X push=%d pop=%d "\n                   "used=%d depth=%u blocking=%u\\n",\n                   q, push, pop, used, depth, isBlocking);\n        return CELL_SPURS_TASK_ERROR_AGAIN;\n    }\n\n    /* cellSyncLFQueuePushBody\'s slot formula (RPCS3 cellSync.cpp:1164). */\n    const u32 slot = (u32)(push >= (s32)depth ? push - (s32)depth : push);'),
+        ("    const u32 v = (u32)((push + 1) % (2 * w3));\n    vm_base[q + 4] = (u8)(v >> 24); vm_base[q + 5] = (u8)(v >> 16);\n    vm_base[q + 6] = (u8)(v >> 8);  vm_base[q + 7] = (u8)v;\n    /* D34: work-presence bytes in the consumer's +0x20..+0x2F shift register.",
+         "    const u32 v = (u32)((push + 1) % (2 * depth));\n    if (dir == 3) {\n        /* Publish the push: push1.m_h8 is the claim the reader's empty test\n         * subtracts from, push1.m_h5 the completed count (a single producer\n         * completes in order, so they advance together -- the two-step claim/\n         * publish of CompletePushPointer collapses). */\n        vm_base[q + 0x0E] = (u8)(v >> 8); vm_base[q + 0x0F] = (u8)v;\n        vm_base[q + 0x08] = (u8)(v >> 8); vm_base[q + 0x09] = (u8)v;\n    } else {\n        vm_base[q + 4] = (u8)(v >> 24); vm_base[q + 5] = (u8)(v >> 16);\n        vm_base[q + 6] = (u8)(v >> 8);  vm_base[q + 7] = (u8)v;\n    }\n    /* D34: work-presence bytes in the consumer's +0x20..+0x2F shift register."),
+        ('    const u8 grp0 = vm_base[q + 0x20];\n    vm_base[q + 0x20] = 1;\n    vm_base[q + 0x20 + (used & 15u)] = 1;',
+         "    const u8 grp0 = vm_base[q + 0x20];\n    if (dir != 3) {\n        /* D36: on the CellSyncLFQueue line +0x20 is m_bs[4] and +0x24 is the\n         * direction the reader branches on; +0x30..+0x4F is its push2/m_hs1\n         * wait-hint pack. The presence/events writes below belong to the\n         * W0/W1/W3 reader's shift-register convention only -- they clobbered\n         * the ANY2ANY state every push. */\n        vm_base[q + 0x20] = 1;\n        vm_base[q + 0x20 + (used & 15u)] = 1;\n    }"),
+        ('    for (int ei = 0; ei < 16; ei++) {\n        vm_base[q + 0x30 + 2 * ei]     = 0;\n        vm_base[q + 0x30 + 2 * ei + 1] = 1;\n    }',
+         '    if (dir != 3) {\n        for (int ei = 0; ei < 16; ei++) {\n            vm_base[q + 0x30 + 2 * ei]     = 0;\n            vm_base[q + 0x30 + 2 * ei + 1] = 1;\n        }\n    }'),
+        ('        printf("[cellSpurs] LFQueuePush q=0x%08X slot=%u push %d->%d pop=%d "\n               "used=%d depth=%d size=%u blocking=%u\\n",\n               q, slot, push, (push + 1) % (2 * w3), pop, used, w3, sz,\n               isBlocking);',
+         '        printf("[cellSpurs] LFQueuePush q=0x%08X slot=%u push %d->%d pop=%d "\n               "used=%d depth=%u dir=%u size=%u blocking=%u\\n",\n               q, slot, push, (push + 1) % (2 * depth), pop, used, depth, dir, sz,\n               isBlocking);'),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4398,6 +4420,15 @@ def verify_hle_overlay_runtime(ps3recomp_root: Path) -> None:
     # extends a few spec files further after the specs apply, so their final
     # verified state is the later overlay's patched hash.
     later_final = {o.path: o.patched_sha256 for o in PPU_IMPORTS_FILE_OVERLAYS}
+    # The FAILCLOSED gate batches chain further edits on the same files (the
+    # D32 lock-line contract, the D34 presence bytes, the D36 CellSyncLFQueue
+    # protocol); the final verified state of a file is the LAST group's patched
+    # hash, so walk the chain in apply order.
+    for _grp in (FAILCLOSED_FILE_OVERLAYS, FAILCLOSED2_FILE_OVERLAYS,
+                 FAILCLOSED3_FILE_OVERLAYS, FAILCLOSED4_FILE_OVERLAYS,
+                 FAILCLOSED5_FILE_OVERLAYS, FAILCLOSED6_FILE_OVERLAYS,
+                 FAILCLOSED7_FILE_OVERLAYS, FAILCLOSED8_FILE_OVERLAYS):
+        later_final.update({o.path: o.patched_sha256 for o in _grp})
     for spec in OVERLAY_SPECS:
         for overlay in spec.overlays:
             try:
@@ -4697,6 +4728,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED5_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED6_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED7_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED8_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4728,7 +4760,8 @@ def main() -> int:
                             *FAILCLOSED4_FILE_OVERLAYS,
                             *FAILCLOSED5_FILE_OVERLAYS,
                             *FAILCLOSED6_FILE_OVERLAYS,
-                            *FAILCLOSED7_FILE_OVERLAYS):
+                            *FAILCLOSED7_FILE_OVERLAYS,
+                            *FAILCLOSED8_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
