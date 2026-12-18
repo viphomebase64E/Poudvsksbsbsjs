@@ -35,6 +35,11 @@ on:
         required: false
         default: true
         type: boolean
+      diag_only:
+        description: "D35: только лифтинг + дамп reader-областей SPU (без NDK/APK)"
+        required: false
+        default: false
+        type: boolean
   repository_dispatch:
     types: [contrast-apk]
 
@@ -374,6 +379,30 @@ jobs:
             printf '::error title=Лифтинг/гейт: последние строки консоли::%s\n' "$msg"
           fi
 
+      - name: Дамп reader-областей SPU (D35: контракт ридера очереди)
+        if: always()
+        run: |
+          if [ ! -d "$RUN_DIR/recompiled" ]; then
+            echo "recompiled dir отсутствует — дамп пропущен"
+            exit 0
+          fi
+          python tools/spu_reader_dump.py \
+            --recompiled "$RUN_DIR/recompiled" \
+            --ps3recomp deps/ps3recomp \
+            2>&1 | tee "$RUN_DIR/logs/spu-reader-dump.log"
+
+      - name: Артефакт SPU-reader (дамп + лифтинг + ELF)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spu-reader-dump
+          path: |
+            ${{ env.RUN_DIR }}/logs/spu-reader-dump.log
+            ${{ env.RUN_DIR }}/recompiled/spu/
+            ${{ env.RUN_DIR }}/recompiled/modules/*/source/*.elf
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: JDK 17 для Gradle и keytool
         uses: actions/setup-java@v4
         with:
@@ -390,11 +419,13 @@ jobs:
 
       - name: SDL3 + glslang для arm64-v8a
         run: |
+          if [ "${{ inputs.diag_only }}" = "true" ]; then echo "diag_only — пропуск NDK/APK стадий"; exit 0; fi
           set -o pipefail
           android/build_deps.sh 2>&1 | tee "$RUN_DIR/logs/deps-console.log"
 
       - name: libmain.so (NDK arm64-v8a; оверлеи форка — build_so.sh)
         run: |
+          if [ "${{ inputs.diag_only }}" = "true" ]; then echo "diag_only — пропуск NDK/APK стадий"; exit 0; fi
           set -o pipefail
           SPU_INPUTS=""
           shopt -s nullglob
@@ -408,6 +439,7 @@ jobs:
 
       - name: Сборка jniLibs и SDL Java-слоя для android-contrast
         run: |
+          if [ "${{ inputs.diag_only }}" = "true" ]; then echo "diag_only — пропуск NDK/APK стадий"; exit 0; fi
           set -eo pipefail
           ROOT="$GITHUB_WORKSPACE"
           . android/env.sh
@@ -442,6 +474,7 @@ jobs:
           IA3_KEYSTORE_PASS: ${{ secrets.IA3_KEYSTORE_PASS }}
           IA3_KEY_ALIAS: ${{ secrets.IA3_KEY_ALIAS }}
         run: |
+          if [ "${{ inputs.diag_only }}" = "true" ]; then echo "diag_only — пропуск NDK/APK стадий"; exit 0; fi
           set -uo pipefail
           # Лог раннера наружу не читается: ВСЁ здесь пишется в tee, а любой
           # ненулевой код становится аннотацией с хвостом (урок ран
