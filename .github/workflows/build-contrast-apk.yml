@@ -401,8 +401,8 @@ jobs:
           python tools/spu_reader_dump.py \
             --recompiled "$RUN_DIR/recompiled" \
             --ps3recomp deps/ps3recomp \
-            --image-filter 8f29450d --sys-links 0x32D4,0x9580 \
-            --regions 0x8E60:0x100,0x3160:0x1B0 \
+            --image-filter 8f29450d \
+            --entry-window 0x380 --regions 0x95B0:0x120,0x3300:0x1B0 \
             2>&1 | tee "$RUN_DIR/logs/spu-reader-dump-b.log"
 
       - name: Артефакт SPU-reader (дамп + лифтинг + ELF)

@@ -93,6 +93,15 @@ def _disasm_json(disasm_tool: Path, image: Path, start_ls: int, length: int,
         return []
 
 
+def _elf_entry(elf: Path) -> int:
+    data = elf.read_bytes()[:0x20]
+    if data[:4] != b"\x7fELF":
+        return 0
+    end = ">" if data[5] == 2 else "<"
+    (entry,) = struct.unpack_from(end + "I", data, 0x18)
+    return entry
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--recompiled", required=True, type=Path)
@@ -108,6 +117,8 @@ def main() -> int:
                              "window of every call site is dumped")
     parser.add_argument("--image-filter", default="",
                         help="only process images whose dir contains this substring")
+    parser.add_argument("--entry-window", type=lambda v: int(v, 0), default=0,
+                        help="also dump N bytes from the ELF entry point")
     args = parser.parse_args()
 
     disasm_tool = args.ps3recomp / "tools" / "spu_disasm.py"
@@ -191,6 +202,14 @@ def main() -> int:
                 functions = json.loads(fn_file.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001
                 functions = []
+        if args.entry_window:
+            entry = _elf_entry(image)
+            start = max(0, entry - 0x20)
+            report.append(f"\n== {image.name}: ELF entry 0x{entry:X}")
+            report.append(f"\n---- entry window LS 0x{start:X}.."
+                          f"0x{entry + args.entry_window:X} ----")
+            report.append(_disasm(disasm_tool, image, start,
+                                  args.entry_window + 0x20, segs))
         if extra_regions:
             report.append(f"\n== {image.name}: explicit regions")
             for start, length in extra_regions:
