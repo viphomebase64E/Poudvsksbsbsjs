@@ -4008,6 +4008,32 @@ FAILCLOSED8_FILE_OVERLAYS = (
     ),
 )
 
+FAILCLOSED9_FILE_OVERLAYS = (
+    FileOverlay(
+        'libs/spurs/cellSpurs.c',
+        base_sha256='e8245ca74f3e4cba4e2601bd890a0dde6b541f432cf6f772ba74909274f33e78',
+        patched_sha256='e5a3d2f43a83097fcfa45d73ada7e4573bb48fcc9a898f5d3b59a69535340d93',
+        replacements=(
+        ('    if (direction == 3) {\n        vm_write32(q + 0x20, 0xFFFFFFFFu);   /* m_bs[4] = -1 */\n        vm_write32(q + 0x24, 3u);            /* m_direction = ANY2ANY */\n        vm_write32(q + 0x2C, 1u);            /* init: constructed */\n    } else {',
+         "    if (direction == 3) {\n        vm_write32(q + 0x20, 0xFFFFFFFFu);   /* m_bs[4] = -1 */\n        vm_write32(q + 0x24, 3u);            /* m_direction = ANY2ANY */\n        vm_write32(q + 0x28, 0xFFFFFFFFu);   /* m_v1 = -1 */\n        vm_write32(q + 0x2C, 1u);            /* init: constructed */\n        /* syncLFQueueInitialize's ANY2ANY arm also seeds both 5-bit hint\n         * packs to 0xFFFF (RPCS3 cellSync.cpp:747) and tags the buffer EA\n         * with bit 0 (line 741) -- the element math masks it off\n         * (cellSync.cpp:1162: m_buffer.addr() & ~1ull). */\n        vm_write32(q + 0x30, 0xFFFF0000u);   /* push2.pack = 0xffff */\n        vm_write32(q + 0x50, 0xFFFF0000u);   /* pop2.pack  = 0xffff */\n    } else {"),
+        ('    vm_write64(q + 0x18, (u64)(uint32_t)buffer_ea);   /* bcptr<void,u64> */',
+         '    vm_write64(q + 0x18, (direction == 3)\n                        ? ((u64)(uint32_t)buffer_ea | 1ull)   /* ANY2ANY tag */\n                        : (u64)(uint32_t)buffer_ea);          /* bcptr<void,u64> */'),
+        ("    s32 push, pop;\n    if (dir == 3) {\n        /* CellSyncLFQueue ANY2ANY counters (the reader's fields). */\n        push = (s32)LFQ_R16(q + 0x0E);           /* push1.m_h8: push claim */\n        s32 p3 = (s32)(s16)LFQ_R16(q + 0x04);    /* pop1.m_h3: reader pop */\n        s32 p4 = (s32)(s16)LFQ_R16(q + 0x06);    /* pop1.m_h4: its commit */\n        s32 p1 = (s32)(s16)LFQ_R16(q + 0x00);    /* pop1.m_h1 */\n        pop = p3;\n        if (p4 < pop) pop = p4;\n        if (p1 < pop) pop = p1;\n    } else {",
+         '    s32 push, pop;\n    if (dir == 3) {\n        /* CellSyncLFQueue ANY2ANY counters (the reader\'s fn 0x9B38).\n         * D37: the watermark is pop1.m_h3 -- the SAME counter the reader\'s\n         * own empty test subtracts from (its (m_h3 - m_h8) mod 2*depth, the\n         * claim pointer it returns in *out and advances per dequeue).  The\n         * D36 min(m_h1, m_h3, m_h4) watermark deadlocked: run-3\'s log shows\n         * the reader had claimed all 30 descriptors (claim = 30, empty view\n         * satisfied) while the stale side fields read 1, so used hit 29 of\n         * 16 and the producer asserted in edgezlib_inflate_queue.cpp:425.\n         * Any watermark other than the reader\'s own claim counter lets the\n         * two sides disagree about what "consumed" means. */\n        push = (s32)LFQ_R16(q + 0x0E);           /* push1.m_h8: push claim */\n        pop  = (s32)(s16)LFQ_R16(q + 0x04);      /* pop1.m_h3: reader claim */\n    } else {'),
+        ('    if (used >= (s32)depth) {\n        static int full_n = 0;\n        if (PS3_LOG_FIRST(full_n, 16))\n            printf("[cellSpurs] LFQueuePush FULL q=0x%08X push=%d pop=%d "\n                   "used=%d depth=%u blocking=%u\\n",\n                   q, push, pop, used, depth, isBlocking);\n        return CELL_SPURS_TASK_ERROR_AGAIN;\n    }',
+         '    if (used >= (s32)depth) {\n        static int full_n = 0;\n        if (PS3_LOG_FIRST(full_n, 16))\n            printf("[cellSpurs] LFQueuePush FULL q=0x%08X push=%d pop=%d "\n                   "used=%d depth=%u blocking=%u\\n",\n                   q, push, pop, used, depth, isBlocking);\n        if (!isBlocking) return CELL_SPURS_TASK_ERROR_AGAIN;\n        /* D37: a blocking push waits for the reader to drain -- it must not\n         * hand the title CELL_SYNC_ERROR_AGAIN (the game\'s\n         * edgezlib_inflate_queue asserts (0 == ret) on any non-OK).  The\n         * wait mirrors cellSyncLFQueuePushBody\'s own retry loop\n         * (RPCS3 cellSync.cpp:1131) but sleeps instead of spinning. */\n        {\n            static int wait_n = 0;\n            if (PS3_LOG_FIRST(wait_n, 8))\n                fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X full, "\n                        "blocking wait (push=%d pop=%d used=%d depth=%u)\\n",\n                        q, push, pop, used, depth);\n        }\n        usleep(200);\n        goto lfq_retry;\n    }'),
+        ('    u32 sz    = LFQ_R32(q + 0x10);   /* m_size */',
+         'lfq_retry: ;\n    u32 sz    = LFQ_R32(q + 0x10);   /* m_size */'),
+        ('    u32 buf   = LFQ_R32(q + 0x1C);   /* low word of the BE u64 at +0x18 */',
+         '    u32 buf   = LFQ_R32(q + 0x1C) & ~1u;   /* m_buffer; bit 0 = ANY2ANY tag */'),
+        ('#include <stdint.h>',
+         '#include <stdint.h>\n#include <unistd.h>   /* usleep -- the D37 blocking-push wait */'),
+        ('    static int n = 0;\n    if (PS3_LOG_FIRST(n, 16))\n        printf("[cellSpurs] LFQueuePush q=0x%08X slot=%u push %d->%d pop=%d "',
+         '    /* D37: dump the raw line halfwords so the next run settles every field\n     * role (claim/complete/bitmask/pack) at a glance. */\n    {\n        static int dn = 0;\n        if (PS3_LOG_FIRST(dn, 40))\n            fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X line "\n                    "%02X%02X %02X%02X %02X%02X %02X%02X | %02X%02X %02X%02X "\n                    "%02X%02X %02X%02X | p30=%02X%02X p50=%02X%02X\\n",\n                    q,\n                    vm_base[q + 0x00], vm_base[q + 0x01], vm_base[q + 0x02],\n                    vm_base[q + 0x03], vm_base[q + 0x04], vm_base[q + 0x05],\n                    vm_base[q + 0x06], vm_base[q + 0x07], vm_base[q + 0x08],\n                    vm_base[q + 0x09], vm_base[q + 0x0A], vm_base[q + 0x0B],\n                    vm_base[q + 0x0C], vm_base[q + 0x0D], vm_base[q + 0x0E],\n                    vm_base[q + 0x0F], vm_base[q + 0x30], vm_base[q + 0x31],\n                    vm_base[q + 0x50], vm_base[q + 0x51]);\n    }\n    static int n = 0;\n    if (PS3_LOG_FIRST(n, 16))\n        printf("[cellSpurs] LFQueuePush q=0x%08X slot=%u push %d->%d pop=%d "'),
+        ),
+    ),
+)
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4427,7 +4453,8 @@ def verify_hle_overlay_runtime(ps3recomp_root: Path) -> None:
     for _grp in (FAILCLOSED_FILE_OVERLAYS, FAILCLOSED2_FILE_OVERLAYS,
                  FAILCLOSED3_FILE_OVERLAYS, FAILCLOSED4_FILE_OVERLAYS,
                  FAILCLOSED5_FILE_OVERLAYS, FAILCLOSED6_FILE_OVERLAYS,
-                 FAILCLOSED7_FILE_OVERLAYS, FAILCLOSED8_FILE_OVERLAYS):
+                 FAILCLOSED7_FILE_OVERLAYS, FAILCLOSED8_FILE_OVERLAYS,
+                 FAILCLOSED9_FILE_OVERLAYS):
         later_final.update({o.path: o.patched_sha256 for o in _grp})
     for spec in OVERLAY_SPECS:
         for overlay in spec.overlays:
@@ -4729,6 +4756,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED6_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED7_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED8_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED9_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4761,7 +4789,8 @@ def main() -> int:
                             *FAILCLOSED5_FILE_OVERLAYS,
                             *FAILCLOSED6_FILE_OVERLAYS,
                             *FAILCLOSED7_FILE_OVERLAYS,
-                            *FAILCLOSED8_FILE_OVERLAYS):
+                            *FAILCLOSED8_FILE_OVERLAYS,
+                            *FAILCLOSED9_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
