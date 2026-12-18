@@ -389,7 +389,20 @@ jobs:
           python tools/spu_reader_dump.py \
             --recompiled "$RUN_DIR/recompiled" \
             --ps3recomp deps/ps3recomp \
-            2>&1 | tee "$RUN_DIR/logs/spu-reader-dump.log"
+            --sys-links 0x32D4 \
+            2>&1 | tee "$RUN_DIR/logs/spu-reader-dump-a.log"
+      - name: Дамп reader-областей SPU (link 0x9580)
+        if: always()
+        run: |
+          if [ ! -d "$RUN_DIR/recompiled" ]; then
+            echo "recompiled dir отсутствует — дамп пропущен"
+            exit 0
+          fi
+          python tools/spu_reader_dump.py \
+            --recompiled "$RUN_DIR/recompiled" \
+            --ps3recomp deps/ps3recomp \
+            --sys-links 0x9580 \
+            2>&1 | tee "$RUN_DIR/logs/spu-reader-dump-b.log"
 
       - name: Артефакт SPU-reader (дамп + лифтинг + ELF)
         if: always()
@@ -397,7 +410,7 @@ jobs:
         with:
           name: spu-reader-dump
           path: |
-            ${{ env.RUN_DIR }}/logs/spu-reader-dump.log
+            ${{ env.RUN_DIR }}/logs/spu-reader-dump-*.log
             ${{ env.RUN_DIR }}/recompiled/spu/
             ${{ env.RUN_DIR }}/recompiled/modules/*/source/*.elf
           if-no-files-found: warn
