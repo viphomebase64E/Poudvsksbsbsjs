@@ -76,6 +76,23 @@ def _disasm(disasm_tool: Path, image: Path, start_ls: int, length: int,
     return out.stdout
 
 
+def _disasm_json(disasm_tool: Path, image: Path, start_ls: int, length: int,
+                 segs: list[tuple[int, int, int]]) -> list[dict]:
+    file_off = _ls_to_file_offset(segs, start_ls)
+    if file_off is None:
+        return []
+    try:
+        out = subprocess.run(
+            [sys.executable, str(disasm_tool), str(image),
+             "--offset", hex(file_off), "--base", hex(start_ls),
+             "--length", hex(length), "--json"],
+            capture_output=True, text=True, timeout=300,
+        )
+        return json.loads(out.stdout) if out.returncode == 0 else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--recompiled", required=True, type=Path)
@@ -84,6 +101,13 @@ def main() -> int:
     parser.add_argument("--fn-cap", type=lambda v: int(v, 0), default=0x400,
                         help="max bytes of a function to dump")
     parser.add_argument("--ps3recomp", type=Path, default=Path("deps/ps3recomp"))
+    parser.add_argument("--regions", default="",
+                        help="extra LS windows to dump: START:LEN[,...]")
+    parser.add_argument("--find-calls", default="",
+                        help="branch targets to hunt for; the enclosing +-0x60 "
+                             "window of every call site is dumped")
+    parser.add_argument("--image-filter", default="",
+                        help="only process images whose dir contains this substring")
     args = parser.parse_args()
 
     disasm_tool = args.ps3recomp / "tools" / "spu_disasm.py"
@@ -94,6 +118,8 @@ def main() -> int:
     images = sorted((args.recompiled / "spu").glob("*/image.elf"))
     if not images:
         images = sorted((args.recompiled / "modules").glob("*/source/*.elf"))
+    if args.image_filter:
+        images = [i for i in images if args.image_filter in i.parent.name]
     if not images:
         print("::error::no SPU images found")
         return 2
@@ -143,6 +169,65 @@ def main() -> int:
                 report.append(block)
                 report.append(_disasm(disasm_tool, image, start,
                                       2 * args.window, segs))
+
+    extra_regions = []
+    for part in (args.regions or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        start_s, _, len_s = part.partition(":")
+        extra_regions.append((int(start_s, 0), int(len_s or "0x100", 0)))
+
+    find_targets = {int(x, 0) for x in (args.find_calls or "").split(",") if x.strip()}
+
+    for image in images:
+        segs = _elf_load_segments(image)
+        if not segs:
+            continue
+        functions = []
+        fn_file = image.parent / "functions.json"
+        if fn_file.is_file():
+            try:
+                functions = json.loads(fn_file.read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                functions = []
+        if extra_regions:
+            report.append(f"\n== {image.name}: explicit regions")
+            for start, length in extra_regions:
+                block = f"\n---- region LS 0x{start:X}..0x{start + length:X} ----"
+                report.append(block)
+                report.append(_disasm(disasm_tool, image, start, length, segs))
+        if find_targets:
+            code_start = segs[0][1]
+            code_len = sum(s[2] for s in segs)
+            raw = _disasm_json(disasm_tool, image, code_start, code_len, segs)
+            sites = []
+            for insn in raw:
+                mn = insn.get("mnemonic", "")
+                if not mn.startswith("br"):
+                    continue
+                for tok in insn.get("operands", "").replace(",", " ").split():
+                    if tok.startswith("0x"):
+                        try:
+                            target = int(tok, 16)
+                        except ValueError:
+                            continue
+                        if target in find_targets:
+                            sites.append((int(insn["addr"], 16), target))
+            report.append(f"\n== {image.name}: {len(sites)} call site(s) to "
+                          + ", ".join(hex(t) for t in sorted(find_targets)))
+            for site, target in sites:
+                fn = [f for f in functions
+                      if int(f.get("start", 0)) <= site < int(f.get("end", 0))]
+                start = int(fn[0]["start"]) if fn else max(0, site - 0x60)
+                end = min(int(fn[0]["end"]), start + args.fn_cap) if fn \
+                    else site + 0x60
+                if end <= start:
+                    continue
+                block = (f"\n---- call 0x{site:X} -> 0x{target:X} "
+                         f"(LS 0x{start:X}..0x{end:X}) ----")
+                report.append(block)
+                report.append(_disasm(disasm_tool, image, start, end - start, segs))
 
     blob = "\n".join(report)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
