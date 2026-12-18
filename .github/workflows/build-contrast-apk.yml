@@ -402,7 +402,7 @@ jobs:
             --recompiled "$RUN_DIR/recompiled" \
             --ps3recomp deps/ps3recomp \
             --image-filter 8f29450d \
-            --regions 0x9C90:0x2D0 \
+            --regions 0x9E40:0x130 \
             2>&1 | tee "$RUN_DIR/logs/spu-reader-dump-b.log"
 
       - name: Артефакт SPU-reader (дамп + лифтинг + ELF)
