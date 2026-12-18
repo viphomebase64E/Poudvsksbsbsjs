@@ -589,7 +589,7 @@ jobs:
           sys.exit(0 if passed else 1)
           PY
 
-      - name: Дамп reader-областей SPU (D35: контракт ридера очереди)
+      - name: Дамп reader-областей SPU (D35 — контракт ридера очереди)
         if: always()
         run: |
           if [ ! -d "$RUN_DIR/recompiled" ]; then

@@ -379,7 +379,7 @@ jobs:
             printf '::error title=Лифтинг/гейт: последние строки консоли::%s\n' "$msg"
           fi
 
-      - name: Дамп reader-областей SPU (D35: контракт ридера очереди)
+      - name: Дамп reader-областей SPU (D35 — контракт ридера очереди)
         if: always()
         run: |
           if [ ! -d "$RUN_DIR/recompiled" ]; then
