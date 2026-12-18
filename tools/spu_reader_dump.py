@@ -46,7 +46,7 @@ def main() -> int:
                         help="the recompile_game.py output root (contains spu/ and modules/)")
     parser.add_argument("--sys-links", default="0x32D4,0x9580",
                         help="comma-separated syscall link addresses to dump around")
-    parser.add_argument("--window", type=lambda v: int(v, 0), default=0x300,
+    parser.add_argument("--window", type=lambda v: int(v, 0), default=0x160,
                         help="bytes to dump on each side of a link address")
     parser.add_argument("--ps3recomp", type=Path, default=Path("deps/ps3recomp"),
                         help="ps3recomp checkout holding tools/spu_disasm.py")
@@ -84,15 +84,41 @@ def main() -> int:
     links = [int(x, 0) for x in args.sys_links.split(",") if x.strip()]
     window = args.window
 
+    report: list[str] = []
     for elf in elfs:
         size = elf.stat().st_size
-        print(f"\n== ELF {elf} ({size} bytes)")
+        head = f"\n== ELF {elf} ({size} bytes)"
+        print(head)
+        report.append(head)
         for link in links:
             start = max(0, link - window)
             length = 2 * window
-            print(f"\n---- disassembly around link 0x{link:X} (LS 0x{start:X}..0x{start + length:X}) ----")
+            block = (f"\n---- disassembly around link 0x{link:X} "
+                     f"(LS 0x{start:X}..0x{start + length:X}) ----")
+            print(block)
+            report.append(block)
             text = _disasm(disasm_tool, elf, start, length)
-            print(text if text.strip() else "[empty]")
+            text = text if text.strip() else "[empty]"
+            print(text)
+            report.append(text)
+
+    # GitHub job logs redirect to blob storage (unreachable from some
+    # sandboxes), but workflow annotations come back through the API -- so the
+    # report is also emitted as chunked ::notice annotations (each < 4 KB),
+    # and written to the step summary (rendered on the run page).
+    blob = "\n".join(report)
+    summary_path = __import__("os").environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as fh:
+            fh.write("\n## SPU reader dump (D35)\n\n```\n" + blob + "\n```\n")
+    chunk = 3000
+    parts = [blob[i:i + chunk] for i in range(0, len(blob), chunk)] or ["[empty]"]
+
+    def _esc(s: str) -> str:
+        return (s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+
+    for i, part in enumerate(parts, 1):
+        print(f"::notice title=spu-reader dump {i}/{len(parts)}::{_esc(part)}")
     return 0
 
 
