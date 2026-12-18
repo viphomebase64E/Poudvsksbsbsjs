@@ -589,6 +589,30 @@ jobs:
           sys.exit(0 if passed else 1)
           PY
 
+      - name: Дамп reader-областей SPU (D35: контракт ридера очереди)
+        if: always()
+        run: |
+          if [ ! -d "$RUN_DIR/recompiled" ]; then
+            echo "recompiled dir отсутствует — дамп пропущен"
+            exit 0
+          fi
+          python tools/spu_reader_dump.py \
+            --recompiled "$RUN_DIR/recompiled" \
+            --ps3recomp deps/ps3recomp \
+            2>&1 | tee "$RUN_DIR/logs/spu-reader-dump.log"
+
+      - name: Артефакт SPU-reader (дамп + лифтинг + ELF)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spu-reader-dump
+          path: |
+            ${{ env.RUN_DIR }}/logs/spu-reader-dump.log
+            ${{ env.RUN_DIR }}/recompiled/spu/
+            ${{ env.RUN_DIR }}/recompiled/modules/*/source/*.elf
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Удаление игровых бинарников и ключей с runner
         if: always()
         run: |
