@@ -82,6 +82,9 @@ int      ppu_run(uint32_t entry_opd, uint32_t stack_top);
 void     ps3_load_prx_modules(void);
 
 extern const char* ppu_vfs_root;              /* host dir the PS3 mount points map into */
+/* libs/system/cellGame.c: title id / category from the game's PARAM.SFO.
+ * The boot harness calls it; so must this runner (see the call in main). */
+void cellGame_init_from_paramsfo(const char* sfo_path);
 void     ps3_host_quit(const char* why);      /* cellSysutil.c: REQUEST_EXITGAME, then exit 0 */
 
 /* sys_ppu_thread.c: the main thread's stack, as sys_ppu_thread_get_stack_information
@@ -485,7 +488,6 @@ int main(int argc, char** argv)
      * queue.  The boot harness (runtime/ppu/tests/boot_main.cpp) already
      * does this; the game runner must too. Same PARAM.SFO layouts. */
     {
-        extern "C" void cellGame_init_from_paramsfo(const char* sfo_path);
         static const char* const kSfoLayouts[] = {
             "%s/PS3_GAME/PARAM.SFO",   /* vfs root = disc root      */
             "%s/../PARAM.SFO",         /* vfs root = .../USRDIR     */

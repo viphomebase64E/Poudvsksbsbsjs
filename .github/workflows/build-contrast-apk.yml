@@ -438,7 +438,7 @@ jobs:
             exit $ec
           }
           trap annotate_tails EXIT
-          fail() { STAGE="$1"; if [ -f "$2" ]; then echo "::error::boot stage: $1 TAIL:$(tail -n 28 "$2" | tr '\n' '|' | cut -c1-3000)"; else echo "::error::boot stage: $1 (no log)"; fi; exit 1; }
+          fail() { STAGE="$1"; if [ -f "$2" ]; then echo "::error::boot stage: $1 ERRORS:$(grep -m 6 -E "error:|undefined reference|Error [0-9]" "$2" | tr '\n' '|' | cut -c1-1600) TAIL:$(tail -n 16 "$2" | tr '\n' '|' | cut -c1-1600)"; else echo "::error::boot stage: $1 (no log)"; fi; exit 1; }
           STAGE=apt
           sudo apt-get update > "$RUN_DIR/logs/apt.log" 2>&1 \
             || fail "apt-get update" "$RUN_DIR/logs/apt.log"
