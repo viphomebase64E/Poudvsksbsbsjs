@@ -426,23 +426,19 @@ jobs:
             ec=$?
             if [ "$ec" != "0" ]; then
               echo "::error::boot stage failed: $STAGE (exit $ec)"
-              for f in "$RUN_DIR/logs/game-boot.log" "$RUN_DIR/logs/host-build.log" "$RUN_DIR/logs/host-cmake.log" "$RUN_DIR/logs/sdl3.log"; do
+              for f in "$RUN_DIR/logs/game-boot.log" "$RUN_DIR/logs/host-build.log" "$RUN_DIR/logs/host-cmake.log"; do
                 if [ -f "$f" ]; then
-                  # embed the tails INSIDE the annotation message: the step
-                  # stdout is unreachable from this sandbox, annotations are
-                  # the only readable channel (checked: artifacts blocked too)
-                  head -n 6 "$f" | tr '\n' '|' | cut -c1-900
-                  echo ""
-                  echo "::notice::$(basename "$f") head+tail"
-                  tail -n 22 "$f" | tr '\n' '|' | cut -c1-3500
-                  echo ""
+                  # The tail must be INSIDE the annotation message (same echo):
+                  # step stdout is unreachable from this sandbox -- annotations
+                  # are the only readable channel (artifacts blocked too).
+                  echo "::notice::$(basename "$f") HEAD:$(head -n 5 "$f" | tr '\n' '|' | cut -c1-700) TAIL:$(tail -n 18 "$f" | tr '\n' '|' | cut -c1-2600)"
                 fi
               done
             fi
             exit $ec
           }
           trap annotate_tails EXIT
-          fail() { STAGE="$1"; echo "::error::boot stage: $1"; if [ -f "$2" ]; then tail -n 30 "$2" | tr '\n' '|' | cut -c1-3000; echo ""; fi; exit 1; }
+          fail() { STAGE="$1"; if [ -f "$2" ]; then echo "::error::boot stage: $1 TAIL:$(tail -n 28 "$2" | tr '\n' '|' | cut -c1-3000)"; else echo "::error::boot stage: $1 (no log)"; fi; exit 1; }
           STAGE=apt
           sudo apt-get update > "$RUN_DIR/logs/apt.log" 2>&1 \
             || fail "apt-get update" "$RUN_DIR/logs/apt.log"
