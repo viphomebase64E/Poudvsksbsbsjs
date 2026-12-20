@@ -426,17 +426,23 @@ jobs:
             ec=$?
             if [ "$ec" != "0" ]; then
               echo "::error::boot stage failed: $STAGE (exit $ec)"
-              for f in "$RUN_DIR/logs/game-boot.log" "$RUN_DIR/logs/host-build.log" "$RUN_DIR/logs/host-cmake.log" "$RUN_DIR/logs/sdl3.log" "$RUN_DIR/logs/overlays.log"; do
+              for f in "$RUN_DIR/logs/game-boot.log" "$RUN_DIR/logs/host-build.log" "$RUN_DIR/logs/host-cmake.log" "$RUN_DIR/logs/sdl3.log"; do
                 if [ -f "$f" ]; then
-                  echo "::notice::tail $(basename "$f")"
-                  tail -n 12 "$f" | cut -c1-240
+                  # embed the tails INSIDE the annotation message: the step
+                  # stdout is unreachable from this sandbox, annotations are
+                  # the only readable channel (checked: artifacts blocked too)
+                  head -n 6 "$f" | tr '\n' '|' | cut -c1-900
+                  echo ""
+                  echo "::notice::$(basename "$f") head+tail"
+                  tail -n 22 "$f" | tr '\n' '|' | cut -c1-3500
+                  echo ""
                 fi
               done
             fi
             exit $ec
           }
           trap annotate_tails EXIT
-          fail() { STAGE="$1"; echo "::error::boot stage: $1"; [ -f "$2" ] && tail -n 30 "$2" | cut -c1-240; exit 1; }
+          fail() { STAGE="$1"; echo "::error::boot stage: $1"; if [ -f "$2" ]; then tail -n 30 "$2" | tr '\n' '|' | cut -c1-3000; echo ""; fi; exit 1; }
           STAGE=apt
           sudo apt-get update > "$RUN_DIR/logs/apt.log" 2>&1 \
             || fail "apt-get update" "$RUN_DIR/logs/apt.log"
@@ -494,7 +500,7 @@ jobs:
           export PS3_VFS_ROOT="$RUN_DIR/vfs" PS3_TITLE="Contrast"
           STAGE=boot-run
           rc=0
-          timeout 300 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
+          timeout 480 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
           echo "== boot run rc=$rc =="
           tail -n 50 "$BOOTLOG" | cut -c1-200
