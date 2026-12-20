@@ -515,17 +515,20 @@ jobs:
             MIDL=$(( TOTAL * pct / 100 ))
             echo "::notice::w$pct|$(tail -n +$MIDL "$BOOTLOG" | head -n 10 | tr '\n' '|' | cut -c1-1400)"
           done
-          # The six lines before each null-call name the subsystem that
-          # produced the NULL object; the disassembly around each lr names
-          # the call itself.
-          for LN in $(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1); do
-            A=$(( LN > 6 ? LN - 6 : 1 ))
-            echo "::notice::null-ctx|$(sed -n "${A},${LN}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1300)"
-          done
-          for LR in $(grep -o "near lr=0x[0-9A-Fa-f]*" "$BOOTLOG" | sort -u | head -3 | sed 's/near lr=//'); do
-            VAX=$(( LR - 128 ))
-            echo "::notice::disasm $LR|$(python3 deps/ps3recomp/tools/ppu_disasm.py --va $VAX --length 400 "$EBOOT_ELF" 2>/dev/null | grep -i -B3 -A1 "$LR" | tr '\n' '|' | cut -c1-1300)"
-          done
+          # Consolidated into single echoes: earlier the loop-produced
+          # notices came back empty through the annotations API.
+          NCL=$(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1 | tr '\n' ' ')
+          echo "::notice::null-linenumbers:[$NCL] pre-shutdown:$(SHUTX=$(grep -n -m1 "UnregisterCallback" "$BOOTLOG" | cut -d: -f1); if [ -n "$SHUTX" ]; then A=$(( SHUTX > 12 ? SHUTX - 12 : 1 )); sed -n "${A},${SHUTX}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500; else echo NONE; fi)"
+          FIRSTL=$(echo "$NCL" | awk '{print $1}')
+          if [ -n "$FIRSTL" ]; then
+            A=$(( FIRSTL > 6 ? FIRSTL - 6 : 1 ))
+            echo "::notice::null-ctx|$(sed -n "${A},${FIRSTL}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500)"
+            LR=$(sed -n "${FIRSTL}p" "$BOOTLOG" | grep -o "near lr=0x[0-9A-Fa-f]*" | sed 's/near lr=//')
+            if [ -n "$LR" ]; then
+              VAX=$(( LR - 128 ))
+              echo "::notice::disasm-$LR|$(python3 deps/ps3recomp/tools/ppu_disasm.py --va $VAX --length 360 "$EBOOT_ELF" 2>/dev/null | tr '\n' '|' | cut -c1-2400)"
+            fi
+          fi
           SHUT=$(grep -n "UnregisterCallback\|DestroyHandle\|UnloadModule" "$BOOTLOG" | head -1 | cut -d: -f1)
           if [ -n "$SHUT" ]; then
             A=$(( SHUT > 14 ? SHUT - 14 : 1 ))
