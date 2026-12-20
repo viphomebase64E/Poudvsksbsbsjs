@@ -525,7 +525,7 @@ jobs:
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
-          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
+          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|stallflag=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true)|asserts=$(grep -ci "assert" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::first-blockers|$(grep -m 3 "unlifted function\|lv2_syscall" "$BOOTLOG" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
           TOTAL=$(wc -l < "$BOOTLOG")
           for pct in 40 55 70 85; do
@@ -534,13 +534,13 @@ jobs:
           done
           # Consolidated into single echoes: earlier the loop-produced
           # notices came back empty through the annotations API.
-          NCL=$(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1 | tr '\n' ' ')
+          NCL=$(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1 | tr '\n' ' ' || true)
           echo "::notice::null-linenumbers:[$NCL] pre-shutdown:$(SHUTX=$(grep -n -m1 "UnregisterCallback" "$BOOTLOG" | cut -d: -f1); if [ -n "$SHUTX" ]; then A=$(( SHUTX > 12 ? SHUTX - 12 : 1 )); sed -n "${A},${SHUTX}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500; else echo NONE; fi)"
-          FIRSTL=$(echo "$NCL" | awk '{print $1}')
+          FIRSTL=$(echo "$NCL" | awk '{print $1}' || true)
           if [ -n "$FIRSTL" ]; then
             A=$(( FIRSTL > 6 ? FIRSTL - 6 : 1 ))
             echo "::notice::null-ctx|$(sed -n "${A},${FIRSTL}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500)"
-            LR=$(sed -n "${FIRSTL}p" "$BOOTLOG" | grep -o "near lr=0x[0-9A-Fa-f]*" | sed 's/near lr=//')
+            LR=$(sed -n "${FIRSTL}p" "$BOOTLOG" | grep -o "near lr=0x[0-9A-Fa-f]*" | sed 's/near lr=//' || true)
             if [ -n "$LR" ]; then
               VAX=$(( LR - 128 ))
               echo "::notice::disasm-$LR|$(python3 deps/ps3recomp/tools/ppu_disasm.py --va $VAX --length 360 "$EBOOT_ELF" 2>/dev/null | tr '\n' '|' | cut -c1-2400)"
@@ -558,6 +558,9 @@ jobs:
           fi
           if [ "$pushes" = "0" ]; then
             fail "boot never reached the LFQueue (no LFQueuePush lines)" "$BOOTLOG"
+          fi
+          if grep -q "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null; then
+            fail "boot stalled: a SPURS EventFlagWait never got its Set" "$BOOTLOG"
           fi
           echo "::notice::game boot OK (rc=$rc, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
