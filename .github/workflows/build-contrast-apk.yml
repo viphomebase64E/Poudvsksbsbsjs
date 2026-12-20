@@ -494,6 +494,23 @@ jobs:
           mkdir -p "$RUN_DIR/vfs"
           ln -sfn "$RUN_DIR/extracted" "$RUN_DIR/vfs/PS3_GAME"
           export PS3_VFS_ROOT="$RUN_DIR/vfs" PS3_TITLE="Contrast"
+          # EDAT RIF key: the EDAT layer refuses license 1/2 files without the
+          # buyer's RIF key and says so ("enter the password (RAP) in the
+          # launcher").  Derive it from the operator's own .rap (tools/
+          # rap2rifkey.py: raprif.c algorithm, self-tested round-trip) and
+          # hand it over exactly the way the runtime asks: $PS3_RIF_KEY.
+          if [ -z "${CONTRAST_RAP_HEX:-}" ] && [ -n "${CONTRAST_RAP_URL:-}" ]; then
+            if curl -fsS -o "$RUN_DIR/user.rap" "$CONTRAST_RAP_URL"; then
+              CONTRAST_RAP_HEX=$(od -An -tx1 "$RUN_DIR/user.rap" | tr -d " \n" | tr "a-f" "A-F")
+            fi
+          fi
+          if [ -n "${CONTRAST_RAP_HEX:-}" ]; then
+            RIFKEY=$(python3 tools/rap2rifkey.py "$CONTRAST_RAP_HEX")
+            export PS3_RIF_KEY="$RIFKEY"
+            echo "::notice::PS3_RIF_KEY derived from the dispatch RAP (${#RIFKEY} hex chars)"
+          else
+            echo "::notice::no RAP supplied -- EDAT license files will be refused"
+          fi
           STAGE=boot-run
           rc=0
           timeout 480 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
@@ -508,7 +525,7 @@ jobs:
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
-          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
+          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::first-blockers|$(grep -m 3 "unlifted function\|lv2_syscall" "$BOOTLOG" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
           TOTAL=$(wc -l < "$BOOTLOG")
           for pct in 40 55 70 85; do
