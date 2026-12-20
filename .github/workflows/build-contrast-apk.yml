@@ -421,17 +421,25 @@ jobs:
         run: |
           set -u -o pipefail
           if [ "${{ inputs.diag_only }}" = "true" ]; then echo "diag_only — пропуск boot"; exit 0; fi
-          fail() {
-            echo "::error::boot stage: $1"
-            [ -f "$2" ] && tail -n 40 "$2" | cut -c1-200
-            exit 1
+          STAGE=init
+          annotate_tails() {
+            ec=$?
+            if [ "$ec" != "0" ]; then
+              echo "::error::boot stage failed: $STAGE (exit $ec)"
+              for f in "$RUN_DIR/logs/game-boot.log" "$RUN_DIR/logs/host-build.log" "$RUN_DIR/logs/host-cmake.log" "$RUN_DIR/logs/sdl3.log" "$RUN_DIR/logs/overlays.log"; do
+                if [ -f "$f" ]; then
+                  echo "::notice::tail $(basename "$f")"
+                  tail -n 12 "$f" | cut -c1-240
+                fi
+              done
+            fi
+            exit $ec
           }
-          # The same project graph as android/build_so.sh, but with the host
-          # toolchain: android/native CMake + the fork runtime + the lifted
-          # game sources.  This is the boundary's Linux emulator test -- the
-          # NDK/APK stages below must not run until the game boots.
+          trap annotate_tails EXIT
+          fail() { STAGE="$1"; echo "::error::boot stage: $1"; [ -f "$2" ] && tail -n 30 "$2" | cut -c1-240; exit 1; }
+          STAGE=apt
           sudo apt-get update > "$RUN_DIR/logs/apt.log" 2>&1 \
-            || fail "apt-get update failed" "$RUN_DIR/logs/apt.log"
+            || fail "apt-get update" "$RUN_DIR/logs/apt.log"
           sudo apt-get install -y ninja-build pkg-config \
             glslang-dev glslang-tools spirv-tools \
             libvulkan-dev mesa-vulkan-drivers \
@@ -439,14 +447,16 @@ jobs:
             libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev \
             libdrm-dev libgbm-dev libegl1-mesa-dev libasound2-dev libpulse-dev \
             libudev-dev libdbus-1-dev xvfb >> "$RUN_DIR/logs/apt.log" 2>&1 \
-            || fail "apt-get install failed" "$RUN_DIR/logs/apt.log"
+            || fail "apt-get install" "$RUN_DIR/logs/apt.log"
+          STAGE=sdl3
           sh deps/ps3recomp-runtime/tools/ci_sdl3.sh "$HOME/sdl3" > "$RUN_DIR/logs/sdl3.log" 2>&1 \
-            || fail "SDL3 host build failed" "$RUN_DIR/logs/sdl3.log"
+            || fail "SDL3 host build" "$RUN_DIR/logs/sdl3.log"
           export CMAKE_PREFIX_PATH="$HOME/sdl3" PKG_CONFIG_PATH="$HOME/sdl3/lib/pkgconfig" LD_LIBRARY_PATH="$HOME/sdl3/lib"
-          # the fail-closed HLE overlay chain (D39 lives here)
+          STAGE=overlays
           python3 tools/hle_overlays.py --target android-runtime deps/ps3recomp-runtime \
             > "$RUN_DIR/logs/overlays.log" 2>&1 \
-            || fail "HLE overlay chain failed (fail-closed hash mismatch?)" "$RUN_DIR/logs/overlays.log"
+            || fail "HLE overlay chain (fail-closed hash mismatch?)" "$RUN_DIR/logs/overlays.log"
+          STAGE=locate-ppu
           PPU_DIR=""
           for d in "$RUN_DIR"/recompiled/modules/*/source/EBOOT.elf; do
             PPU_DIR="${d%/source/EBOOT.elf}/ppu"; break
@@ -460,6 +470,7 @@ jobs:
             SPU_INPUTS="$SPU_INPUTS$elf;"
           done
           echo "PPU_DIR=$PPU_DIR SPU_INPUTS=${SPU_INPUTS:-none}"
+          STAGE=cmake
           cmake -S android/native -B "$RUN_DIR/build_host" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_PREFIX_PATH="$HOME/sdl3" -DCMAKE_FIND_ROOT_PATH="$HOME/sdl3" \
             -DCMAKE_C_FLAGS="-ffp-contract=off" -DCMAKE_CXX_FLAGS="-ffp-contract=off" \
@@ -468,36 +479,55 @@ jobs:
             -DPS3RECOMP_DIR="$GITHUB_WORKSPACE/deps/ps3recomp-runtime" -DRECOMP_DIR="$PPU_DIR" \
             -DPORT_ENABLE_SPU=ON -DPORT_SPU_INPUTS="$SPU_INPUTS" \
             > "$RUN_DIR/logs/host-cmake.log" 2>&1 \
-            || fail "host cmake configure failed" "$RUN_DIR/logs/host-cmake.log"
+            || fail "host cmake configure" "$RUN_DIR/logs/host-cmake.log"
+          STAGE=build
           ninja -C "$RUN_DIR/build_host" -j 4 main > "$RUN_DIR/logs/host-build.log" 2>&1 \
-            || fail "host build (game port) failed" "$RUN_DIR/logs/host-build.log"
+            || fail "host build (game port)" "$RUN_DIR/logs/host-build.log"
+          STAGE=vfs
           EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
           BOOTLOG="$RUN_DIR/logs/game-boot.log"
           # VFS layout (D12): the PKG root IS the content of PS3_GAME -- the
           # app installs USRDIR/... into game/PS3_GAME/USRDIR/...; mirror it
-          # with a symlink so ppu_fs finds /dev_hdd0 and /dev_bdvd paths.
+          # with a symlink so ppu_fs finds the same paths the device does.
           mkdir -p "$RUN_DIR/vfs"
           ln -sfn "$RUN_DIR/extracted" "$RUN_DIR/vfs/PS3_GAME"
           export PS3_VFS_ROOT="$RUN_DIR/vfs" PS3_TITLE="Contrast"
+          STAGE=boot-run
           rc=0
           timeout 300 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
           echo "== boot run rc=$rc =="
           tail -n 50 "$BOOTLOG" | cut -c1-200
           echo "== boot counters =="
-          pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null); pushes=${pushes:-0}
-          fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null); fulls=${fulls:-0}
+          pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
+          fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
+          pushes=${pushes:-0}; fulls=${fulls:-0}
           echo "LFQueuePush lines=$pushes FULL lines=$fulls"
-          grep -n "edgezlib\|Assertion\|ERROR: could not load\|SIGSEGV\|segfault" "$BOOTLOG" 2>/dev/null | head -8 || true
-          # D39 acceptance in the boot log: the queue flows (pushes accepted,
-          # no edgezlib assert).  The strict FPS gate is a later stage.
-          if grep -q "edgezlib.*assert\|Assertion .* failed" "$BOOTLOG" 2>/dev/null; then
-            fail "game boot hit an assert" "$BOOTLOG"
+          STAGE=boot-verdict
+          bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
+          if [ -n "$bad" ]; then
+            echo "$bad" | cut -c1-240
+            fail "game boot hit an assert/crash" "$BOOTLOG"
           fi
           if [ "$pushes" = "0" ]; then
             fail "boot never reached the LFQueue (no LFQueuePush lines)" "$BOOTLOG"
           fi
           echo "::notice::game boot OK (rc=$rc, LFQueuePush lines=$pushes, FULL=$fulls)"
+          STAGE=done
+
+      - name: Boot logs (оқу үшін artifact)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: contrast-boot-logs-${{ github.run_id }}
+          path: |
+            ${{ env.RUN_DIR }}/logs/game-boot.log
+            ${{ env.RUN_DIR }}/logs/host-build.log
+            ${{ env.RUN_DIR }}/logs/host-cmake.log
+            ${{ env.RUN_DIR }}/logs/sdl3.log
+            ${{ env.RUN_DIR }}/logs/overlays.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: JDK 17 для Gradle и keytool
         uses: actions/setup-java@v4
