@@ -4056,6 +4056,22 @@ FAILCLOSED9_FILE_OVERLAYS = (
     ),
 )
 
+
+FAILCLOSED11_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/video/cellGcmSys.c",
+        base_sha256="fd48d500877ecc08ffb0d2f1f186e0516cc3316a6d83ff0d1916c75fd0c83b54",
+        patched_sha256="0bfd7eeaf0ba794b2bd4fd60fe815d575b52e3dd66be028d278798eadbdea79b",
+        replacements=(
+            ('static void gcm_fea_orphan_check(void)',
+             "/* D40: forward declaration -- the orphan path below performs a lost\n * marker's flip and reaches the flip state defined further down. */\nstatic volatile u32 s_pos_flip_io;\nstatic void gcm_fea_orphan_check(void)"),
+            ('        { int seen = 0;\n          for (u32 k = 0; k < 32; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }\n          if (seen) continue; }\n        /* D30: cap rewinds per offset. A rewind starts the walker at the\n         * marker, which the decode loop always recognizes -- so the same\n         * offset orphaning twice means something unforeseen is re-skipping\n         * it, and an endless rewind would pin the drain at the marker (the\n         * D29 off-by-4 did exactly that: 5400 re-decodes and no progress).\n         * Try three times, then give up loudly. */\n        { static u32 last_off = 0xFFFFFFFFu; static u32 tries = 0;\n          if (off != last_off) { last_off = off; tries = 0; }\n          if (++tries > 3) {\n              if (tries == 4)\n                  fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X keeps being skipped -- giving up on it\\n", w, off);\n              continue;\n          } }\n        fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X behind get=%08X -- rewinding the walker to it\\n",\n                w, off, (unsigned)s_fifo_getoff);\n        s_fifo_getoff = off;\n        return;\n    }\n}',
+             '        { int seen = 0;\n          for (u32 k = 0; k < 32; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }\n          if (seen) continue; }\n        /* D40: per-offset rewind budget with a permanent give-up list and an\n         * out-of-band flip.  The D30 cap reset whenever a DIFFERENT offset\n         * orphaned, so two alternating markers (Contrast boot: 0x1C4 the\n         * first frame\'s prepare-flip and 0x32C) ping-ponged the walker for\n         * the whole 480 s boot budget and the drain never moved on.  Each\n         * offset now gets two rewinds total, however interleaved; after that\n         * it is abandoned for good -- and because D29 proved the flip such a\n         * marker requests is otherwise lost forever (the title polled it\n         * while main sat in join(FlipPump)), the marker\'s flip action is\n         * performed here, exactly as the FEAD decode case performs it. */\n        { static u32 dead[32]; static u32 tri_off[32]; static u8 tri_cnt[32];\n          int state = 0;   /* 0 = may rewind, 1 = already dead, 2 = dying now */\n          u32 free_slot = 32;\n          for (u32 k = 0; k < 32; k++) {\n              if (dead[k] == off + 1u) { state = 1; break; }\n              if (tri_off[k] == off + 1u) {\n                  if (++tri_cnt[k] >= 2) { dead[k] = off + 1u; state = 2; }\n                  break;\n              }\n              if (tri_off[k] == 0 && free_slot == 32) free_slot = k;\n          }\n          if (state == 1) continue;\n          if (state == 0 && free_slot < 32) {\n              tri_off[free_slot] = off + 1u; tri_cnt[free_slot] = 1;\n          }\n          if (state == 2) {\n              fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X keeps being skipped -- performing its flip out-of-band\\n", w, off);\n              s_fea_seen[s_fea_seen_i++ & 31] = off;\n              s_pos_flip_io = 0xFFFFFFFFu;   /* GCM_NO_POS_FLIP: #define sits below */\n              s_current_display_buffer_id = w & 7u;\n              s_flip_pending = 1;\n              s_flip_request_count++;\n              if ((w & 0xFFFFFF00u) == GCM_FLIP_MARKER) {\n                  if (s_fifo_flips_reached != s_fifo_flips_queued) s_fifo_flips_reached++;\n              } else {\n                  FLIP_LOCK();\n                  s_flip_status = CELL_GCM_FLIP_STATUS_WAITING;\n                  s_flip_req_seq++;\n                  s_flip_direct_pending = 1;\n                  FLIP_UNLOCK();\n                  s_prepared_id = (int)(w & 7u);\n              }\n              continue;\n          }\n        }\n        fprintf(stderr, "[fifo] orphan FEAD 0x%08X at io %08X behind get=%08X -- rewinding the walker to it\\n",\n                w, off, (unsigned)s_fifo_getoff);\n        s_fifo_getoff = off;\n        return;\n    }\n}\n'),
+        ),
+    ),
+)
+
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4780,6 +4796,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED8_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED9_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED10_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED11_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4814,7 +4831,8 @@ def main() -> int:
                             *FAILCLOSED7_FILE_OVERLAYS,
                             *FAILCLOSED8_FILE_OVERLAYS,
                             *FAILCLOSED9_FILE_OVERLAYS,
-                            *FAILCLOSED10_FILE_OVERLAYS):
+                            *FAILCLOSED10_FILE_OVERLAYS,
+                            *FAILCLOSED11_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
