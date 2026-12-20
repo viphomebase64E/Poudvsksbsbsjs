@@ -476,6 +476,33 @@ int main(int argc, char** argv)
     derive_vfs_root(argv[1]);
     printf("[boot] VFS root: %s\n", ppu_vfs_root);
 
+    /* cellGame needs the real TITLE_ID/CATEGORY from PARAM.SFO: its own
+     * source states that without this call every title-id path uses the
+     * hardcoded placeholder BLES00000 and "titles check it and give up on
+     * a type they do not expect".  Contrast did exactly that on the host
+     * boot: BootCheck reported titleId='BLES00000' and the game ran its
+     * shutdown with sys_process_exit(0) before ever touching its inflate
+     * queue.  The boot harness (runtime/ppu/tests/boot_main.cpp) already
+     * does this; the game runner must too. Same PARAM.SFO layouts. */
+    {
+        extern "C" void cellGame_init_from_paramsfo(const char* sfo_path);
+        static const char* const kSfoLayouts[] = {
+            "%s/PS3_GAME/PARAM.SFO",   /* vfs root = disc root      */
+            "%s/../PARAM.SFO",         /* vfs root = .../USRDIR     */
+            "%s/PARAM.SFO",            /* vfs root = the game dir   */
+        };
+        char sfo[1100];
+        int found = 0;
+        for (size_t i = 0; i < sizeof kSfoLayouts / sizeof kSfoLayouts[0]; i++) {
+            snprintf(sfo, sizeof sfo, kSfoLayouts[i], ppu_vfs_root);
+            FILE* f = fopen(sfo, "rb");
+            if (f) { fclose(f); found = 1; break; }
+        }
+        if (!found)
+            snprintf(sfo, sizeof sfo, "%s/PS3_GAME/PARAM.SFO", ppu_vfs_root);
+        cellGame_init_from_paramsfo(sfo);
+    }
+
     ppu_recomp_register();   /* lifted function table -> address map */
     ps3_load_prx_modules();  /* this game's lifted system PRX, if it has any */
     ppu_hle_init();          /* firmware import NID -> HLE handlers */

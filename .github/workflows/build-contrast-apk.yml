@@ -510,8 +510,16 @@ jobs:
           # show where the boot went between them.
           echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::first-blockers|$(grep -m 3 "unlifted function\|lv2_syscall" "$BOOTLOG" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
-          MIDL=$(( $(wc -l < "$BOOTLOG") / 3 ))
-          echo "::notice::middle|$(tail -n +$MIDL "$BOOTLOG" | head -n 18 | tr '\n' '|' | cut -c1-2200)"
+          TOTAL=$(wc -l < "$BOOTLOG")
+          for pct in 40 55 70 85; do
+            MIDL=$(( TOTAL * pct / 100 ))
+            echo "::notice::w$pct|$(tail -n +$MIDL "$BOOTLOG" | head -n 10 | tr '\n' '|' | cut -c1-1400)"
+          done
+          SHUT=$(grep -n "UnregisterCallback\|DestroyHandle\|UnloadModule" "$BOOTLOG" | head -1 | cut -d: -f1)
+          if [ -n "$SHUT" ]; then
+            A=$(( SHUT > 14 ? SHUT - 14 : 1 ))
+            echo "::notice::pre-shutdown|$(sed -n "${A},${SHUT}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1600)"
+          fi
           bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
           if [ -n "$bad" ]; then
             echo "$bad" | cut -c1-240
