@@ -473,9 +473,12 @@ jobs:
             || fail "host build (game port) failed" "$RUN_DIR/logs/host-build.log"
           EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
           BOOTLOG="$RUN_DIR/logs/game-boot.log"
-          # The VFS root: the extracted game files (PS3_GAME layout or the PKG
-          # root); main.cpp derives it from the ELF path, PS3_VFS_ROOT wins.
-          export PS3_VFS_ROOT="$RUN_DIR/extracted" PS3_TITLE="Contrast"
+          # VFS layout (D12): the PKG root IS the content of PS3_GAME -- the
+          # app installs USRDIR/... into game/PS3_GAME/USRDIR/...; mirror it
+          # with a symlink so ppu_fs finds /dev_hdd0 and /dev_bdvd paths.
+          mkdir -p "$RUN_DIR/vfs"
+          ln -sfn "$RUN_DIR/extracted" "$RUN_DIR/vfs/PS3_GAME"
+          export PS3_VFS_ROOT="$RUN_DIR/vfs" PS3_TITLE="Contrast"
           rc=0
           timeout 300 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
