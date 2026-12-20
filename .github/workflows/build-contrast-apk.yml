@@ -506,6 +506,12 @@ jobs:
           pushes=${pushes:-0}; fulls=${fulls:-0}
           echo "LFQueuePush lines=$pushes FULL lines=$fulls"
           STAGE=boot-verdict
+          # Marker census across the WHOLE log -- the head/tail windows cannot
+          # show where the boot went between them.
+          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
+          echo "::notice::first-blockers|$(grep -m 3 "unlifted function\|lv2_syscall" "$BOOTLOG" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
+          MIDL=$(( $(wc -l < "$BOOTLOG") / 3 ))
+          echo "::notice::middle|$(tail -n +$MIDL "$BOOTLOG" | head -n 18 | tr '\n' '|' | cut -c1-2200)"
           bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
           if [ -n "$bad" ]; then
             echo "$bad" | cut -c1-240
