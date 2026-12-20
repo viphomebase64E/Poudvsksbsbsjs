@@ -419,29 +419,39 @@ jobs:
 
       - name: "Ойын boot — Linux host эмулятор (APK тек ойыннан кейін)"
         run: |
-          set -o pipefail
+          set -u -o pipefail
           if [ "${{ inputs.diag_only }}" = "true" ]; then echo "diag_only — пропуск boot"; exit 0; fi
+          fail() {
+            echo "::error::boot stage: $1"
+            [ -f "$2" ] && tail -n 40 "$2" | cut -c1-200
+            exit 1
+          }
           # The same project graph as android/build_so.sh, but with the host
           # toolchain: android/native CMake + the fork runtime + the lifted
           # game sources.  This is the boundary's Linux emulator test -- the
           # NDK/APK stages below must not run until the game boots.
-          sudo apt-get update
+          sudo apt-get update > "$RUN_DIR/logs/apt.log" 2>&1 \
+            || fail "apt-get update failed" "$RUN_DIR/logs/apt.log"
           sudo apt-get install -y ninja-build pkg-config \
             glslang-dev glslang-tools spirv-tools \
             libvulkan-dev mesa-vulkan-drivers \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
             libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev \
             libdrm-dev libgbm-dev libegl1-mesa-dev libasound2-dev libpulse-dev \
-            libudev-dev libdbus-1-dev xvfb
-          sh deps/ps3recomp-runtime/tools/ci_sdl3.sh "$HOME/sdl3"
+            libudev-dev libdbus-1-dev xvfb >> "$RUN_DIR/logs/apt.log" 2>&1 \
+            || fail "apt-get install failed" "$RUN_DIR/logs/apt.log"
+          sh deps/ps3recomp-runtime/tools/ci_sdl3.sh "$HOME/sdl3" > "$RUN_DIR/logs/sdl3.log" 2>&1 \
+            || fail "SDL3 host build failed" "$RUN_DIR/logs/sdl3.log"
           export CMAKE_PREFIX_PATH="$HOME/sdl3" PKG_CONFIG_PATH="$HOME/sdl3/lib/pkgconfig" LD_LIBRARY_PATH="$HOME/sdl3/lib"
           # the fail-closed HLE overlay chain (D39 lives here)
-          python3 tools/hle_overlays.py --target android-runtime deps/ps3recomp-runtime
+          python3 tools/hle_overlays.py --target android-runtime deps/ps3recomp-runtime \
+            > "$RUN_DIR/logs/overlays.log" 2>&1 \
+            || fail "HLE overlay chain failed (fail-closed hash mismatch?)" "$RUN_DIR/logs/overlays.log"
           PPU_DIR=""
           for d in "$RUN_DIR"/recompiled/modules/*/source/EBOOT.elf; do
             PPU_DIR="${d%/source/EBOOT.elf}/ppu"; break
           done
-          [ -n "$PPU_DIR" ] && [ -f "$PPU_DIR/ppu_recomp.h" ] || { echo "::error::no ppu_recomp.h"; exit 2; }
+          [ -n "$PPU_DIR" ] && [ -f "$PPU_DIR/ppu_recomp.h" ] || fail "no ppu_recomp.h under recompiled/modules" "$RUN_DIR/logs/recomp-console.log"
           [ -f "$PPU_DIR/ppu_hle_nids.cpp" ] || cp -f "$RUN_DIR/recompiled/ppu_hle_nids.cpp" "$PPU_DIR/ppu_hle_nids.cpp"
           SPU_INPUTS=""
           shopt -s nullglob
@@ -449,33 +459,42 @@ jobs:
             case "$elf" in *EBOOT.elf) continue ;; esac
             SPU_INPUTS="$SPU_INPUTS$elf;"
           done
+          echo "PPU_DIR=$PPU_DIR SPU_INPUTS=${SPU_INPUTS:-none}"
           cmake -S android/native -B "$RUN_DIR/build_host" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_PREFIX_PATH="$HOME/sdl3" -DCMAKE_FIND_ROOT_PATH="$HOME/sdl3" \
             -DCMAKE_C_FLAGS="-ffp-contract=off" -DCMAKE_CXX_FLAGS="-ffp-contract=off" \
             -DPS3RECOMP_BUILD_TESTS=OFF -DPS3RECOMP_RSX_VULKAN=ON \
             -DPS3RECOMP_FFMPEG_RUNTIME=OFF -DPS3RECOMP_MSL=OFF \
             -DPS3RECOMP_DIR="$GITHUB_WORKSPACE/deps/ps3recomp-runtime" -DRECOMP_DIR="$PPU_DIR" \
-            -DPORT_ENABLE_SPU=ON -DPORT_SPU_INPUTS="$SPU_INPUTS"
-          ninja -C "$RUN_DIR/build_host" -j 4 main
+            -DPORT_ENABLE_SPU=ON -DPORT_SPU_INPUTS="$SPU_INPUTS" \
+            > "$RUN_DIR/logs/host-cmake.log" 2>&1 \
+            || fail "host cmake configure failed" "$RUN_DIR/logs/host-cmake.log"
+          ninja -C "$RUN_DIR/build_host" -j 4 main > "$RUN_DIR/logs/host-build.log" 2>&1 \
+            || fail "host build (game port) failed" "$RUN_DIR/logs/host-build.log"
           EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
           BOOTLOG="$RUN_DIR/logs/game-boot.log"
-          rc=0
           # The VFS root: the extracted game files (PS3_GAME layout or the PKG
           # root); main.cpp derives it from the ELF path, PS3_VFS_ROOT wins.
           export PS3_VFS_ROOT="$RUN_DIR/extracted" PS3_TITLE="Contrast"
+          rc=0
           timeout 300 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
-          tail -n 60 "$BOOTLOG" | cut -c1-200
-          echo "== boot summary (rc=$rc) =="
-          grep -c "LFQueuePush" "$BOOTLOG" | sed 's/^/push-log lines: /'
-          grep -c "FULL" "$BOOTLOG" | sed 's/^/FULL lines: /' || true
-          grep -n "edgezlib.*assert\|Assertion\|ERROR: could not load\|segfault\|SIGSEGV" "$BOOTLOG" | head -8
+          echo "== boot run rc=$rc =="
+          tail -n 50 "$BOOTLOG" | cut -c1-200
+          echo "== boot counters =="
+          pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null); pushes=${pushes:-0}
+          fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null); fulls=${fulls:-0}
+          echo "LFQueuePush lines=$pushes FULL lines=$fulls"
+          grep -n "edgezlib\|Assertion\|ERROR: could not load\|SIGSEGV\|segfault" "$BOOTLOG" 2>/dev/null | head -8 || true
           # D39 acceptance in the boot log: the queue flows (pushes accepted,
           # no edgezlib assert).  The strict FPS gate is a later stage.
-          if grep -q "edgezlib.*assert\|Assertion .* failed" "$BOOTLOG"; then
-            echo "::error::game boot hit an assert -- see game-boot.log"; exit 1
+          if grep -q "edgezlib.*assert\|Assertion .* failed" "$BOOTLOG" 2>/dev/null; then
+            fail "game boot hit an assert" "$BOOTLOG"
           fi
-          grep -q "LFQueuePush" "$BOOTLOG" || echo "warn: no LFQueuePush lines yet (boot may not reach the game queue)"
+          if [ "$pushes" = "0" ]; then
+            fail "boot never reached the LFQueue (no LFQueuePush lines)" "$BOOTLOG"
+          fi
+          echo "::notice::game boot OK (rc=$rc, LFQueuePush lines=$pushes, FULL=$fulls)"
 
       - name: JDK 17 для Gradle и keytool
         uses: actions/setup-java@v4
