@@ -4008,6 +4008,28 @@ FAILCLOSED8_FILE_OVERLAYS = (
     ),
 )
 
+FAILCLOSED10_FILE_OVERLAYS = (
+    FileOverlay(
+        'libs/spurs/cellSpurs.c',
+        base_sha256='e5a3d2f43a83097fcfa45d73ada7e4573bb48fcc9a898f5d3b59a69535340d93',
+        patched_sha256='07cb70cfd9195697dcc93451716b772a9339718d2cb21b932c7a5af12a582e58',
+        replacements=(
+        ('        push = (s32)LFQ_R16(q + 0x0E);           /* push1.m_h8: push claim */\n        pop  = (s32)(s16)LFQ_R16(q + 0x04);      /* pop1.m_h3: reader claim */',
+         '        push = (s32)LFQ_R16(q + 0x0E);           /* push1.m_h8: push reserve */\n'
+         '        /* D39: the watermark is pop1.m_h1 (+0x00) -- the pop-COMPLETE, the\n'
+         '         * same field RPCS3\'s TryPush reads (cellSync.cpp:913:\n'
+         '         * "used = m_h8 - m_h1, 2*m_depth") and the same field the MotorStorm\n'
+         '         * PC port documents as "h1 pop-complete" and reads in its push\n'
+         '         * full test.  m_h3 (+0x04) is the pop-waiter 5-bit pack (the reader\'s\n'
+         '         * hint block bumps its field A, mod 30), m_h4 (+0x06) the reader\'s\n'
+         '         * claim/reserve -- neither is a consumption watermark: the D37 view\n'
+         '         * (used = h8 - h3) let the producer push 29 while the reader had\n'
+         '         * claimed 16 of 16 window slots and stalled (the S2 probe). */\n'
+         '        pop  = (s32)(s16)LFQ_R16(q + 0x00);      /* pop1.m_h1: pop-complete */'),
+        ),
+    ),
+)
+
 FAILCLOSED9_FILE_OVERLAYS = (
     FileOverlay(
         'libs/spurs/cellSpurs.c',
@@ -4454,7 +4476,7 @@ def verify_hle_overlay_runtime(ps3recomp_root: Path) -> None:
                  FAILCLOSED3_FILE_OVERLAYS, FAILCLOSED4_FILE_OVERLAYS,
                  FAILCLOSED5_FILE_OVERLAYS, FAILCLOSED6_FILE_OVERLAYS,
                  FAILCLOSED7_FILE_OVERLAYS, FAILCLOSED8_FILE_OVERLAYS,
-                 FAILCLOSED9_FILE_OVERLAYS):
+                 FAILCLOSED9_FILE_OVERLAYS, FAILCLOSED10_FILE_OVERLAYS):
         later_final.update({o.path: o.patched_sha256 for o in _grp})
     for spec in OVERLAY_SPECS:
         for overlay in spec.overlays:
@@ -4757,6 +4779,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED7_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED8_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED9_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED10_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4790,7 +4813,8 @@ def main() -> int:
                             *FAILCLOSED6_FILE_OVERLAYS,
                             *FAILCLOSED7_FILE_OVERLAYS,
                             *FAILCLOSED8_FILE_OVERLAYS,
-                            *FAILCLOSED9_FILE_OVERLAYS):
+                            *FAILCLOSED9_FILE_OVERLAYS,
+                            *FAILCLOSED10_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
