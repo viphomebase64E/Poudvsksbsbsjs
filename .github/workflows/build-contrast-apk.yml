@@ -543,6 +543,9 @@ jobs:
           NCL=$(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1 | tr '\n' ' ' || true)
           echo "::notice::null-linenumbers:[$NCL] pre-shutdown:$(SHUTX=$(grep -n -m1 "UnregisterCallback" "$BOOTLOG" | cut -d: -f1); if [ -n "$SHUTX" ]; then A=$(( SHUTX > 12 ? SHUTX - 12 : 1 )); sed -n "${A},${SHUTX}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500; else echo NONE; fi)"
           echo "::notice::queues|$(grep "queue_create\|port_connect\|connect_port" "$BOOTLOG" | head -12 | tr '\n' '|' | cut -c1-1500)"
+          echo "::notice::recvs|$(grep -m 10 "queue_receive\|receive QUEUE\|receive BLOCK\|receive block" "$BOOTLOG" | tr '\n' '|' | cut -c1-1200)"
+          echo "::notice::tasks|$(grep -m 8 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" | tr '\n' '|' | cut -c1-1000)"
+          echo "::notice::q67|$(grep "queue_create\|port_connect(port=5\|port_connect(port=7\|port_connect(port=6" "$BOOTLOG" | sed -n '10,20p' | tr '\n' '|' | cut -c1-1000)"
           echo "::notice::evt-types|port_send=$(grep -c "port_send(port=" "$BOOTLOG" 2>/dev/null || true)|recv_ret=$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true)|tryrecv=$(grep -c "tryreceive\|try_receive" "$BOOTLOG" 2>/dev/null || true)|queue_recv=$(grep -c "queue_receive\|queue receive" "$BOOTLOG" 2>/dev/null || true)|ports=$(grep -o "port_send(port=[0-9]*" "$BOOTLOG" | sort | uniq -c | tr '\n' ' ' | cut -c1-300)"
           echo "::notice::queues+ef|$(grep -m 6 "queue_create\|EventFlagInitialize\|EventFlagAttach" "$BOOTLOG" | tr '\n' '|' | cut -c1-1200)"
           FQ=$(grep -n -m1 "FULL -> EBUSY" "$BOOTLOG" | cut -d: -f1 || true)
