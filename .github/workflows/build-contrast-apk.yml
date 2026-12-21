@@ -465,13 +465,20 @@ jobs:
           done
           [ -n "$PPU_DIR" ] && [ -f "$PPU_DIR/ppu_recomp.h" ] || fail "no ppu_recomp.h under recompiled/modules" "$RUN_DIR/logs/recomp-console.log"
           [ -f "$PPU_DIR/ppu_hle_nids.cpp" ] || cp -f "$RUN_DIR/recompiled/ppu_hle_nids.cpp" "$PPU_DIR/ppu_hle_nids.cpp"
-          SPU_INPUTS=""
+          # ps3recomp_generate_spu scans its --input files for the SPU ELF
+          # programs EMBEDDED in them (build_spu_workloads.py -> extract_spu_
+          # images.py): the decrypted EBOOT is the carrier.  A wrong glob here
+          # left PORT_SPU_INPUTS empty, cmake fell back to the empty spu/ dir
+          # ("Lifted SPU: none found"), the game's SPU workload images were
+          # never registered and the boot stalled on an EventFlagWait no
+          # workload ever Set.
+          EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
+          SPU_INPUTS="$EBOOT_ELF"
           shopt -s nullglob
-          for elf in "$RUN_DIR"/recompiled/modules/*/source/*.elf; do
-            case "$elf" in *EBOOT.elf) continue ;; esac
-            SPU_INPUTS="$SPU_INPUTS$elf;"
+          for f in "$PPU_DIR"/../source/*.prx "$PPU_DIR"/../source/*.bin; do
+            SPU_INPUTS="$SPU_INPUTS;$f"
           done
-          echo "PPU_DIR=$PPU_DIR SPU_INPUTS=${SPU_INPUTS:-none}"
+          echo "PPU_DIR=$PPU_DIR SPU_INPUTS=$SPU_INPUTS"
           STAGE=cmake
           cmake -S android/native -B "$RUN_DIR/build_host" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_PREFIX_PATH="$HOME/sdl3" -DCMAKE_FIND_ROOT_PATH="$HOME/sdl3" \
@@ -486,7 +493,6 @@ jobs:
           ninja -C "$RUN_DIR/build_host" -j 4 main > "$RUN_DIR/logs/host-build.log" 2>&1 \
             || fail "host build (game port)" "$RUN_DIR/logs/host-build.log"
           STAGE=vfs
-          EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
           BOOTLOG="$RUN_DIR/logs/game-boot.log"
           # VFS layout (D12): the PKG root IS the content of PS3_GAME -- the
           # app installs USRDIR/... into game/PS3_GAME/USRDIR/...; mirror it
