@@ -519,7 +519,7 @@ jobs:
           fi
           STAGE=boot-run
           rc=0
-          timeout 480 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
+          timeout 480 env SPU_DMA_SKIP_DUMP=1 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
           echo "== boot run rc=$rc =="
           tail -n 50 "$BOOTLOG" | cut -c1-200
@@ -548,7 +548,7 @@ jobs:
           SAN() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-700; }
           echo "::notice::probeA|q=$(grep "queue_create\|port_connect" "$BOOTLOG" 2>/dev/null | head -6 | SAN || true)"
           echo "::notice::probeB|dispatch=$(grep -m 4 "dispatch HIT\|dispatch MISS\|dispatch fp=" "$BOOTLOG" 2>/dev/null | SAN || true)|spu=$(grep -m 4 "RUNNING lifted image\|spu_workload] dispatch" "$BOOTLOG" 2>/dev/null | SAN || true)"
-          echo "::notice::probeC|spudma=$(grep -m 4 "spu-dma] SKIP" "$BOOTLOG" 2>/dev/null | SAN || true)|tasks=$(grep -m 4 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" 2>/dev/null | SAN || true)"
+          echo "::notice::probeC|spudma=$(grep -m 4 "spu-dma] SKIP" "$BOOTLOG" 2>/dev/null | SAN || true)|ls=$(grep -m 2 "LS\\[0x.*ascii" "$BOOTLOG" 2>/dev/null | SAN || true)|tasks=$(grep -m 4 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" 2>/dev/null | SAN || true)"
           echo "::notice::probeD|evt=port_send:$(grep -c "port_send(port=" "$BOOTLOG" 2>/dev/null || true) recvblk:$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true) ports:$(grep -o "port_send(port=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-200)"
           echo "::notice::probeE|early=$(tail -n +$(( TOTAL * 5 / 100 )) "$BOOTLOG" | head -n 8 | SAN || true)"
           FQ=$(grep -n -m1 "FULL -> EBUSY" "$BOOTLOG" | cut -d: -f1 || true)
