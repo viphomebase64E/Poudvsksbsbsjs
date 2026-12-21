@@ -519,7 +519,8 @@ jobs:
           fi
           STAGE=boot-run
           rc=0
-          timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
+          mkdir -p "$RUN_DIR/spudump"
+          timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
           echo "== boot run rc=$rc =="
           tail -n 50 "$BOOTLOG" | cut -c1-200
@@ -532,9 +533,8 @@ jobs:
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
           echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|stallflag=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|efwaitret=$(grep -c "EventFlagWait" "$BOOTLOG" 2>/dev/null || true)|ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG" 2>/dev/null || true)|evrecv=$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true)|asserts=$(grep -ci "assert" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
-          echo "::notice::first-blockers|$(grep -m 3 "unlifted function\|lv2_syscall" "$BOOTLOG" 2>/dev/null | tr '\n' '|' | cut -c1-400)"
           TOTAL=$(wc -l < "$BOOTLOG")
-          for pct in 40 55 70 85; do
+          for pct in 55 85; do
             MIDL=$(( TOTAL * pct / 100 ))
             echo "::notice::w$pct|$(tail -n +$MIDL "$BOOTLOG" | head -n 10 | tr '\n' '|' | cut -c1-1400)"
           done
@@ -570,6 +570,49 @@ jobs:
           if [ -n "$SHUT" ]; then
             A=$(( SHUT > 14 ? SHUT - 14 : 1 ))
             echo "::notice::pre-shutdown|$(sed -n "${A},${SHUT}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1600)"
+          fi
+          # ---- phase 2: register SPU_DUMP_MISS job binaries, re-boot ----
+          # spu_workload.c says it outright: SPURS job binaries are raw
+          # code+data blobs the title loads from its own data files; they are
+          # not embedded ELFs in the EBOOT, extract_spu_images.py cannot find
+          # them and SPU_DUMP_MISS "is the only place the bytes exist".  Wrap
+          # each dump as an EM_SPU ELF (PT_LOAD = the blob verbatim, entry 0 =
+          # the jm2 CRT at LS 0 -- spurs_job.c loads jobs at LS 0 PIC), so the
+          # SPU pipeline registers its TEXT fingerprint, which equals
+          # fnv1a64(blob) == the fp spu_workload_dispatch_job computes over
+          # the bytes the game submits.  Then rebuild and boot again; the
+          # verdict below judges THIS boot when it exists.
+          if ls "$RUN_DIR"/spudump/spujob_*.bin >/dev/null 2>&1; then
+            STAGE=job-wrap
+            mkdir -p "$RUN_DIR/jobelfs"
+            for jbin in "$RUN_DIR"/spudump/spujob_*.bin; do
+              python3 tools/wrap_spu_job.py "$jbin" "$RUN_DIR/jobelfs/$(basename "$jbin" .bin).elf" >> "$RUN_DIR/logs/jobwrap.log" 2>&1 || true
+            done
+            JOBWRAP=""
+            for e in "$RUN_DIR"/jobelfs/*.elf; do JOBWRAP="$JOBWRAP;$e"; done
+            if [ -n "$JOBWRAP" ]; then
+              STAGE=job-rebuild
+              cmake -S android/native -B "$RUN_DIR/build_host2" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+                -DCMAKE_PREFIX_PATH="$HOME/sdl3" -DCMAKE_FIND_ROOT_PATH="$HOME/sdl3" \
+                -DCMAKE_C_FLAGS="-ffp-contract=off" -DCMAKE_CXX_FLAGS="-ffp-contract=off" \
+                -DPS3RECOMP_BUILD_TESTS=OFF -DPS3RECOMP_RSX_VULKAN=ON \
+                -DPS3RECOMP_FFMPEG_RUNTIME=OFF -DPS3RECOMP_MSL=OFF \
+                -DPS3RECOMP_DIR="$GITHUB_WORKSPACE/deps/ps3recomp-runtime" -DRECOMP_DIR="$PPU_DIR" \
+                -DPORT_ENABLE_SPU=ON -DPORT_SPU_INPUTS="$SPU_INPUTS$JOBWRAP" \
+                > "$RUN_DIR/logs/host-cmake2.log" 2>&1 \
+                || fail "job-lift cmake configure" "$RUN_DIR/logs/host-cmake2.log"
+              ninja -C "$RUN_DIR/build_host2" -j 4 main > "$RUN_DIR/logs/host-build2.log" 2>&1 \
+                || fail "job-lift host build" "$RUN_DIR/logs/host-build2.log"
+              STAGE=boot-run2
+              BOOTLOG2="$RUN_DIR/logs/game-boot2.log"
+              rc2=0
+              timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host2/main" "$EBOOT_ELF" > "$BOOTLOG2" 2>&1 || rc2=$?
+              echo "::notice::jobdump|bins=$(ls "$RUN_DIR/spudump" | tr '\n' ' ' | cut -c1-110)|sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-16 | tr '\n' ' ' | cut -c1-110)|boot2rc=$rc2|push=$(grep -c "LFQueuePush" "$BOOTLOG2" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG2" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG2" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG2" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG2" 2>/dev/null || true) ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG2" 2>/dev/null || true) flip=$(grep -c "flipword\|prepareFlip\|Flip()" "$BOOTLOG2" 2>/dev/null || true)"
+              BOOTLOG="$BOOTLOG2"
+              pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
+              fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
+              pushes=${pushes:-0}; fulls=${fulls:-0}
+            fi
           fi
           bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
           if [ -n "$bad" ]; then
