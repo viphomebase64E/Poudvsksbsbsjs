@@ -590,7 +590,7 @@ jobs:
           # dropped every probe after it in earlier runs.  Sanitize + merge.
           SAN() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-700; }
           echo "::notice::probeA|q=$(grep "queue_create\|port_connect" "$BOOTLOG" 2>/dev/null | head -6 | SAN || true)"
-          echo "::notice::probeB|dispatch=$(grep -m 4 "dispatch HIT\|dispatch MISS\|dispatch fp=" "$BOOTLOG" 2>/dev/null | SAN || true)|spu=$(grep -m 4 "RUNNING lifted image\|spu_workload] dispatch\|taskset] start task" "$BOOTLOG" 2>/dev/null | SAN || true)"
+          echo "::notice::probeB|miss=$(grep -o "dispatch MISS fp=0x[0-9A-F]* size=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | SAN || true)|reg=$(grep "candidates registered\|generation failed\|skip non-SPU" "$RUN_DIR/logs/host-cmake2.log" 2>/dev/null | tail -3 | SAN || true)|wrap=$(head -3 "$RUN_DIR/logs/jobwrap.log" 2>/dev/null | SAN || true)|jobsret=$(grep -c "RETURNED rc=" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::probeC|spudma=$(grep -m 4 "spu-dma] SKIP" "$BOOTLOG" 2>/dev/null | SAN || true)|ls=$(grep -m 2 "LS\\[0x.*ascii" "$BOOTLOG" 2>/dev/null | SAN || true)|args=$(grep -m 6 "task-args] taskset" "$BOOTLOG" 2>/dev/null | SAN || true)|tasks=$(grep -m 4 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" 2>/dev/null | SAN || true)"
           echo "::notice::probeD|evt=port_send:$(grep -c "port_send(port=" "$BOOTLOG" 2>/dev/null || true) recvblk:$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true) ports:$(grep -o "port_send(port=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-200)"
           echo "::notice::probeE|early=$(tail -n +$(( TOTAL * 5 / 100 )) "$BOOTLOG" | head -n 8 | SAN || true)"
