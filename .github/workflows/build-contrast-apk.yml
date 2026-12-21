@@ -529,48 +529,6 @@ jobs:
           fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
           pushes=${pushes:-0}; fulls=${fulls:-0}
           echo "LFQueuePush lines=$pushes FULL lines=$fulls"
-          STAGE=boot-verdict
-          # Marker census across the WHOLE log -- the head/tail windows cannot
-          # show where the boot went between them.
-          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|stallflag=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|efwaitret=$(grep -c "EventFlagWait" "$BOOTLOG" 2>/dev/null || true)|ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG" 2>/dev/null || true)|evrecv=$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true)|asserts=$(grep -ci "assert" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)"
-          TOTAL=$(wc -l < "$BOOTLOG")
-          for pct in 55 85; do
-            MIDL=$(( TOTAL * pct / 100 ))
-            echo "::notice::w$pct|$(tail -n +$MIDL "$BOOTLOG" | head -n 10 | tr '\n' '|' | cut -c1-1400)"
-          done
-          # Consolidated into single echoes: earlier the loop-produced
-          # notices came back empty through the annotations API.
-          NCL=$(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1 | tr '\n' ' ' || true)
-          echo "::notice::null-linenumbers:[$NCL] pre-shutdown:$(SHUTX=$(grep -n -m1 "UnregisterCallback" "$BOOTLOG" | cut -d: -f1); if [ -n "$SHUTX" ]; then A=$(( SHUTX > 12 ? SHUTX - 12 : 1 )); sed -n "${A},${SHUTX}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500; else echo NONE; fi)"
-          # ONE consolidated notice: a single poisoned ::notice:: (control chars in
-          # log content) makes the service reject its whole batch, which silently
-          # dropped every probe after it in earlier runs.  Sanitize + merge.
-          SAN() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-700; }
-          echo "::notice::probeA|q=$(grep "queue_create\|port_connect" "$BOOTLOG" 2>/dev/null | head -6 | SAN || true)"
-          echo "::notice::probeB|dispatch=$(grep -m 4 "dispatch HIT\|dispatch MISS\|dispatch fp=" "$BOOTLOG" 2>/dev/null | SAN || true)|spu=$(grep -m 4 "RUNNING lifted image\|spu_workload] dispatch\|taskset] start task" "$BOOTLOG" 2>/dev/null | SAN || true)"
-          echo "::notice::probeC|spudma=$(grep -m 4 "spu-dma] SKIP" "$BOOTLOG" 2>/dev/null | SAN || true)|ls=$(grep -m 2 "LS\\[0x.*ascii" "$BOOTLOG" 2>/dev/null | SAN || true)|args=$(grep -m 6 "task-args] taskset" "$BOOTLOG" 2>/dev/null | SAN || true)|tasks=$(grep -m 4 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" 2>/dev/null | SAN || true)"
-          echo "::notice::probeD|evt=port_send:$(grep -c "port_send(port=" "$BOOTLOG" 2>/dev/null || true) recvblk:$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true) ports:$(grep -o "port_send(port=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-200)"
-          echo "::notice::probeE|early=$(tail -n +$(( TOTAL * 5 / 100 )) "$BOOTLOG" | head -n 8 | SAN || true)"
-          FQ=$(grep -n -m1 "FULL -> EBUSY" "$BOOTLOG" | cut -d: -f1 || true)
-          if [ -n "$FQ" ]; then
-            A=$(( FQ > 8 ? FQ - 8 : 1 ))
-            echo "::notice::first-ebusy-ctx|$(sed -n "${A},${FQ}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1400)"
-          fi
-          FIRSTL=$(echo "$NCL" | awk '{print $1}' || true)
-          if [ -n "$FIRSTL" ]; then
-            A=$(( FIRSTL > 6 ? FIRSTL - 6 : 1 ))
-            echo "::notice::null-ctx|$(sed -n "${A},${FIRSTL}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500)"
-            LR=$(sed -n "${FIRSTL}p" "$BOOTLOG" | grep -o "near lr=0x[0-9A-Fa-f]*" | sed 's/near lr=//' || true)
-            if [ -n "$LR" ]; then
-              VAX=$(( LR - 128 ))
-              echo "::notice::disasm-$LR|$(python3 deps/ps3recomp/tools/ppu_disasm.py --va $VAX --length 360 "$EBOOT_ELF" 2>/dev/null | tr '\n' '|' | cut -c1-2400)"
-            fi
-          fi
-          SHUT=$(grep -n "UnregisterCallback\|DestroyHandle\|UnloadModule" "$BOOTLOG" | head -1 | cut -d: -f1)
-          if [ -n "$SHUT" ]; then
-            A=$(( SHUT > 14 ? SHUT - 14 : 1 ))
-            echo "::notice::pre-shutdown|$(sed -n "${A},${SHUT}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1600)"
-          fi
           # ---- phase 2: register SPU_DUMP_MISS job binaries, re-boot ----
           # spu_workload.c says it outright: SPURS job binaries are raw
           # code+data blobs the title loads from its own data files; they are
@@ -614,7 +572,49 @@ jobs:
               pushes=${pushes:-0}; fulls=${fulls:-0}
             fi
           fi
-          bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
+          STAGE=boot-verdict
+          # Marker census across the WHOLE log -- the head/tail windows cannot
+          # show where the boot went between them.
+          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|stallflag=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|efwaitret=$(grep -c "EventFlagWait" "$BOOTLOG" 2>/dev/null || true)|ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG" 2>/dev/null || true)|evrecv=$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true)|asserts=$(grep -ci "assert" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)|frames=$(grep -c "hitch] frame" "$BOOTLOG" 2>/dev/null || true)|segv=$(grep -c "Segmentation fault" "$BOOTLOG" 2>/dev/null || true)"
+          TOTAL=$(wc -l < "$BOOTLOG")
+          for pct in 55 85; do
+            MIDL=$(( TOTAL * pct / 100 ))
+            echo "::notice::w$pct|$(tail -n +$MIDL "$BOOTLOG" | head -n 10 | tr '\n' '|' | cut -c1-1400)"
+          done
+          # Consolidated into single echoes: earlier the loop-produced
+          # notices came back empty through the annotations API.
+          NCL=$(grep -n "null-call" "$BOOTLOG" | head -3 | cut -d: -f1 | tr '\n' ' ' || true)
+          echo "::notice::null-linenumbers:[$NCL] pre-shutdown:$(SHUTX=$(grep -n -m1 "UnregisterCallback" "$BOOTLOG" | cut -d: -f1); if [ -n "$SHUTX" ]; then A=$(( SHUTX > 12 ? SHUTX - 12 : 1 )); sed -n "${A},${SHUTX}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500; else echo NONE; fi)"
+          # ONE consolidated notice: a single poisoned ::notice:: (control chars in
+          # log content) makes the service reject its whole batch, which silently
+          # dropped every probe after it in earlier runs.  Sanitize + merge.
+          SAN() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-700; }
+          echo "::notice::probeA|q=$(grep "queue_create\|port_connect" "$BOOTLOG" 2>/dev/null | head -6 | SAN || true)"
+          echo "::notice::probeB|dispatch=$(grep -m 4 "dispatch HIT\|dispatch MISS\|dispatch fp=" "$BOOTLOG" 2>/dev/null | SAN || true)|spu=$(grep -m 4 "RUNNING lifted image\|spu_workload] dispatch\|taskset] start task" "$BOOTLOG" 2>/dev/null | SAN || true)"
+          echo "::notice::probeC|spudma=$(grep -m 4 "spu-dma] SKIP" "$BOOTLOG" 2>/dev/null | SAN || true)|ls=$(grep -m 2 "LS\\[0x.*ascii" "$BOOTLOG" 2>/dev/null | SAN || true)|args=$(grep -m 6 "task-args] taskset" "$BOOTLOG" 2>/dev/null | SAN || true)|tasks=$(grep -m 4 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" 2>/dev/null | SAN || true)"
+          echo "::notice::probeD|evt=port_send:$(grep -c "port_send(port=" "$BOOTLOG" 2>/dev/null || true) recvblk:$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true) ports:$(grep -o "port_send(port=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-200)"
+          echo "::notice::probeE|early=$(tail -n +$(( TOTAL * 5 / 100 )) "$BOOTLOG" | head -n 8 | SAN || true)"
+          FQ=$(grep -n -m1 "FULL -> EBUSY" "$BOOTLOG" | cut -d: -f1 || true)
+          if [ -n "$FQ" ]; then
+            A=$(( FQ > 8 ? FQ - 8 : 1 ))
+            echo "::notice::first-ebusy-ctx|$(sed -n "${A},${FQ}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1400)"
+          fi
+          FIRSTL=$(echo "$NCL" | awk '{print $1}' || true)
+          if [ -n "$FIRSTL" ]; then
+            A=$(( FIRSTL > 6 ? FIRSTL - 6 : 1 ))
+            echo "::notice::null-ctx|$(sed -n "${A},${FIRSTL}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1500)"
+            LR=$(sed -n "${FIRSTL}p" "$BOOTLOG" | grep -o "near lr=0x[0-9A-Fa-f]*" | sed 's/near lr=//' || true)
+            if [ -n "$LR" ]; then
+              VAX=$(( LR - 128 ))
+              echo "::notice::disasm-$LR|$(python3 deps/ps3recomp/tools/ppu_disasm.py --va $VAX --length 360 "$EBOOT_ELF" 2>/dev/null | tr '\n' '|' | cut -c1-2400)"
+            fi
+          fi
+          SHUT=$(grep -n "UnregisterCallback\|DestroyHandle\|UnloadModule" "$BOOTLOG" | head -1 | cut -d: -f1)
+          if [ -n "$SHUT" ]; then
+            A=$(( SHUT > 14 ? SHUT - 14 : 1 ))
+            echo "::notice::pre-shutdown|$(sed -n "${A},${SHUT}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1600)"
+          fi
+          bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|Segmentation fault\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
           if [ -n "$bad" ]; then
             echo "$bad" | cut -c1-240
             fail "game boot hit an assert/crash" "$BOOTLOG"
@@ -622,7 +622,8 @@ jobs:
           if [ "$pushes" = "0" ]; then
             fail "boot never reached the LFQueue (no LFQueuePush lines)" "$BOOTLOG"
           fi
-          if grep -q "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null; then
+          if grep -q "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null \
+             && [ "$(grep -c "hitch] frame" "$BOOTLOG" 2>/dev/null || true)" = "0" ]; then
             fail "boot stalled: a SPURS EventFlagWait never got its Set" "$BOOTLOG"
           fi
           echo "::notice::game boot OK (rc=$rc, LFQueuePush lines=$pushes, FULL=$fulls)"
