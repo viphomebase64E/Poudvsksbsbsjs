@@ -530,17 +530,14 @@ jobs:
           pushes=${pushes:-0}; fulls=${fulls:-0}
           echo "LFQueuePush lines=$pushes FULL lines=$fulls"
           # ---- phase 2: register SPU_DUMP_MISS job binaries, re-boot ----
-          # spu_workload.c says it outright: SPURS job binaries are raw
-          # code+data blobs the title loads from its own data files; they are
-          # not embedded ELFs in the EBOOT, extract_spu_images.py cannot find
-          # them and SPU_DUMP_MISS "is the only place the bytes exist".  Wrap
-          # each dump as an EM_SPU ELF (PT_LOAD = the blob verbatim, entry 0 =
-          # the jm2 CRT at LS 0 -- spurs_job.c loads jobs at LS 0 PIC), so the
-          # SPU pipeline registers its TEXT fingerprint, which equals
-          # fnv1a64(blob) == the fp spu_workload_dispatch_job computes over
-          # the bytes the game submits.  Then rebuild and boot again; the
-          # verdict below judges THIS boot when it exists.
-          if ls "$RUN_DIR"/spudump/spujob_*.bin >/dev/null 2>&1; then
+          # The title reveals its raw job binaries one boot at a time: the
+          # second one only shows up once the first is registered.  So iterate:
+          # wrap every dump so far, rebuild (the SPU pipeline re-registers by
+          # text fingerprint == fnv of the raw blob), boot again; stop when a
+          # boot produces no new dumps.  Verdict below judges the LAST boot.
+          ROUNDS=0
+          while [ "$ROUNDS" -lt 3 ]; do
+            ROUNDS=$((ROUNDS+1))
             STAGE=job-wrap
             mkdir -p "$RUN_DIR/jobelfs"
             for jbin in "$RUN_DIR"/spudump/spujob_*.bin; do
@@ -548,30 +545,31 @@ jobs:
             done
             JOBWRAP=""
             for e in "$RUN_DIR"/jobelfs/*.elf; do JOBWRAP="$JOBWRAP;$e"; done
-            if [ -n "$JOBWRAP" ]; then
-              STAGE=job-rebuild
-              cmake -S android/native -B "$RUN_DIR/build_host2" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-                -DCMAKE_PREFIX_PATH="$HOME/sdl3" -DCMAKE_FIND_ROOT_PATH="$HOME/sdl3" \
-                -DCMAKE_C_FLAGS="-ffp-contract=off" -DCMAKE_CXX_FLAGS="-ffp-contract=off" \
-                -DPS3RECOMP_BUILD_TESTS=OFF -DPS3RECOMP_RSX_VULKAN=ON \
-                -DPS3RECOMP_FFMPEG_RUNTIME=OFF -DPS3RECOMP_MSL=OFF \
-                -DPS3RECOMP_DIR="$GITHUB_WORKSPACE/deps/ps3recomp-runtime" -DRECOMP_DIR="$PPU_DIR" \
-                -DPORT_ENABLE_SPU=ON -DPORT_SPU_INPUTS="$SPU_INPUTS$JOBWRAP" \
-                > "$RUN_DIR/logs/host-cmake2.log" 2>&1 \
-                || fail "job-lift cmake configure" "$RUN_DIR/logs/host-cmake2.log"
-              ninja -C "$RUN_DIR/build_host2" -j 4 main > "$RUN_DIR/logs/host-build2.log" 2>&1 \
-                || fail "job-lift host build" "$RUN_DIR/logs/host-build2.log"
-              STAGE=boot-run2
-              BOOTLOG2="$RUN_DIR/logs/game-boot2.log"
-              rc2=0
-              timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host2/main" "$EBOOT_ELF" > "$BOOTLOG2" 2>&1 || rc2=$?
-              echo "::notice::jobdump|bins=$(ls "$RUN_DIR/spudump" | tr '\n' ' ' | cut -c1-110)|sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-16 | tr '\n' ' ' | cut -c1-110)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 18" "$RUN_DIR/build_host2/main" "$CORE" 2>/dev/null | grep -v "^$" | tr '\n' '|' | cut -c1-1100; else echo "no core file"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG2" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG2" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG2" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG2" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG2" 2>/dev/null || true) ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG2" 2>/dev/null || true) flip=$(grep -c "flipword\|prepareFlip\|Flip()" "$BOOTLOG2" 2>/dev/null || true)"
-              BOOTLOG="$BOOTLOG2"
-              pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
-              fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
-              pushes=${pushes:-0}; fulls=${fulls:-0}
-            fi
-          fi
+            [ -n "$JOBWRAP" ] || break
+            BINS=$(ls "$RUN_DIR"/spudump/spujob_*.bin 2>/dev/null | wc -l)
+            STAGE=job-rebuild
+            cmake -S android/native -B "$RUN_DIR/build_host" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+              -DCMAKE_PREFIX_PATH="$HOME/sdl3" -DCMAKE_FIND_ROOT_PATH="$HOME/sdl3" \
+              -DCMAKE_C_FLAGS="-ffp-contract=off" -DCMAKE_CXX_FLAGS="-ffp-contract=off" \
+              -DPS3RECOMP_BUILD_TESTS=OFF -DPS3RECOMP_RSX_VULKAN=ON \
+              -DPS3RECOMP_FFMPEG_RUNTIME=OFF -DPS3RECOMP_MSL=OFF \
+              -DPS3RECOMP_DIR="$GITHUB_WORKSPACE/deps/ps3recomp-runtime" -DRECOMP_DIR="$PPU_DIR" \
+              -DPORT_ENABLE_SPU=ON -DPORT_SPU_INPUTS="$SPU_INPUTS$JOBWRAP" \
+              > "$RUN_DIR/logs/host-cmake2-$ROUNDS.log" 2>&1 \
+              || fail "job-lift cmake configure (round $ROUNDS)" "$RUN_DIR/logs/host-cmake2-$ROUNDS.log"
+            ninja -C "$RUN_DIR/build_host" -j 4 main > "$RUN_DIR/logs/host-build2-$ROUNDS.log" 2>&1 \
+              || fail "job-lift host build (round $ROUNDS)" "$RUN_DIR/logs/host-build2-$ROUNDS.log"
+            STAGE=boot-run2
+            BOOTLOG="$RUN_DIR/logs/game-boot2-$ROUNDS.log"
+            rc2=0
+            timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rc2=$?
+            NEWBINS=$(ls "$RUN_DIR"/spudump/spujob_*.bin 2>/dev/null | wc -l)
+            echo "::notice::jobdump|r=$ROUNDS bins=$NEWBINS sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-12 | tr '\n' ' ' | cut -c1-90)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 14" "$RUN_DIR/build_host/main" "$CORE" 2>/dev/null | grep -v "^$" | tr '\n' '|' | cut -c1-1000; else echo "no core"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "hitch] frame" "$BOOTLOG" 2>/dev/null || true) reg=$(grep -o "\"status\": \"[a-z]*\"" "$RUN_DIR/build_host/generated_spu/inventory.json" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-120)"
+            pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
+            fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
+            pushes=${pushes:-0}; fulls=${fulls:-0}
+            [ "$NEWBINS" = "$BINS" ] && break
+          done
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
