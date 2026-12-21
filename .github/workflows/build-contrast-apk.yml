@@ -442,7 +442,7 @@ jobs:
           STAGE=apt
           sudo apt-get update > "$RUN_DIR/logs/apt.log" 2>&1 \
             || fail "apt-get update" "$RUN_DIR/logs/apt.log"
-          sudo apt-get install -y ninja-build pkg-config \
+          sudo apt-get install -y ninja-build pkg-config gdb \
             glslang-dev glslang-tools spirv-tools \
             libvulkan-dev mesa-vulkan-drivers \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev \
@@ -565,7 +565,7 @@ jobs:
               BOOTLOG2="$RUN_DIR/logs/game-boot2.log"
               rc2=0
               timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host2/main" "$EBOOT_ELF" > "$BOOTLOG2" 2>&1 || rc2=$?
-              echo "::notice::jobdump|bins=$(ls "$RUN_DIR/spudump" | tr '\n' ' ' | cut -c1-110)|sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-16 | tr '\n' ' ' | cut -c1-110)|boot2rc=$rc2|push=$(grep -c "LFQueuePush" "$BOOTLOG2" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG2" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG2" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG2" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG2" 2>/dev/null || true) ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG2" 2>/dev/null || true) flip=$(grep -c "flipword\|prepareFlip\|Flip()" "$BOOTLOG2" 2>/dev/null || true)"
+              echo "::notice::jobdump|bins=$(ls "$RUN_DIR/spudump" | tr '\n' ' ' | cut -c1-110)|sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-16 | tr '\n' ' ' | cut -c1-110)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 18" "$RUN_DIR/build_host2/main" "$CORE" 2>/dev/null | grep -v "^$" | tr '\n' '|' | cut -c1-1100; else echo "no core file"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG2" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG2" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG2" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG2" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG2" 2>/dev/null || true) ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG2" 2>/dev/null || true) flip=$(grep -c "flipword\|prepareFlip\|Flip()" "$BOOTLOG2" 2>/dev/null || true)"
               BOOTLOG="$BOOTLOG2"
               pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
               fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
@@ -590,7 +590,7 @@ jobs:
           # dropped every probe after it in earlier runs.  Sanitize + merge.
           SAN() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-700; }
           echo "::notice::probeA|q=$(grep "queue_create\|port_connect" "$BOOTLOG" 2>/dev/null | head -6 | SAN || true)"
-          echo "::notice::probeB|miss=$(grep -o "dispatch MISS fp=0x[0-9A-F]* size=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | SAN || true)|reg=$(grep "candidates registered\|generation failed\|skip non-SPU" "$RUN_DIR/logs/host-cmake2.log" 2>/dev/null | tail -3 | SAN || true)|wrap=$(head -3 "$RUN_DIR/logs/jobwrap.log" 2>/dev/null | SAN || true)|jobsret=$(grep -c "RETURNED rc=" "$BOOTLOG" 2>/dev/null || true)"
+          echo "::notice::probeB|miss=$(grep -o "dispatch MISS fp=0x[0-9A-F]* size=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | SAN || true)|reg=$(grep -o "\"status\": \"[a-z]*\"\|\"reason\": \"[^\"]*\"" "$RUN_DIR/build_host2/generated_spu/inventory.json" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-260 || true)|wrap=$(head -3 "$RUN_DIR/logs/jobwrap.log" 2>/dev/null | SAN || true)|jobsret=$(grep -c "RETURNED rc=" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::probeC|spudma=$(grep -m 4 "spu-dma] SKIP" "$BOOTLOG" 2>/dev/null | SAN || true)|ls=$(grep -m 2 "LS\\[0x.*ascii" "$BOOTLOG" 2>/dev/null | SAN || true)|args=$(grep -m 6 "task-args] taskset" "$BOOTLOG" 2>/dev/null | SAN || true)|tasks=$(grep -m 4 "task_exit\|task exit\|taskexit\|TaskExit" "$BOOTLOG" 2>/dev/null | SAN || true)"
           echo "::notice::probeD|evt=port_send:$(grep -c "port_send(port=" "$BOOTLOG" 2>/dev/null || true) recvblk:$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true) ports:$(grep -o "port_send(port=[0-9]*" "$BOOTLOG" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-200)"
           echo "::notice::probeE|early=$(tail -n +$(( TOTAL * 5 / 100 )) "$BOOTLOG" | head -n 8 | SAN || true)"
