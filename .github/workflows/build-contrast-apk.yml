@@ -569,7 +569,7 @@ jobs:
             rc2=0
             timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rc2=$?
             NEWBINS=$(ls "$RUN_DIR"/spudump/spujob_*.bin 2>/dev/null | wc -l)
-            echo "::notice::jobdump|r=$ROUNDS bins=$NEWBINS sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-12 | tr '\n' ' ' | cut -c1-90)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* "$RUN_DIR"/core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 10" -ex "p/x $_siginfo._sifields._sigfault.si_addr" "$RUN_DIR/build_host/main" "$CORE" 2>/dev/null | grep -v "^$\|^\[New LWP\|Thread debugging\|Using host\|Core was generated\|^warning:" | tr '\n' '|' | cut -c1-1000; else echo "no core"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "hitch] frame" "$BOOTLOG" 2>/dev/null || true) reg=$(grep -o "\"status\": \"[a-z]*\"" "$RUN_DIR/build_host/generated_spu/inventory.json" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-120)"
+            echo "::notice::jobdump|r=$ROUNDS bins=$NEWBINS sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-12 | tr '\n' ' ' | cut -c1-90)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* "$RUN_DIR"/core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 10" -ex "p/x $_siginfo._sifields._sigfault.si_addr" "$RUN_DIR/build_host/main" "$CORE" 2>/dev/null | grep -v "^$\|^\[New LWP\|Thread debugging\|Using host\|Core was generated\|^warning:" | tr '\n' '|' | cut -c1-1000; else echo "no core"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) fps=$(grep -o "[0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk '{print $1}' || true) reg=$(grep -o "\"status\": \"[a-z]*\"" "$RUN_DIR/build_host/generated_spu/inventory.json" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-120)"
             pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
             fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true)
             pushes=${pushes:-0}; fulls=${fulls:-0}
@@ -578,7 +578,7 @@ jobs:
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
-          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|stallflag=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|efwaitret=$(grep -c "EventFlagWait" "$BOOTLOG" 2>/dev/null || true)|ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG" 2>/dev/null || true)|evrecv=$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true)|asserts=$(grep -ci "assert" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)|frames=$(grep -c "hitch] frame" "$BOOTLOG" 2>/dev/null || true)|segv=$(grep -c "Segmentation fault" "$BOOTLOG" 2>/dev/null || true)"
+          echo "::notice::census lines=$(wc -l < "$BOOTLOG")|LQinit=$(grep -c "LFQueueInitialize" "$BOOTLOG" 2>/dev/null || true)|LQpush=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)|LQdetach=$(grep -c "LFQueueDetach" "$BOOTLOG" 2>/dev/null || true)|flipword=$(grep -c "flipword" "$BOOTLOG" 2>/dev/null || true)|unlifted=$(grep -c "unlifted function" "$BOOTLOG" 2>/dev/null || true)|lv2stub=$(grep -c "lv2_syscall" "$BOOTLOG" 2>/dev/null || true)|nullread=$(grep -c "null-read" "$BOOTLOG" 2>/dev/null || true)|edatrefused=$(grep -c "REFUSED" "$BOOTLOG" 2>/dev/null || true)|edatok=$(grep -c "using the supplied RIF key" "$BOOTLOG" 2>/dev/null || true)|stallflag=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|efwaitret=$(grep -c "EventFlagWait" "$BOOTLOG" 2>/dev/null || true)|ebusy=$(grep -c "FULL -> EBUSY" "$BOOTLOG" 2>/dev/null || true)|evrecv=$(grep -c "receive RETURNED" "$BOOTLOG" 2>/dev/null || true)|asserts=$(grep -ci "assert" "$BOOTLOG" 2>/dev/null || true)|usercmd=$(grep -c "usercmd" "$BOOTLOG" 2>/dev/null || true)|taskexit=$(grep -c "sys_ppu_thread_exit" "$BOOTLOG" 2>/dev/null || true)|frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true)|fps=$(grep -o "[0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk '{print $1}' || true)|segv=$(grep -c "Segmentation fault" "$BOOTLOG" 2>/dev/null || true)"
           TOTAL=$(wc -l < "$BOOTLOG")
           for pct in 55 85; do
             MIDL=$(( TOTAL * pct / 100 ))
@@ -625,11 +625,19 @@ jobs:
           if [ "$pushes" = "0" ]; then
             fail "boot never reached the LFQueue (no LFQueuePush lines)" "$BOOTLOG"
           fi
-          if grep -q "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null \
-             && [ "$(grep -c "hitch] frame" "$BOOTLOG" 2>/dev/null || true)" = "0" ]; then
+          FRAMES=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true)
+          FPS=$(grep -o "[0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk '{print $1}' || true)
+          [ -n "$FPS" ] || FPS=0
+          if grep -q "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null && [ "${FRAMES:-0}" = "0" ]; then
             fail "boot stalled: a SPURS EventFlagWait never got its Set" "$BOOTLOG"
           fi
-          echo "::notice::game boot OK (rc=$rc, LFQueuePush lines=$pushes, FULL=$fulls)"
+          if [ "${FRAMES:-0}" = "0" ]; then
+            fail "boot never presented a frame (no [frametime] windows)" "$BOOTLOG"
+          fi
+          if ! awk -v f="$FPS" 'BEGIN{exit !(f>=30)}'; then
+            fail "boot renders at $FPS fps -- acceptance needs 30 (frames=$FRAMES)" "$BOOTLOG"
+          fi
+          echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
 
       - name: Boot logs (оқу үшін artifact)
