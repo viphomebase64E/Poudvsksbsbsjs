@@ -43,6 +43,8 @@ STUB = (
 )
 
 FIXED = """\
+#include "win32_compat.h"   /* VirtualQuery/VirtualAlloc shims: win32_compat.c is
+                            * linked on every POSIX host (see its header). */
 /* POSIX guest memory is NOT wholly mapped up front here: the win32_compat
  * VirtualAlloc shim reserves with PROT_NONE and only mprotects committed
  * regions RW.  A DMA whose pages are still reserved/free used to fall through
