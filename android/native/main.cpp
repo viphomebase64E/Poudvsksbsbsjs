@@ -48,6 +48,8 @@
 
 #ifndef _WIN32
 #include "guest_arena.h"   /* the 4 GB aligned guest arena, see alloc_guest_vm */
+#include "win32_compat.h"  /* AddVectoredExceptionHandler over sigaction: the
+                           * demand-commit VEH below runs on POSIX hosts too. */
 #endif
 
 #if defined(__APPLE__)
@@ -318,11 +320,19 @@ static void derive_vfs_root(const char* eboot)
 /* ---------------------------------------------------------------------------
  * Guest VM
  * -----------------------------------------------------------------------*/
-#ifdef _WIN32
 /* Demand-paging for the flat VM: reserve the whole 4 GB guest space, which
  * costs no commit, and commit each 64 KB page on first access. Every 32-bit
  * guest offset is then valid, so a garbage guest pointer reads zero instead of
- * killing the process. Faults outside the arena fall through untouched. */
+ * killing the process. Faults outside the arena fall through untouched.
+ *
+ * Runs on POSIX too: win32_compat's vectored-handler shim turns sigaction into
+ * this interface (EXCEPTION_CONTINUE_EXECUTION re-executes the faulting
+ * instruction).  Without it any guest fault killed the host -- the committed-
+ * page bitmap in spu_dma.h is a one-way cache, so pages the guest later
+ * decommits (freed thread stacks in the 0xD00Cxxxx region, VirtualFree ->
+ * mprotect PROT_NONE) stayed 'committed' and the next SPU DMA memcpy'd into
+ * them: Contrast's boot crashed exactly there (gdb: mfc_move_fast/memcpy
+ * SIGSEGV, ea=0xD00C01E0). */
 static LONG WINAPI vm_commit_veh(EXCEPTION_POINTERS* ep)
 {
     if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
@@ -336,12 +346,11 @@ static LONG WINAPI vm_commit_veh(EXCEPTION_POINTERS* ep)
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
-#endif
 
 static bool alloc_guest_vm(void)
 {
-#ifdef _WIN32
     AddVectoredExceptionHandler(1, vm_commit_veh);
+#ifdef _WIN32
     vm_base = (uint8_t*)VirtualAlloc(NULL, VM_SIZE, MEM_RESERVE, PAGE_READWRITE);
     ppu_vm_size = 0;              /* the whole space is backed; no OOB guard needed */
 #else

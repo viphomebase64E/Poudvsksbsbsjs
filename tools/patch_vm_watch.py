@@ -64,9 +64,14 @@ int vm_commit_reserved(void* p, uint64_t n)
         uint8_t* r_end = (uint8_t*)mi.BaseAddress + mi.RegionSize;
         if (r_end > end) r_end = end;
         if (mi.State == MEM_FREE) return 0;
-        if (mi.State == MEM_RESERVE &&
-            !VirtualAlloc(a, (SIZE_T)(r_end - a), MEM_COMMIT, PAGE_READWRITE)) return 0;
-        if (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) return 0;
+        if (mi.State == MEM_RESERVE) {
+            /* Only a reserved (PROT_NONE) page is committed -- and the guard
+             * below must look at the NEW state, not the pre-commit snapshot,
+             * or every reservation is refused after being committed. */
+            if (!VirtualAlloc(a, (SIZE_T)(r_end - a), MEM_COMMIT, PAGE_READWRITE)) return 0;
+        } else if (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) {
+            return 0;
+        }
         a = r_end;
     }
     return 1;
