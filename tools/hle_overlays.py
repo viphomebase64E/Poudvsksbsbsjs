@@ -4816,13 +4816,14 @@ def main() -> int:
             # Recomp time on the pin. The application itself is the gate --
             # fail-closed on the fork's content hashes -- plus this explicit
             # re-check of every post-patch state.
-            apply_runtime_sdk_overlays(args.ps3recomp)
             root = Path(args.ps3recomp).resolve()
             # Post-patch states: a file several groups touch carries the last
             # group's state (ppu_fs.cpp: RUNTIME_COMPAT -> FS -> PPU_IMPORTS;
             # ppu_sysprx.cpp: RUNTIME -> the registry definition).
             final_states = {}
-            for overlay in (*RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
+            for overlay in (*SDK_ANDROID_FILE_OVERLAYS,
+                            *RUNTIME_FILE_OVERLAYS, *RUNTIME_COMPAT_FILE_OVERLAYS,
+                            *SPU_LIFTER_FILE_OVERLAYS,
                             *HLE_RUNTIME_FILE_OVERLAYS, *FAILCLOSED_FILE_OVERLAYS,
                             *FAILCLOSED2_FILE_OVERLAYS, *FAILCLOSED3_FILE_OVERLAYS,
                             *FAILCLOSED4_FILE_OVERLAYS,
@@ -4834,6 +4835,28 @@ def main() -> int:
                             *FAILCLOSED10_FILE_OVERLAYS,
                             *FAILCLOSED11_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
+            # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
+            # edits (each group's base is the previous group's output), so a
+            # tree ALREADY at every post-patch state must not be re-applied --
+            # the early groups would reject the final content as an
+            # "unrecognized ps3recomp source".  This is exactly what broke the
+            # first NDK build of the rendering boot: the boot step patches the
+            # shared checkout and build_so.sh re-ran the chain, where
+            # FAILCLOSED11's cellGcmSys.c state (0bfd7eea...) met an earlier
+            # group's base hash.
+            already = True
+            for path, patched in final_states.items():
+                try:
+                    if _sha256((root / path).read_bytes()) != patched:
+                        already = False
+                        break
+                except OSError:
+                    already = False
+                    break
+            if already:
+                print("Runtime SDK overlays already at post-patch state -- nothing to apply")
+            else:
+                apply_runtime_sdk_overlays(args.ps3recomp)
             for path, patched in sorted(final_states.items()):
                 if _sha256((root / path).read_bytes()) != patched:
                     raise HleOverlayError(
