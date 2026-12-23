@@ -55,10 +55,11 @@
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>   /* the main thread's run loop, see run_guest */
 #include <pthread.h>
-#ifndef _WIN32
+#endif
+#if !defined(_WIN32)
+#include <pthread.h>
 #include <sched.h>        /* SCHED_FIFO for the frame clock (D43) */
 #include <sys/resource.h> /* setpriority */
-#endif
 #endif
 
 #ifdef _WIN32
