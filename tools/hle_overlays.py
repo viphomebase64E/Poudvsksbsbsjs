@@ -4072,6 +4072,19 @@ FAILCLOSED11_FILE_OVERLAYS = (
 )
 
 
+FAILCLOSED12_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/video/cellGcmSys.c",
+        base_sha256="0bfd7eeaf0ba794b2bd4fd60fe815d575b52e3dd66be028d278798eadbdea79b",
+        patched_sha256="8b90ee9b3fe80bf318424cf1982a511e6631aba7948f56e659b617a642a4aa14",
+        replacements=(
+            ('    if (address < 0x100000u) {\n        printf("[cellGcmSys] AddressToOffset REFUSED: ea 0x%08X is not a mappable "\n               "address (page 0)\\n", address);\n        vm_write32(off_ea, 0);\n        return CELL_GCM_ERROR_INVALID_VALUE;\n    }',
+             '    if (address < 0x100000u) {\n        /* D41: capped log.  Contrast spins a GCM retry loop on a NULL-based\n         * buffer EA (0x660 / 0x798 / 0x00000000 -- a base its setup never\n         * filled) and printed this 1.89M times per boot; the stderr I/O alone\n         * starved the rest of the emulator (run-to-run: 0 frames vs 34.9 fps\n         * behind the same spam).  The refusal itself is correct and unchanged\n         * -- only the repetition is capped. */\n        { static int _n = 0; if (PS3_LOG_FIRST(_n, 8))\n            printf("[cellGcmSys] AddressToOffset REFUSED: ea 0x%08X is not a mappable "\n                   "address (page 0)\\n", address); }\n        vm_write32(off_ea, 0);\n        return CELL_GCM_ERROR_INVALID_VALUE;\n    }'),
+        ),
+    ),
+)
+
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4797,6 +4810,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED9_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED10_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED11_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED12_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4833,7 +4847,8 @@ def main() -> int:
                             *FAILCLOSED8_FILE_OVERLAYS,
                             *FAILCLOSED9_FILE_OVERLAYS,
                             *FAILCLOSED10_FILE_OVERLAYS,
-                            *FAILCLOSED11_FILE_OVERLAYS):
+                            *FAILCLOSED11_FILE_OVERLAYS,
+                            *FAILCLOSED12_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a
