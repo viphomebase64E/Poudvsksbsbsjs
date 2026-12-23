@@ -55,6 +55,10 @@
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>   /* the main thread's run loop, see run_guest */
 #include <pthread.h>
+#ifndef _WIN32
+#include <sched.h>        /* SCHED_FIFO for the frame clock (D43) */
+#include <sys/resource.h> /* setpriority */
+#endif
 #endif
 
 #ifdef _WIN32
@@ -223,6 +227,16 @@ static void present_guest_frame(void)
 
 static DWORD WINAPI frame_clock(LPVOID)
 {
+#if !defined(_WIN32)
+    /* D43: this thread is the guest's metronome -- its FIFO drain writes the
+     * fence labels every render pass blocks on.  Ask for RT priority and a
+     * nice boost where the platform grants it (cap_sys_nice / root); on
+     * Android the guest threads lowered themselves to +10 instead
+     * (patch_thread_nice), which is the same gap from the other side. */
+    { struct sched_param sp; memset(&sp, 0, sizeof sp); sp.sched_priority = 10;
+      pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp); }
+    setpriority(PRIO_PROCESS, 0, -10);
+#endif
     const char* title = getenv("PS3_TITLE");
     if (!title || !*title) title = "ps3recomp";
 
