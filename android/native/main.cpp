@@ -233,12 +233,25 @@ static DWORD WINAPI frame_clock(LPVOID)
     unsigned  last_flip = 0;
     ULONGLONG next_tick = GetTickCount64();
 
+    /* D42 heartbeat: the frame clock's loop IS the guest's pace -- the fence
+     * labels the title blocks on are written by cellGcm_rsx_process_fifo
+     * inside it, so a loop that iterates every 100 ms instead of 4 ms paces
+     * the whole game to single-digit fps (measured: 9.3 Hz loop -> 4.1 fps vs
+     * 62 Hz -> 35.5 fps, run-to-run on the same binary).  This names which
+     * part of the loop is slow: the kick wait, the tick catch-up, the FIFO
+     * drain, or the present. */
+    unsigned long long clock_iters = 0, clock_ticks = 0;
+    unsigned long long clock_wait_us = 0, clock_drain_us = 0, clock_pres_us = 0;
+    ULONGLONG clock_next_log = GetTickCount64() + 2000;
+
     for (;;) {
         /* Wait on the FIFO kick event, not a flat Sleep(4): the runtime
          * signals it when the guest needs the walker now (a dry fence queue,
          * a ring recycle, and, opted in, an SPU write of put). Nothing kicks:
          * the same 4 ms. GCM_FIFO_KICK=0 restores the plain sleep. */
+        ULONGLONG t_wait0 = GetTickCount64();
         cellGcm_fifo_kick_wait(4);
+        clock_wait_us += (GetTickCount64() - t_wait0) * 1000ull;
         ULONGLONG now = GetTickCount64();
 
         int fired = 0;
@@ -262,6 +275,8 @@ static DWORD WINAPI frame_clock(LPVOID)
             fired++;
         }
         if (fired >= 240) next_tick = now;   /* fell too far behind -- resync */
+        clock_iters++;
+        clock_ticks += (unsigned long long)fired;
         if (auto poll = port_extension()->frame_poll) poll();
 
         /* Drain at the outer cadence too, not only on the 16 ms tick: titles
@@ -273,7 +288,9 @@ static DWORD WINAPI frame_clock(LPVOID)
                 present_guest_frame();
                 last_flip = cellGcm_flip_request_count();
             }
+            ULONGLONG t_drain0 = GetTickCount64();
             cellGcm_rsx_process_fifo();
+            clock_drain_us += (GetTickCount64() - t_drain0) * 1000ull;
 
             if (rsx_backend_pump() != 0) {
                 rsx_ok = 0;              /* window closed */
@@ -285,6 +302,7 @@ static DWORD WINAPI frame_clock(LPVOID)
             /* Present on a guest flip. A present on a fixed clock can catch the
              * drain mid-frame and flash a partial one. Before the first flip
              * present freely, so the window is not blank during boot. */
+            ULONGLONG t_pres0 = GetTickCount64();
             unsigned fc = cellGcm_flip_request_count();
             if (fc != last_flip) {
                 present_guest_frame();
@@ -292,6 +310,16 @@ static DWORD WINAPI frame_clock(LPVOID)
             } else if (fc == 0) {
                 rsx_backend_present();
             }
+            clock_pres_us += (GetTickCount64() - t_pres0) * 1000ull;
+        }
+        if ((long long)(GetTickCount64() - clock_next_log) >= 0) {
+            fprintf(stderr, "[clock] iters=%llu ticks=%llu wait=%llums drain=%llums pres=%llums "
+                            "(2s window; iters<120 means the loop itself is stalled)\n",
+                    clock_iters, clock_ticks, clock_wait_us / 1000ull,
+                    clock_drain_us / 1000ull, clock_pres_us / 1000ull);
+            clock_iters = clock_ticks = 0;
+            clock_wait_us = clock_drain_us = clock_pres_us = 0;
+            clock_next_log = GetTickCount64() + 2000;
         }
     }
     return 0;
