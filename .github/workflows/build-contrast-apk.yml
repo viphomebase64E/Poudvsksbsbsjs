@@ -528,12 +528,9 @@ jobs:
           STAGE=boot-run
           rc=0
           mkdir -p "$RUN_DIR/spudump"
-          # D43b: the frame clock's loop IS the guest's metronome.  Grant the
-          # built binary CAP_SYS_NICE so its own SCHED_FIFO + nice -10 calls
-          # succeed (main.cpp frame_clock); the game keeps running as the
-          # runner user -- running it as root (sudo nice) made it shut down
-          # after ~4 s (ShutdownTaskset, hbn=2).  The guest's threads sit at
-          # +10 (patch_thread_nice), so the gap is preserved without root.
+          # The frame clock thread IS the guest's metronome, so it gets CAP_SYS_NICE
+          # (main.cpp SCHED_FIFO + nice -10). Running it as root instead made the
+          # guest shut down after ~4 s -- see DECISIONS.md D43b.
           sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
           timeout 900 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
@@ -586,20 +583,10 @@ jobs:
             pushes=${pushes:-0}; fulls=${fulls:-0}
             [ "$NEWBINS" = "$BINS" ] && break
           done
-          # D46: CI has no GPU, so the raster-ON boot cannot be the acceptance
-          # number. Run 51568804566 proved the coupling: ~3 fps with the Vulkan
-          # backend on lavapipe, [stutter] "frame 955 took 322 ms ... 135 draws
-          # in 1.6 ms of walker" -- 1.6 ms of emulator work in a 322 ms frame --
-          # while the same loop on a device (last_run_err-7.txt) ran 17 windows
-          # at 60.0 fps with vb/flip=5113/5111. The frame-clock thread is both
-          # the rasteriser and the writer of the RSX fence labels the guest
-          # blocks on, so software raster is charged to the game.
-          #
-          # Keep the raster-ON numbers (they are the regression signal for the
-          # walker), then re-boot the SAME final binary with PS3_NO_RASTER=1,
-          # which skips only rsx_backend_present(): frames are still counted,
-          # the FIFO is still drained, the guest still flips. Every gate below
-          # then judges a rate the emulator owns, not a rate llvmpipe owns.
+          # CI has no GPU: the raster-ON boot measures lavapipe, not the port (1.6 ms
+          # of walker in a 322 ms frame; device err-7 = 60.0 fps). The guest-side boot
+          # below is what the gates judge; raster-ON stays as the walker regression
+          # signal.  Evidence and reasoning: DECISIONS.md D46.
           BOOTLOG_R="$BOOTLOG"
           echo "::notice::fpsraster windows=$(grep -c "\[frametime\]" "$BOOTLOG_R" 2>/dev/null || true) last=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG_R" 2>/dev/null | tail -1 | awk "{print \$1}") hb=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG_R" 2>/dev/null | tail -1 | cut -d= -f2) -- host raster ON (lavapipe: not a device rate)"
           STAGE=boot-guest
@@ -673,18 +660,10 @@ jobs:
           if ! awk -v f="$FPS" 'BEGIN{exit !(f>=30)}'; then
             fail "boot renders at $FPS fps -- acceptance needs 30 (frames=$FRAMES)" "$BOOTLOG"
           fi
-          # D45 gate, absolute.  The first attempt divided delivered flips by
-          # vblanks and calibrated the threshold on a DEVICE log (err-7 ends at
-          # vb/flip=5113/5111 with [frametime] at 60.0 fps, so 1.0 = one flip per
-          # vblank).  Run 51568804566 disproved using that ratio as THE acceptance
-          # number: it reported vb/flip=5240/1698 = 0.324 while its own
-          # [frametime] windows said 3.0 fps -- on the headless runner the vblank
-          # rate is not 61 Hz, so the denominator is not a clock.  vb/flip remains
-          # as an informational continuity signal (it did expose the old stall:
-          # 313/29283 there, and frames=1 then vs frames=956 after the fix); the
-          # gate is now the game's delivered frame rate over EVERY [frametime]
-          # window, so one lucky window cannot carry a run: at least 10 windows,
-          # and both the median and the last window must reach 30 fps.
+          # Sustained and absolute: >=10 [frametime] windows, and BOTH the median and
+          # the last window >= 30 fps, so one lucky window cannot carry a run.  (The
+          # flip/vblank ratio used here first was calibrated on a device where vblank
+          # is 61 Hz; on this runner it is not a clock -- DECISIONS.md D45.)
           FL=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -d= -f2)
           VB=${FL%/*}; DELIV=${FL#*/}
           FPSSTAT=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{print $1}' | awk '
@@ -696,13 +675,7 @@ jobs:
               med = (n % 2) ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2
               printf "windows=%d median=%.2f last=%.2f", n, med, v[n - 1]
             }')
-          # D45 follow-up: is 3 fps the steady state or a phase?  Run 51568804566
-          # stalled its last windows inside a job/shader phase (frame 955 took
-          # 322 ms with "1 vertex conversions stored", and the RenderingThread's
-          # time was in sys_timer_usleep, while the guest's own pacing sleeps are
-          # 15000 us -- device logs: 3x/2x timer_usleep(15000 us) against 57x of
-          # 30 us polls).  Print the whole window series so a next run answers
-          # whether throughput recovers later, instead of guessing from the tail.
+          # The whole window series, so a phase can be told from a ceiling.
           FPSERIES=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{printf "%s,", $1}' | sed 's/,$//' | SAN || true)
           echo "::notice::fpsseries=$FPSERIES"
           echo "::notice::fpsdist $FPSSTAT vb/flip=$VB/$DELIV (median and last both need >= 30)"
@@ -715,14 +688,8 @@ jobs:
           if ! awk -v m="$MED" -v l="$LASTW" 'BEGIN{exit !(m>=30 && l>=30)}'; then
             fail "boot renders median $MED / last $LASTW fps over $NW windows -- acceptance needs sustained 30 fps; the [stutter] lines say where the frame time goes" "$BOOTLOG"
           fi
-          # D45 measurement: run #9 concluded the reader wakes but its own
-          # predicate stays empty. Contrast creates BOTH queues dir=3 (ANY2ANY),
-          # and for dir==3 the push publishes claim/completed at +0x08/+0x0E while
-          # `used` comes from +0x00/+0x04 (D36) -- so the decisive question is
-          # whether those published halfwords ADVANCE across pushes. The D37 line
-          # dump already prints them; surface its first and last samples plus the
-          # wake counters, because the boot log itself cannot be read from here
-          # (the artifact host is outside the sandbox egress).
+          # The D37 line dump already prints the dir=3 publish fields (+0x08/+0x0E) and
+          # the wake counters; the boot log itself is unreachable from here.
           PL_FIRST=$(grep -F "LFQueuePush q=" "$BOOTLOG" 2>/dev/null | grep -F " line " | head -2 | tr '\n' '~' | SAN || true)
           PL_LAST=$(grep -F "LFQueuePush q=" "$BOOTLOG" 2>/dev/null | grep -F " line " | tail -2 | tr '\n' '~' | SAN || true)
           echo "::notice::pushline|first=${PL_FIRST}|last=${PL_LAST}|wakelogs=$(grep -c -F "push wake" "$BOOTLOG" 2>/dev/null || true)|oldwake=$(grep -c -F "empty->non-empty wake" "$BOOTLOG" 2>/dev/null || true)|spursfull=$(grep -c -F "LFQueuePush FULL" "$BOOTLOG" 2>/dev/null || true)"
