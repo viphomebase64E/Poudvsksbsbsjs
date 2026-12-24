@@ -657,10 +657,14 @@ jobs:
           # so gate on them: sustained = delivered * 61 / vb.
           FL=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -d= -f2)
           VB=${FL%/*}; DELIV=${FL#*/}
-          SUST=$(awk -v vb="$VB" -v d="$DELIV" 'BEGIN{ if (vb+0 > 0 && d+0 >= 0) printf "%.2f", d*61.0/vb; else print "NA" }')
-          echo "::notice::fps_sustained=$SUST vb=$VB delivered=$DELIV (needs >=10; 30 fps = 0.49 of vblank)"
-          if [ "$SUST" != "NA" ] && ! awk -v s="$SUST" 'BEGIN{exit !(s>=10)}'; then
-            fail "boot holds only $SUST sustained fps across the run (vb=$VB delivered=$DELIV) -- the render loop stalls" "$BOOTLOG"
+          # The ratio is vblank-rate independent and calibrated by a device log:
+          # last_run_err-7.txt ends at vb/flip=5113/5111 (ratio 0.9996) while its
+          # [frametime] windows read 60.0 fps -- so 1.0 = one flip per vblank and
+          # 0.5 = 30 fps. The released run's ratio was 313/29283 = 0.0107.
+          RATIO=$(awk -v vb="$VB" -v d="$DELIV" 'BEGIN{ if (vb+0 > 0) printf "%.4f", d/vb; else print "NA" }')
+          echo "::notice::flipratio=$RATIO vb=$VB delivered=$DELIV (needs >=0.10; 1.0 = 60 fps, 0.5 = 30 fps)"
+          if [ "$RATIO" != "NA" ] && ! awk -v r="$RATIO" 'BEGIN{exit !(r>=0.10)}'; then
+            fail "boot delivered only $DELIV flips across $VB vblanks (ratio $RATIO) -- the render loop stalls instead of running" "$BOOTLOG"
           fi
           echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done

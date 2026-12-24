@@ -56,3 +56,34 @@ x16`. Run #10's log is decisive in either direction: `front_before` shows the
 reader's own shift-register state on every push, and if the reader still does
 not pop, the remaining suspect is narrowed to the reader's exact pop path
 disassembly (LS 0x12914 region of image 418550864).
+
+## D43b release run (51396024983) + D45 — пер-push notification
+
+The released build's census is the reference for the stall that remains after
+D34/D37:
+
+    lines=25758 LQpush=2837 ebusy=492 stallflag=111 frames=1 fps=35.2
+    tail: [flip] hb ... delivered vb/flip=29283/313
+
+`29283/313` is the whole-run measure: the emulator ticks vblank at ~60.15 Hz
+(device run #7 ends at vb/flip=5113/5111 with `[frametime] 60.0 fps`, so ratio
+1.0 == one flip per vblank), and 313 flips in ~480 s is 0.65 frames/s. The
+gate did not see this: it reads the LAST `[frametime]` window and only applies
+the stall check when `frames == 0`, and this run had `frames=1`.
+
+D45 closes the notification hole that the 492 EBUSYs point at: `_cellSpursLFQueuePushBody`
+only notified on the empty->non-empty transition (`used == 0`), so a push that
+landed while the ring still held an element informed nobody, while the reader
+had already parked (POLL is answered "success, nothing pending", so it parks
+after one pass). The boot step now also gates on the flip/vblank ratio
+(`::notice::flipratio=`, needs >= 0.10) instead of a single window.
+
+**What the next run decides.** If `flipratio` rises to >= 0.5 with `ebusy` near
+zero, the lost push-notification was the break. If `push wake: used=N parked=1
+bound=1` lines appear yet `ebusy` stays high and the ratio stays low, the
+notification path is no longer the suspect and the break is the reader's own
+admit predicate — run #9's conclusion: the ring math said "not empty" but
+`m_bs[0]` (the shift-register front byte, D34) said "no element", so the task
+re-waits. Then the next step is the presence-byte placement for the *second*
+and later pushes (D34 plants it for the pushed slot; a reader that admits on
+`+0x20` only after the first element never sees the rest).
