@@ -184,6 +184,6 @@ overlay тобы: `FAILCLOSED13_FILE_OVERLAYS` (base = FAILCLOSED10 шығысы
 `07cb70cf...`, patched = `2988243a...`), тест:
 `test_failclosed13_queue_push_notifies_every_push`.
 
-**Нақты күй:** build `074fa82`(D44) + D45 коммиті; CI run
+**Нақты күй:** build `074fa82`(D44) + D45 коммиттері (200d098, c75796a, D45 түзетуі). CI run
 `fps_sustained=` аннотациясымен тексеріледі. Ол <10 болса APK шықпайды —
 яғни «ойын қосылмаған APK» жіберілмейді.
