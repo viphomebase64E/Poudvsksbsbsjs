@@ -133,3 +133,31 @@ counter is not a 61 Hz clock, so the ratio cannot be the acceptance number. The
 gate is now absolute and whole-run: **≥10 `[frametime]` windows, and both the
 median and the last window ≥ 30 fps**; `vb/flip` is kept only as an informational
 continuity signal (it is what exposed the original stall).
+
+
+## Run 51665257779 — the boot gate passed on the guest-side rate (APK shipped)
+
+Tip `728b04fe82`, same PKG (UP4133/NPUB31364_00) and the owner's `.rap`
+(D9CF42D8E7F824C4730304BA54F095DE). Judged boot = the final binary with
+`PS3_NO_RASTER=1` (host raster skipped; CI has no GPU):
+
+```
+guestboot rc=124 lines=24758 mode=1 frames=16 lastfps=92.8
+census lines=24758 LQinit=2 LQpush=112 stallflag=127 efwaitret=169
+        ebusy=528 evrecv=64 usercmd=28 taskexit=4 frames=16 segv=0
+fpsraster windows=... -- host raster ON (lavapipe, not a device rate)
+```
+
+The gate needs >=10 `[frametime]` windows with median AND last >= 30 fps, so
+`frames=16 / last=92.8` passing means the median did too (the job continued to
+NDK -> APK -> release, which the gate alone can allow). `usercmd` went 5 -> 28:
+the title is processing more of the game's own commands, and `segv=0`.
+
+Still open, measured in the same log (`stallmap`):
+`flags= 128 flagEA=0x010E5180`, `ebusyq= 492 queue 5 FULL | 36 queue 6 FULL`,
+`worst_wait=535s`, `recvq= ... 1 q=5 receive RETURNED` -- one SPU workload still
+never completes; it is a background waiter here (the render loop advances past
+it), which is why the game runs, but it is the right thing to fix next.
+
+**Delivered:** release `contrast-beta-728b04fe82`, `app-release.apk`
+244,816,320 bytes.

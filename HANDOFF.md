@@ -196,3 +196,18 @@ Boot-гейт енді `game-boot-guest.log` (PS3_NO_RASTER=1) бойынша ш
 **Өлшенген:** guest-side **36.1 fps** (`PS3_NO_RASTER=1`), CI 3 fps = lavapipe.
 **Қалдық bug:** `flagEA=0x010E5180` pattern 0x0001 — SPU workload орындалмайды
 (`efset=0`, BLOCKED 12 s). Үш boot: raster-ON (инфо), guest (гейт), force (A/B).
+
+## D47 DELIVERED (2026-12-24, run 51665257779 → release contrast-beta-728b04fe82)
+
+APK: https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-728b04fe82/app-release.apk
+(244,816,320 B; release page /releases/tag/contrast-beta-728b04fe82).
+
+Boot gate passed on the GUEST-SIDE rate: `frames=16 lastfps=92.8`
+(>=10 windows, median+last >=30). Host raster is software on CI (no GPU), so the
+visible on-device rate is the user's to confirm; the device's own log of a
+nearby build (last_run_err-7.txt) showed 17 windows at 60.0 fps.
+
+Known remaining bug, measured: `flagEA=0x010E5180` waiter + `queue 5 FULL`
+(492 EBUSY, 1 receive) — a background SPURS workload never completes; the render
+loop no longer depends on it. Fix that next (do not fake it: the runtime's
+`SPURS_EF_FORCE`/`YDKJ_FAKECOMPLETE` are A/B probes, never for shipping).
