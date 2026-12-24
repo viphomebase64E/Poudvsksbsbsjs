@@ -6,6 +6,30 @@ plugins {
     id 'com.android.application'
 }
 
+// D44: the APK shows the commit it was built from (Лаунчер → Диагностика →
+// «Версия»). The 2026-12-24 device report came from an older install whose log
+// was otherwise indistinguishable from a current build, so a whole debugging
+// round went to a bug this tree no longer has. `git` runs in the checkout the
+// workflow creates; a missing git never breaks a build.
+def contrastBuildId = { ->
+    try {
+        def out = new ByteArrayOutputStream()
+        exec {
+            // rootDir is android-contrast/; the checkout's .git is one up. Pinning
+            // the directory keeps the id independent of how gradlew was invoked.
+            workingDir = new File(rootDir, '..')
+            commandLine 'git', 'rev-parse', '--short', 'HEAD'
+            standardOutput = out
+            errorOutput = new ByteArrayOutputStream()
+            ignoreExitValue = true
+        }
+        def s = out.toString().trim()
+        return s.isEmpty() ? 'unknown' : s
+    } catch (Exception ignored) {
+        return 'unknown'
+    }
+}()
+
 android {
     namespace 'kz.inurasi.contrast'
     compileSdk 35
@@ -13,8 +37,8 @@ android {
         applicationId 'kz.inurasi.contrast'
         minSdk 31
         targetSdk 35
-        versionCode 1
-        versionName '0.0.1-alpha1'
+        versionCode 2
+        versionName "0.0.2-beta+${contrastBuildId}"
         ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {

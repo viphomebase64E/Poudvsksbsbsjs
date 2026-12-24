@@ -120,3 +120,56 @@ the picture, or the log names the exact broken link (post-push candidates:
 SPU job processing in the lifted task code, the flag set, the ShaderPatching
 job chain on the 5-SPU instance, then draws). Do not report hypotheses as
 facts.
+
+---
+
+## D44 — 2026-12-24 «краш» отчеты: BUILD IDENTIFIКАЦИЯСЫЗ ДӘЛЕЛ (2026-12-13)
+
+**Қорытынды: пайдаланушы телефонында біздің release-іміз ЕМЕС, одан бұрынғы
+install тұр. Краштың өзі HEAD-те түзетілген — дәлел кодта, логта емес.**
+
+Үш тәуелсізingerprint бір нүктеге нұсқайды (`/tmp/arena-coding-uploads`):
+
+| лог | pkg | `RIF key loaded` (D21) | `empty->non-empty wake:` (D24/D32) | OOM |
+|---|---|---|---|---|
+| `last_run_err.txt` | `contrast` | **ЖОҚ** | **ЖОҚ** | **Бар (589 MB)** |
+| `last_run_err-2..8.txt` | `contrast` | Бар | **ЖОҚ** | ЖОҚ |
+| `last_run_err-9/_prev.txt` | **`contrastt`** | Бар | **ЖОҚ** | Бар (1280 MB) |
+
+1. `last_run_err.txt`/`out.txt`: `allocate(size=0x24D90000) -> ENOMEM` →
+   `OOM 618164224` → `sys_process_exit(0)`, ал бір жол алдында
+   `[edat] license type 2 needs a RIF key and none was supplied` +
+   `read ... COALESCED_INT.BIN.EDAT (magic=4E504400)`. Бұл — `EDAT_FAILCLOSED`
+   overlay-інің өз комментарии сипаттаған краш: *«Contrast read its encrypted
+   COALESCED_INT.BIN that way, parsed noise as its config, allocated a garbage
+   589 MiB and exited on its own OOM guard — a black loading screen and a
+   silent death.»* Логта `[D21]` жолы жоқ → build D21-ге дейінгі.
+2. `last_run_err-8.txt` (ең соңғы `contrast` run): `CreateJobChainWithAttribute
+   (name="ShaderPatching")` + `LFQueuePush q=0x403AED00 ... used=0`, сосын
+   `[spu] ... num=3` → `num=2 wobj=0x403AED05` → `sleeping Ns in WAIT_SIGNAL`
+   және `[waitprof] parked: tid 18 RenderingThread in cellSpursEventFlagWait`.
+   `used=0` push-те `empty->non-empty wake:` жолы МІНДЕТТІ (ол fprintf
+   шартсыз) — логта жоқ, әрі push жолында `dir=` өрісі жоқ → build D34/D35-ке
+   дейінгі. Дәл сол қалаусыз тұрақтылықты `spu_taskset_signal_parked_obj_any`
+   + `spu_workload_signal_queue_consumers` бұзады (D24: *«the Contrast boot
+   stall»*).
+3. `kz.inurasi.contrastt` (қос `t`) репозиторийде МҮЛДЕ жоқ:
+   `android-contrast` → `kz.inurasi.contrast`, `android` → `kz.inurasi.iceage3`.
+   Демек `contrastt` — басқа тармақтың/сессияның APK-сы; оның null-call
+   (`bctr to NULL`, `opd[0]=0x00000000`) тізбегі біздің жеті `contrast` run-да
+   кездеспейді (`nullcall=0`).
+
+**Не істелді (тек идентификация, мінезі өзгермейді):**
+`android/native/CMakeLists.txt` `git rev-parse --short HEAD`-ті
+`CONTRAST_BUILD_ID` ретінде `libmain.so`-ға береді; `android_main.cpp` оны
+`last_run_err.txt`-тің бірінші жолына басады
+(`[build] libmain.so from commit <sha>`); `android-contrast` `versionName`
+`0.0.2-beta+<sha>` (`versionCode` 1→2), ол «Диагностика → Версия» жолында
+көрінеді. Дәлел: локалды CMake+g++ минимал жобасы `81d35c5` шығарды.
+
+**Келесі қадам (құрылғысыз жабылмайды):** жаңа APK-ны орнатып, логдың бірінші
+жолындағы commit-ті тексеру; сосын `.rap` енгізіп ойнау. Егер `[build]` жолы
+басқа sha көрсетсе — алдыңғы отчет біздің build-ке тиесілі емес екені
+расталады. Егер sha дұрыс болса да `WAIT_SIGNAL` қайталанса, ол нақты
+`touched build`-тегі bug және лог `wake: parked=/bound=` жолдарымен үш
+мүмкіндіктің бірін атайды.

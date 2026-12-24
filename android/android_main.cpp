@@ -37,6 +37,14 @@
 
 #include <string>
 
+/* D44: the commit this libmain.so was built from, set by
+ * android/native/CMakeLists.txt. A device report has to be attributable: the
+ * 2026-12-24 crash logs turned out to come from an older install, and nothing
+ * in them said so. */
+#ifndef CONTRAST_BUILD_ID
+#define CONTRAST_BUILD_ID "unknown"
+#endif
+
 int game_main(int argc, char** argv);
 extern "C" void ia3_host_glue_set_dirs(const char* data_dir, const char* native_lib_dir);
 
@@ -349,6 +357,13 @@ extern "C" int SDL_main(int argc, char** argv)
     chmod((logs + "/last_run_out.txt").c_str(), 0666);
     chmod((logs + "/last_run_err.txt").c_str(), 0666);
     LOGI("files: %s; game log: %s/last_run_err.txt", F.c_str(), logs.c_str());
+
+    /* D44: first line of every device log names the build, so a report can be
+     * tied to a commit (the 2026-12-24 crash logs were from an older install
+     * and looked identical to a current one otherwise). Keep this before the
+     * runtime's own output. */
+    fprintf(stderr, "[build] libmain.so from commit %s\n", CONTRAST_BUILD_ID);
+    fflush(stderr);
 
     // Настройки пишет лаунчер в contrast.ini (iceage3.ini — прежнее имя).
     if (exists(F + "/contrast.ini")) apply_ini(F + "/contrast.ini");

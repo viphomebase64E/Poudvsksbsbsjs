@@ -20,6 +20,29 @@ project(IceAge3Recomp
     DESCRIPTION "Ice Age 3: Dawn of the Dinosaurs (PS3) static recompilation"
 )
 
+# D44: every libmain.so has to name the commit it came from. A device crash
+# report is only actionable when it can be tied to a build: the report handed
+# to us on 2026-12-24 (the WAIT_SIGNAL boot stall, and separately the OOM exit)
+# came from a PRE-D24/PRE-D23 runtime. Evidence: that log's LFQueuePush line
+# reads "used=0" yet has no `empty->non-empty wake:` line, which the current
+# patch state prints unconditionally on a used==0 push, and the push line
+# itself lacks the `dir=` field of the current format string. A round was
+# spent on a bug the tree no longer has. The build id is printed as the first
+# line of last_run_err.txt, so any future log settles the question by itself.
+find_package(Git QUIET)
+set(CONTRAST_GIT "unknown")
+if(GIT_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../.."
+        OUTPUT_VARIABLE CONTRAST_GIT
+        ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT CONTRAST_GIT)
+        set(CONTRAST_GIT "unknown")
+    endif()
+endif()
+message(STATUS "build id: ${CONTRAST_GIT}")
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 20)
@@ -137,6 +160,10 @@ if(ANDROID)
     )
     set_source_files_properties(main.cpp PROPERTIES
         COMPILE_DEFINITIONS "main=game_main")
+    # D44: name the commit inside libmain.so (see the build id discovery above);
+    # android_main.cpp prints it as the first line of last_run_err.txt.
+    target_compile_definitions(main PRIVATE
+        CONTRAST_BUILD_ID="${CONTRAST_GIT}")
     # libia3install.so: the launcher's ISO installer (android/native/install_iso.cpp).
     # A separate, tiny library so Installer.java never loads libmain.so (which
     # drags SDL3 and the whole runtime into the launcher process). System zlib
