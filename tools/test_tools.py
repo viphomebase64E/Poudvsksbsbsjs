@@ -2417,3 +2417,36 @@ def test_failclosed13_queue_push_notifies_every_push():
     assert "PS3_LOG_FIRST(wake_n, 40)" in new  # capped: FAILCLOSED12's lesson
     assert "push wake" in new
     assert new.count("int w = spu_taskset_signal_parked_obj_any(q);") == 1
+
+
+def test_no_raster_is_diagnostic_only_and_default_off():
+    """PS3_NO_RASTER is a measurement switch, not a shipping behaviour.
+
+    It exists because the CI runner rasterises on the CPU (lavapipe) and the
+    frame-clock thread that pays for that is also the thread writing the RSX
+    fence labels the guest blocks on -- so a CI frame rate is not the game's.
+    If it ever took effect by default, the APK would present nothing and the
+    gate would be measuring a frame the player never sees.
+    """
+    import re
+
+    repo = Path(__file__).parents[1]
+    src = (repo / "android" / "native" / "main.cpp").read_text()
+    assert "if (!g_no_raster) rsx_backend_present();" in src, "present must be the default"
+    # resolved from the environment only, and only to a nonzero-and-not-'0' value
+    m = re.search(r"g_no_raster = \(e && \*e && \*e != '0'\) \? 1 : 0;", src)
+    assert m, "PS3_NO_RASTER must be opt-in with an explicit off spelling"
+    assert src.count("g_no_raster = (e && *e && *e != '0') ? 1 : 0;") == 2, \
+        "both present_guest_frame and frame_clock must resolve it the same way"
+
+    wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text()
+    boots = [l for l in wf.splitlines() if "xvfb-run -a" in l and "build_host/main" in l]
+    assert len(boots) == 3, f"expected raster boots + one guest boot, got {len(boots)}"
+    guest = [l for l in boots if "PS3_NO_RASTER=1" in l]
+    assert len(guest) == 1, "exactly one boot may skip the raster, and it must be the judged one"
+    assert all("PS3_POLLTOP" not in l for l in boots), \
+        "PS3_POLLTOP instruments every guest usleep and perturbed the timing it measured"
+    # every [frametime] count in the workflow must be an escaped literal, not a
+    # character class: grep -c "[frametime]" matches any line with those letters
+    bad = [l for l in wf.splitlines() if 'grep -c "[frametime]"' in l]
+    assert not bad, f"unescaped [frametime] grep counts noise: {bad[:1]}"

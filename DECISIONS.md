@@ -824,3 +824,27 @@ depth=16 dir=3)` және `q=0x4052AA00 ... depth=12 dir=3`. Ал dir==3 тар�
 тереземен өлшенеді (run 51582916046).
 **Менің қatem:** `flipratio` гейті vblank-ты 61 Hz деп есептеген; Linux runner-де
 ол солай емес — гейт абсолютты fps-ке ауыстырылды.
+
+
+## D46 — CI frame rate is not the game's frame rate (raster coupling, proved)
+
+**Дәлел (үш тәжірибе, бір код):**
+- run `51568804566` (raster ON, CI): `[stutter] frame 955 took 322 ms ... 135 draws
+  in 1.6 ms of walker` — кадрдың 322 ms-інің **1.6 ms-і ғана эмулятор жұмысы**.
+- Құрылғы логы `last_run_err-7.txt` (сол цикл, нақты GPU): 17 терезе, **60.0 fps**,
+  `vb/flip=5113/5111`.
+- CI host-та `-DPS3RECOMP_RSX_VULKAN=ON`, ал GitHub runner-де GPU жоқ → Vulkan
+  драйвері = lavapipe (бағдарламалық растер). `android/native/main.cpp`
+  `frame_clock` — растерді жасайтын thread **әрі** guest блокталатын RSX fence
+  label-дерін жазатын thread. Демек бағдарламалық растердің бағасы ойынға
+  жазылады: `~3 fps`.
+
+**Шешім:** `present_guest_frame()`-ге `PS3_NO_RASTER=1` қосылды — тек
+`rsx_backend_present()` шақырылмайды; кадр саналады, FIFO айдалады, flip болады.
+**Әдепкі OFF** (APK-да орта жок) — тест `test_no_raster_is_diagnostic_only_and_default_off`
+мұны бекітеді. Boot-гейт енді осы guest-side boot-тың `[frametime]` терезелерін
+санайды (≥10 терезе, медиана және соңғысы ≥30); raster-ON сандары `fpsraster`
+аннотациясында регрессия сигналы ретінде қалады.
+
+**Сондай-ақ:** `PS3_POLLTOP=30` алынды — ол әр `sys_timer_usleep`-ке жазба
+қосып, өлшейтін уақытын бұзды (сол run: `frames 89 → 1`, `stallflag 47 → 193`).

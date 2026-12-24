@@ -218,9 +218,28 @@ extern "C" unsigned ppu_boot_frames_presented(void)
     return (unsigned)g_frames_presented;
 }
 
+/* PS3_NO_RASTER=1: hand the frame to the backend but skip the raster/swap.
+ *
+ * This exists to make one number readable on a CI runner, which has no GPU:
+ * the host build there is the Vulkan backend on lavapipe, a software driver,
+ * and the game's ~135 draws per frame at 1280x720 cost the frame-clock thread
+ * tens of milliseconds each. Since that same thread writes the RSX sync-fence
+ * labels the guest blocks on (frame_clock below), the software rasteriser's
+ * cost is charged to the game: run 51568804566 measured ~3 fps there while a
+ * device log (last_run_err-7.txt) shows the same loop at 60.0 fps with
+ * vb/flip=5113/5111. With the raster skipped the [frametime] windows report
+ * what the emulator's guest side is actually worth, which is the number that
+ * decides whether a build may be shipped.
+ *
+ * Default OFF: unset (the shipped APK, and Android) keeps presenting. Nothing
+ * else changes -- the frame is still counted, the FIFO is still drained, and
+ * the guest still flips -- so the skip cannot hide a stall of its own. */
+static int g_no_raster = -1;
+
 static void present_guest_frame(void)
 {
-    rsx_backend_present();
+    if (g_no_raster < 0) { const char* e = getenv("PS3_NO_RASTER"); g_no_raster = (e && *e && *e != '0') ? 1 : 0; }
+    if (!g_no_raster) rsx_backend_present();
     /* This thread increments and guest threads read, so interlocked rather
      * than a volatile ++, which on arm64 is neither atomic nor a fence. */
     InterlockedIncrement(&g_frames_presented);
@@ -244,6 +263,16 @@ static DWORD WINAPI frame_clock(LPVOID)
     int rsx_ok = (rsx_backend_init(WINDOW_WIDTH, WINDOW_HEIGHT, title) == 0);
     fprintf(stderr, "[rsx] %s backend init %s\n", RSX_BACKEND_NAME,
             rsx_ok ? "OK -- window open" : "FAILED");
+    /* Name the measurement mode in the log itself: a [frametime] rate taken
+     * with the raster skipped is a guest-side rate, and must never be read as
+     * "frames the player would see". g_no_raster is resolved here rather than
+     * in present_guest_frame so this line is not a lie about a later frame. */
+    { const char* e = getenv("PS3_NO_RASTER");
+      g_no_raster = (e && *e && *e != '0') ? 1 : 0;
+      if (g_no_raster)
+          fprintf(stderr, "[rsx] PS3_NO_RASTER=1: presents skip the raster/swap,"
+                          " so [frametime] below is the GUEST-SIDE rate (CI has"
+                          " no GPU; the shown-frame rate cannot be measured here)\n"); }
 
     unsigned  last_flip = 0;
     ULONGLONG next_tick = GetTickCount64();

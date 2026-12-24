@@ -187,3 +187,9 @@ overlay тобы: `FAILCLOSED13_FILE_OVERLAYS` (base = FAILCLOSED10 шығысы
 **Нақты күй:** build `074fa82`(D44) + D45 коммиттері (200d098, c75796a, D45 түзетуі). CI run
 `fps_sustained=` аннотациясымен тексеріледі. Ол <10 болса APK шықпайды —
 яғни «ойын қосылмаған APK» жіберілмейді.
+
+## D46 (2026-12-24)
+
+Boot-гейт енді `game-boot-guest.log` (PS3_NO_RASTER=1) бойынша шешеді; CI-де GPU
+жок екені дәлелденген (`1.6 ms of walker` in a `322 ms` frame vs device 60.0 fps).
+Коммиттер: `200d098` (fix) → `6be41a9`/`81daa37`/`649f397`/`da3d0d9` → D46.

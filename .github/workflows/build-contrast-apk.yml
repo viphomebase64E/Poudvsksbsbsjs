@@ -535,7 +535,7 @@ jobs:
           # after ~4 s (ShutdownTaskset, hbn=2).  The guest's threads sit at
           # +10 (patch_thread_nice), so the gap is preserved without root.
           sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
-          timeout 900 env PS3_POLLTOP=30 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
+          timeout 900 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
           echo "== boot run rc=$rc =="
           tail -n 50 "$BOOTLOG" | cut -c1-200
@@ -578,7 +578,7 @@ jobs:
             BOOTLOG="$RUN_DIR/logs/game-boot2-$ROUNDS.log"
             rc2=0
             sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
-            timeout 900 env PS3_POLLTOP=30 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rc2=$?
+            timeout 900 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rc2=$?
             NEWBINS=$(ls "$RUN_DIR"/spudump/spujob_*.bin 2>/dev/null | wc -l)
             echo "::notice::jobdump|r=$ROUNDS bins=$NEWBINS sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-12 | tr '\n' ' ' | cut -c1-90)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* "$RUN_DIR"/core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 10" -ex "p/x $_siginfo._sifields._sigfault.si_addr" "$RUN_DIR/build_host/main" "$CORE" 2>/dev/null | grep -v "^$\|^\[New LWP\|Thread debugging\|Using host\|Core was generated\|^warning:" | tr '\n' '|' | cut -c1-1000; else echo "no core"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) fps=$(grep -o "[0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk '{print $1}' || true) reg=$(grep -o "\"status\": \"[a-z]*\"" "$RUN_DIR/build_host/generated_spu/inventory.json" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-120)"
             pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
@@ -586,6 +586,31 @@ jobs:
             pushes=${pushes:-0}; fulls=${fulls:-0}
             [ "$NEWBINS" = "$BINS" ] && break
           done
+          # D46: CI has no GPU, so the raster-ON boot cannot be the acceptance
+          # number. Run 51568804566 proved the coupling: ~3 fps with the Vulkan
+          # backend on lavapipe, [stutter] "frame 955 took 322 ms ... 135 draws
+          # in 1.6 ms of walker" -- 1.6 ms of emulator work in a 322 ms frame --
+          # while the same loop on a device (last_run_err-7.txt) ran 17 windows
+          # at 60.0 fps with vb/flip=5113/5111. The frame-clock thread is both
+          # the rasteriser and the writer of the RSX fence labels the guest
+          # blocks on, so software raster is charged to the game.
+          #
+          # Keep the raster-ON numbers (they are the regression signal for the
+          # walker), then re-boot the SAME final binary with PS3_NO_RASTER=1,
+          # which skips only rsx_backend_present(): frames are still counted,
+          # the FIFO is still drained, the guest still flips. Every gate below
+          # then judges a rate the emulator owns, not a rate llvmpipe owns.
+          BOOTLOG_R="$BOOTLOG"
+          echo "::notice::fpsraster windows=$(grep -c "\[frametime\]" "$BOOTLOG_R" 2>/dev/null || true) last=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG_R" 2>/dev/null | tail -1 | awk "{print \$1}") hb=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG_R" 2>/dev/null | tail -1 | cut -d= -f2) -- host raster ON (lavapipe: not a device rate)"
+          STAGE=boot-guest
+          BOOTLOG="$RUN_DIR/logs/game-boot-guest.log"
+          rcg=0
+          sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
+          timeout 600 env PS3_NO_RASTER=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
+          echo "::notice::guestboot rc=$rcg lines=$(wc -l < "$BOOTLOG") mode=$(grep -c "PS3_NO_RASTER=1: presents skip" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk "{print \$1}")"
+          if [ "${rcg:-1}" != "0" ] && [ "${rcg:-1}" != "124" ]; then
+            fail "guest-side boot exited rc=$rcg (see game-boot-guest.log)" "$BOOTLOG"
+          fi
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
