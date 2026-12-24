@@ -173,3 +173,17 @@ install тұр. Краштың өзі HEAD-те түзетілген — дәл�
 расталады. Егер sha дұрыс болса да `WAIT_SIGNAL` қайталанса, ол нақты
 `touched build`-тегі bug және лог `wake: parked=/bound=` жолдарымен үш
 мүмкіндіктің бірін атайды.
+
+## D45 — нақты қалдық bug: LFQueuePush `used == 0` gate-і (2026-12-13)
+
+D44-те анықталғандай, 2026-12-24 логтары ескі install-дікі. Бірақ release
+run-ның (51396024983) өз census-і Linux boot-тың да **0.65 sustained fps**-ке
+дейін құлайтынын көрсетті (`ebusy=492|stallflag=111`,
+`delivered vb/flip=29283/313`). Себебі мен түзету `DECISIONS.md` → D45;
+overlay тобы: `FAILCLOSED13_FILE_OVERLAYS` (base = FAILCLOSED10 шығысы
+`07cb70cf...`, patched = `2988243a...`), тест:
+`test_failclosed13_queue_push_notifies_every_push`.
+
+**Нақты күй:** build `074fa82`(D44) + D45 коммиті; CI run
+`fps_sustained=` аннотациясымен тексеріледі. Ол <10 болса APK шықпайды —
+яғни «ойын қосылмаған APK» жіберілмейді.

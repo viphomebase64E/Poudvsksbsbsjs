@@ -759,3 +759,43 @@ num=2 re-park) → **екінші рет те оянды (D32 latch екінші
 Тексеру: FAILCLOSED7 тізбегі жаңа clone-ға толық қайта қолданылды (хэштер дәл:
 cellSpurs `eee91108b7ad` → `fe8684940689`), gcc -fsyntax-only таза,
 pytest 106/106 (жаңа регресс-тест: chain-link + presence/event-жазбалар).
+
+## D45 (2026-12-13): LFQueuePush ӘР push-та consumer-ды хабарлайды (FAILCLOSED13)
+
+**Дерек (бұған дейінгі release, run 51396024983, Linux host boot):**
+`census ... LQpush=2837|stallflag=111|ebusy=492|frames=1|fps=35.2` және
+құйрықта `[flip] hb ... delivered vb/flip=29283/313`. 29283 vblank —
+эмуляцияланған ~61 Hz-де ~480 s; 313 flip = **0.65 кадр/с**. Яғни ойын бір
+терезе рендерлеп (`fps=35.2` содан), сосын аштықтан тұрып қалды. EBUSY=492 —
+producer queue толық деп AGAIN қайтарды, consumer-де жұмыс тұр.
+
+**Себебі (кодта, гипотеза емес):** D24 хабарламасы `if (used == 0)` шартымен
+жабылған — тек бос→толтыр ауысуында жіберіледі. Ал ойынның task циклі
+парктау алдында POLL (SPURS taskset syscall 3) сұрайды, біздің runtime ол
+сұраққа «успех, күтіп тұрған жоқ» деп жауап береді
+(`spu_channels.c`: *«YIELD(1)/POLL(3)/RECV_WKL_FLAG(4): report success and
+resume»*, `gpr[3] = 0`). Сондықтан reader бір ғана pass-тан кейін WAIT_SIGNAL-ға
+парадтайды; кезекте элемент қалып тұрғанда келген push `used != 0` көріп,
+ешкімді хабарламайды, consumer оянбайды.
+
+**Неге әр push қауіпсіз:** хабарлаудың екі жағы да идемпотент —
+`spu_taskset_signal_parked_obj_any()` парктауышты оятады, парктауыш жоқ болса
+**бір** бит лatch-тайды (`/* SPURS signals are latched, not queued */`), ал
+`spu_workload_signal_queue_consumers()` reader-дың өз `signalled` битін
+қояды. Қайталану жұмысты екі рет бермейді: consumer членді өз
+GETLLAR/PUTLLC циклімен алады. Лог `PS3_LOG_FIRST(wake_n, 40)`-пен шектелген
+(FAILCLOSED12 сабағы: шектеусіз stderr boot-ты аш қылды (1.89M жол)).
+
+**Гейт түзетілді:** `[frametime]`-тің SOҢҒЫ терезесі ғана емес, бүкіл run
+бойынша sustained өлшемі қосылды — `sustained = delivered * 61 / vb`
+(аннотация `fps_sustained=`), <10 болса boot FAIL. Бұрын stall-gate
+`frames == 0`-ді ғана қарағандықтан, `frames=1` + `fps=35.2` жолымен
+тұрып қалған boot өтіп кеткен еді.
+
+**Тексерілді (локалды, құрылғысыз):** таза 7c346c0a ағашына бүкіл chain
+(`tools/hle_overlays.py --target android-runtime`) → rc=0, финал
+`libs/spurs/cellSpurs.c` = `2988243ac45e...` (жарияланған patched_sha256-мен
+бірдей); `gcc -fsyntax-only` өткізді; `pytest tools/test_tools.py` →
+**107 passed**; workflow YAML parse + блоктың `bash -n` өтті; формула нақты
+жолда: vb=29283/delivered=313 → 0.65 (ұсталады), vb=29283/delivered=14400 →
+30.0 (өтеді), жол жоқ → NA (өткізіледі).

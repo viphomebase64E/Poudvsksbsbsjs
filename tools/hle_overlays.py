@@ -4085,6 +4085,21 @@ FAILCLOSED12_FILE_OVERLAYS = (
 )
 
 
+FAILCLOSED13_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/spurs/cellSpurs.c",
+        base_sha256="07cb70cfd9195697dcc93451716b772a9339718d2cb21b932c7a5af12a582e58",
+        patched_sha256="2988243ac45edc57fbaf707743149d829b919de8ee746a910845ac289e6f26f8",
+        replacements=(
+            (
+            '    if (used == 0) {\n        extern int spu_taskset_signal_parked_obj_any(uint32_t);\n        extern int spu_workload_signal_queue_consumers(uint32_t);\n        int w = spu_taskset_signal_parked_obj_any(q);\n        int b = spu_workload_signal_queue_consumers(q);\n        /* D32: always log this. The empty->non-empty wake fires once per drain\n         * cycle and is the only link between the PPU producer and the SPU\n         * consumer; if this line is missing from a log the consumer never\n         * learned about the job. D33: also signal the bound reader through the\n         * guest signal bit -- run #8\'s push logged no parked wake although the\n         * reader sat in WAIT_SIGNAL, and the bit is the wait\'s own predicate,\n         * so this delivery cannot be lost to park/run timing. */\n        fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X empty->non-empty wake: "\n                "parked=%d bound=%d%s\\n", q, w, b,\n                (w || b) ? "" : " (latched for the next WAIT_SIGNAL)");\n    }\n',
+            '    /* D24/D45: notify the SPU consumer parked on this queue -- on EVERY push,\n     * not only on the empty->non-empty transition. On real firmware the attach\n     * registers this notification and a push delivers it; without it the\n     * descriptor sits in the ring while the consumer sleeps in WAIT_SIGNAL\n     * (the Contrast boot stall).\n     *\n     * D45 (run 51396024983 -- the released build, so this is a live bug and not\n     * the older install): the boot still crawled. Its census reads\n     * `ebusy=492|stallflag=111` with `[flip] hb ... delivered vb/flip=29283/313`\n     * at the tail: 29283 vblanks is ~480 s at the emulated 61 Hz, and 313\n     * flips over that span is ~0.65 frames/s -- the game rendered one early\n     * window (the gate\'s `fps=35.2`) and then starved. The `used == 0` gate is\n     * the reason. The title\'s task loop calls POLL (SPURS taskset syscall 3)\n     * before it waits, and this runtime answers every non-WAIT_SIGNAL syscall\n     * with "success, nothing pending" (spu_channels.c: "YIELD(1)/POLL(3)/\n     * RECV_WKL_FLAG(4): report success and resume"), so the reader parks after\n     * a single pass. A push that lands while the ring still holds an element\n     * then saw used != 0, notified nobody, and left its descriptor queued: the\n     * producer kept returning AGAIN (the 492 EBUSYs) and the consumer never\n     * learned there was work. Both halves of the notification are idempotent\n     * -- signal_parked_obj_any() wakes whoever is parked on the queue EA and\n     * otherwise latches exactly one bit for the next park (SPURS signals are\n     * latched, not queued), and signal_queue_consumers() sets the bound\n     * reader\'s own `signalled` bit -- so pushing per notify cannot deliver the\n     * same job twice; the consumer still drains the ring with its own\n     * GETLLAR/PUTLLC loop. The log is capped: FAILCLOSED12 learned that\n     * uncapped per-event stderr starves the boot. */\n    {\n        extern int spu_taskset_signal_parked_obj_any(uint32_t);\n        extern int spu_workload_signal_queue_consumers(uint32_t);\n        int w = spu_taskset_signal_parked_obj_any(q);\n        int b = spu_workload_signal_queue_consumers(q);\n        /* D32 kept: this line is the only evidence the producer->consumer link\n         * fired; if it is missing from a log the consumer never learned. */\n        static int wake_n = 0;\n        if (PS3_LOG_FIRST(wake_n, 40))\n            fprintf(stderr, "[cellSpurs] LFQueuePush q=0x%08X push wake: "\n                    "used=%d parked=%d bound=%d%s\\n", q, used, w, b,\n                    (w || b) ? "" : " (latched for the next WAIT_SIGNAL)");\n    }\n',
+            ),
+        ),
+    ),
+)
+
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4811,6 +4826,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED10_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED11_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED12_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED13_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4848,7 +4864,8 @@ def main() -> int:
                             *FAILCLOSED9_FILE_OVERLAYS,
                             *FAILCLOSED10_FILE_OVERLAYS,
                             *FAILCLOSED11_FILE_OVERLAYS,
-                            *FAILCLOSED12_FILE_OVERLAYS):
+                            *FAILCLOSED12_FILE_OVERLAYS,
+                            *FAILCLOSED13_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a

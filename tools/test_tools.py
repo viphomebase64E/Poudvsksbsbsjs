@@ -2381,3 +2381,39 @@ def test_failclosed7_queue_presence_chain_links_and_delivers_events():
     assert "presence" in joined and "front_before" in joined
     for old, new in f7.replacements:
         assert old and new and old != new
+
+
+def test_failclosed13_queue_push_notifies_every_push():
+    """D45 (FAILCLOSED13): an LFQueue push must notify the SPU consumer on
+    EVERY push, not only on the empty->non-empty transition.
+
+    The released build still starved: run 51396024983's census reports
+    `ebusy=492|stallflag=111` and its tail `[flip] hb ... delivered
+    vb/flip=29283/313` -- 29283 vblanks is ~480 s of the emulated 61 Hz, so
+    only ~0.65 frames/s reached the screen after the first window (the gate's
+    `fps=35.2` came from that window). Cause: the title's task loop asks POLL
+    (SPURS taskset syscall 3) before it waits, and this runtime answers
+    "success, nothing pending" (spu_channels.c), so the reader parks after a
+    single pass; a push landing while the ring still holds an element saw
+    `used != 0` and notified nobody, leaving its descriptor queued while the
+    producer returned AGAIN. Both notification halves are idempotent --
+    signal_parked_obj_any() otherwise latches exactly one bit, and
+    signal_queue_consumers() sets the reader's own guest bit -- so per-push
+    notification cannot duplicate a job.
+    """
+    import hle_overlays
+    f10 = [o for o in hle_overlays.FAILCLOSED10_FILE_OVERLAYS
+           if o.path == "libs/spurs/cellSpurs.c"][0]
+    f13 = [o for o in hle_overlays.FAILCLOSED13_FILE_OVERLAYS
+           if o.path == "libs/spurs/cellSpurs.c"][0]
+    assert f13.base_sha256 == f10.patched_sha256
+    assert re.fullmatch(r"[0-9a-f]{64}", f13.patched_sha256)
+    assert f13.patched_sha256 != f13.base_sha256
+    old, new = f13.replacements[0]
+    assert "if (used == 0) {" in old           # the gate that lost the wakeups
+    assert "if (used == 0) {" not in new       # is gone
+    assert "spu_taskset_signal_parked_obj_any(q);" in new
+    assert "spu_workload_signal_queue_consumers(q);" in new
+    assert "PS3_LOG_FIRST(wake_n, 40)" in new  # capped: FAILCLOSED12's lesson
+    assert "push wake" in new
+    assert new.count("int w = spu_taskset_signal_parked_obj_any(q);") == 1

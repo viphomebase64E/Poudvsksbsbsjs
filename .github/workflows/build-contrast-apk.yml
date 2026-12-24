@@ -648,6 +648,20 @@ jobs:
           if ! awk -v f="$FPS" 'BEGIN{exit !(f>=30)}'; then
             fail "boot renders at $FPS fps -- acceptance needs 30 (frames=$FRAMES)" "$BOOTLOG"
           fi
+          # D45: sustained throughput. `fps` above is the LAST [frametime]
+          # window, so a boot that renders one good window and then starves
+          # still passed: run 51396024983 logged fps=35.2 with frames=1 while
+          # its tail carried `delivered vb/flip=29283/313` -- 313 flips across
+          # 29283 vblanks (~480 s of the emulated 61 Hz), i.e. 0.65 frames/s.
+          # The vblank/flip counters are the only whole-run measure in the log,
+          # so gate on them: sustained = delivered * 61 / vb.
+          FL=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -d= -f2)
+          VB=${FL%/*}; DELIV=${FL#*/}
+          SUST=$(awk -v vb="$VB" -v d="$DELIV" 'BEGIN{ if (vb+0 > 0 && d+0 >= 0) printf "%.2f", d*61.0/vb; else print "NA" }')
+          echo "::notice::fps_sustained=$SUST vb=$VB delivered=$DELIV (needs >=10; 30 fps = 0.49 of vblank)"
+          if [ "$SUST" != "NA" ] && ! awk -v s="$SUST" 'BEGIN{exit !(s>=10)}'; then
+            fail "boot holds only $SUST sustained fps across the run (vb=$VB delivered=$DELIV) -- the render loop stalls" "$BOOTLOG"
+          fi
           echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
 
