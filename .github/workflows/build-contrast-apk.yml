@@ -666,6 +666,17 @@ jobs:
           if [ "$RATIO" != "NA" ] && ! awk -v r="$RATIO" 'BEGIN{exit !(r>=0.10)}'; then
             fail "boot delivered only $DELIV flips across $VB vblanks (ratio $RATIO) -- the render loop stalls instead of running" "$BOOTLOG"
           fi
+          # D45 measurement: run #9 concluded the reader wakes but its own
+          # predicate stays empty. Contrast creates BOTH queues dir=3 (ANY2ANY),
+          # and for dir==3 the push publishes claim/completed at +0x08/+0x0E while
+          # `used` comes from +0x00/+0x04 (D36) -- so the decisive question is
+          # whether those published halfwords ADVANCE across pushes. The D37 line
+          # dump already prints them; surface its first and last samples plus the
+          # wake counters, because the boot log itself cannot be read from here
+          # (the artifact host is outside the sandbox egress).
+          PL_FIRST=$(grep -F "LFQueuePush q=" "$BOOTLOG" 2>/dev/null | grep -F " line " | head -2 | tr '\n' '~' | SAN || true)
+          PL_LAST=$(grep -F "LFQueuePush q=" "$BOOTLOG" 2>/dev/null | grep -F " line " | tail -2 | tr '\n' '~' | SAN || true)
+          echo "::notice::pushline|first=${PL_FIRST}|last=${PL_LAST}|wakelogs=$(grep -c -F "push wake" "$BOOTLOG" 2>/dev/null || true)|oldwake=$(grep -c -F "empty->non-empty wake" "$BOOTLOG" 2>/dev/null || true)|spursfull=$(grep -c -F "LFQueuePush FULL" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
 
