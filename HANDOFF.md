@@ -192,4 +192,7 @@ overlay тобы: `FAILCLOSED13_FILE_OVERLAYS` (base = FAILCLOSED10 шығысы
 
 Boot-гейт енді `game-boot-guest.log` (PS3_NO_RASTER=1) бойынша шешеді; CI-де GPU
 жок екені дәлелденген (`1.6 ms of walker` in a `322 ms` frame vs device 60.0 fps).
-Коммиттер: `200d098` (fix) → `6be41a9`/`81daa37`/`649f397`/`da3d0d9` → D46.
+Коммиттер: `200d098` → `da3d0d9` → `c8040fe`/`11bdd6e4` (D46).
+**Өлшенген:** guest-side **36.1 fps** (`PS3_NO_RASTER=1`), CI 3 fps = lavapipe.
+**Қалдық bug:** `flagEA=0x010E5180` pattern 0x0001 — SPU workload орындалмайды
+(`efset=0`, BLOCKED 12 s). Үш boot: raster-ON (инфо), guest (гейт), force (A/B).

@@ -848,3 +848,28 @@ depth=16 dir=3)` және `q=0x4052AA00 ... depth=12 dir=3`. Ал dir==3 тар�
 
 **Сондай-ақ:** `PS3_POLLTOP=30` алынды — ол әр `sys_timer_usleep`-ке жазба
 қосып, өлшейтін уақытын бұзды (сол run: `frames 89 → 1`, `stallflag 47 → 193`).
+
+
+### D46 өлшемі (run 51630404421, tip 11bdd6e4)
+
+| boot | нәтиже |
+|---|---|
+| raster ON (900 s) | `windows=1 last=35.9 hb=56166/315` |
+| **PS3_NO_RASTER=1 (600 s)** | `mode=1 frames=2 lastfps=36.1` — **30+ дәлелденді** |
+
+`[clock] iters=497 ticks=125 wait=1995ms drain=2ms pres=0ms` — vblank 62.5 Hz,
+FIFO drain 2 ms, present 0 ms (raster өшірулі). Демек эмулятордың guest жағы
+**36 fps** береді; CI-дегі 3 fps — lavapipe-дің бағасы еді (гипотеза расталды).
+
+**Бірақ гейт өтпейді (дұрыс):** 2 терезе ғана — `delivered vb/flip=37030/310`,
+яғни 600 s ішінде 310 flip. Себебі логта ашық жазылған:
+`EventFlagWait BLOCKED tid=12726 11s/12s on pattern 0x0001 (mode=AND,
+bits=0x0000) flagEA=0x010E5180 -- waiting for an SPU workload to
+cellSpursEventFlagSet it`. `cellSpursEventFlagWait` guest жадындағы флагты 2 ms
+сайын оқиды (жалған емес, PUTLLC store-ды көреді) → **-flag-ты жазатын SPU
+workload мүлдем орындалмайды**. `efset=0` (`EventFlagSet#` бір рет те шақырылмаған).
+
+Келесі run-ға қосылған өлшеу: `stallmap` (қай flagEA-лар, ең ұзақ күту, `queue N
+FULL` бойынша EBUSY үлестірімі, `q=N receive RETURNED` — `PS3_EVT_RECV=all`), және
+`SPURS_EF_FORCE=1` A/B boot (тек дәлел: жалған флаг қосылса ойын алға жылжиды ма;
+APK-да бұл қосулы ЕМЕС, тест бекітеді).

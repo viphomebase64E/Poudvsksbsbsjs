@@ -2441,9 +2441,17 @@ def test_no_raster_is_diagnostic_only_and_default_off():
 
     wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text()
     boots = [l for l in wf.splitlines() if "xvfb-run -a" in l and "build_host/main" in l]
-    assert len(boots) == 3, f"expected raster boots + one guest boot, got {len(boots)}"
-    guest = [l for l in boots if "PS3_NO_RASTER=1" in l]
-    assert len(guest) == 1, "exactly one boot may skip the raster, and it must be the judged one"
+    assert len(boots) == 4, f"2 raster boots + judged guest boot + A/B, got {len(boots)}"
+    skip = [l for l in boots if "PS3_NO_RASTER=1" in l]
+    assert len(skip) == 2, "only the guest-side measurement boots may skip the raster"
+    judged = [l for l in skip if "SPURS_EF_FORCE" not in l]
+    assert len(judged) == 1, "the judged boot must be the raster-skipped one that forces nothing"
+    assert 'BOOTLOG="$RUN_DIR/logs/game-boot-guest.log"' in wf, \
+        "the judged boot's log must be the guest-side one the gates read"
+    forced = [l for l in skip if "SPURS_EF_FORCE" in l]
+    assert len(forced) == 1, "the fake-flag boot must be a single A/B probe"
+    assert 'FLOG="$RUN_DIR/logs/game-boot-force.log"' in wf, \
+        "the A/B probe must write its own log, never the judged one"
     assert all("PS3_POLLTOP" not in l for l in boots), \
         "PS3_POLLTOP instruments every guest usleep and perturbed the timing it measured"
     # every [frametime] count in the workflow must be an escaped literal, not a

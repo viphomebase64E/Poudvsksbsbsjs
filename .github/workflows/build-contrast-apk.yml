@@ -479,6 +479,7 @@ jobs:
           # never registered and the boot stalled on an EventFlagWait no
           # workload ever Set.
           EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
+          echo "EBOOT_ELF=$EBOOT_ELF" >> "$GITHUB_ENV"
           SPU_INPUTS="$EBOOT_ELF"
           shopt -s nullglob
           for f in "$PPU_DIR"/../source/*.prx "$PPU_DIR"/../source/*.bin; do
@@ -593,7 +594,7 @@ jobs:
           BOOTLOG="$RUN_DIR/logs/game-boot-guest.log"
           rcg=0
           sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
-          timeout 600 env PS3_NO_RASTER=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
+          timeout 600 env PS3_NO_RASTER=1 PS3_EVT_RECV=all SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
           echo "::notice::guestboot rc=$rcg lines=$(wc -l < "$BOOTLOG") mode=$(grep -c "PS3_NO_RASTER=1: presents skip" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk "{print \$1}")"
           if [ "${rcg:-1}" != "0" ] && [ "${rcg:-1}" != "124" ]; then
             fail "guest-side boot exited rc=$rcg (see game-boot-guest.log)" "$BOOTLOG"
@@ -696,6 +697,25 @@ jobs:
           echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
 
+      - name: "D46 diag: қалған deadlock-ты атайды"
+        if: always()
+        run: |
+          set -u -o pipefail
+          LOG="$RUN_DIR/logs/game-boot-guest.log"
+          [ -f "$LOG" ] || { echo "no guest log"; exit 0; }
+          SA() { tr -d '\r' | tr '\n' '|' | cut -c1-560; }
+          # Which event flags are waited on, how long, and which LV2 queues
+          # overflow -- the numbers that name the workload that never runs.
+          echo "::notice::stallmap|flags=$(grep -o "flagEA=0x[0-9A-F]*" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ebusyq=$(grep -o "queue [0-9]* FULL" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|worst_wait=$(grep -o "EventFlagWait BLOCKED tid=[0-9]* [0-9]*s" "$LOG" 2>/dev/null | awk '{print $4}' | tr -d 's' | sort -n | tail -1)s|recvq=$(grep -o "q=[0-9]* receive RETURNED" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)"
+          # A/B ONLY, never shipped: cellSpurs.c prints this as a FAKE. If
+          # forcing the flag makes the title advance (flips, usercmd, menu
+          # draws), then that one workload is the last blocker; if nothing
+          # changes, the stall is further downstream and this fix would have
+          # been a lie.
+          FLOG="$RUN_DIR/logs/game-boot-force.log"
+          timeout 300 env PS3_NO_RASTER=1 SPURS_EF_FORCE=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$FLOG" 2>&1; frc=$?
+          echo "::notice::forceboot rc=$frc frames=$(grep -c "\[frametime\]" "$FLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$FLOG" 2>/dev/null | tail -1 | awk '{print $1}') flips=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$FLOG" 2>/dev/null | tail -1 | cut -d= -f2) usercmd=$(grep -c usercmd "$FLOG" 2>/dev/null || true) fakes=$(grep -c "SPURS_EF_FORCE" "$FLOG" 2>/dev/null || true) lines=$(wc -l < "$FLOG")"
+
       - name: Boot logs (оқу үшін artifact)
         if: always()
         uses: actions/upload-artifact@v7
@@ -703,6 +723,8 @@ jobs:
           name: contrast-boot-logs-${{ github.run_id }}
           path: |
             ${{ env.RUN_DIR }}/logs/game-boot.log
+            ${{ env.RUN_DIR }}/logs/game-boot-guest.log
+            ${{ env.RUN_DIR }}/logs/game-boot-force.log
             ${{ env.RUN_DIR }}/logs/host-build.log
             ${{ env.RUN_DIR }}/logs/host-cmake.log
             ${{ env.RUN_DIR }}/logs/sdl3.log
