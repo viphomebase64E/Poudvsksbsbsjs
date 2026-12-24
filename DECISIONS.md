@@ -873,3 +873,26 @@ workload мүлдем орындалмайды**. `efset=0` (`EventFlagSet#` б�
 FULL` бойынша EBUSY үлестірімі, `q=N receive RETURNED` — `PS3_EVT_RECV=all`), және
 `SPURS_EF_FORCE=1` A/B boot (тек дәлел: жалған флаг қосылса ойын алға жылжиды ма;
 APK-да бұл қосулы ЕМЕС, тест бекітеді).
+
+
+### D47 — қалдық deadlock аталды (run 51648420601, tip cdb2802)
+
+`stallmap`: `flags= 136 flagEA=0x010E5180 | 41 flagEA=0x01053E80` ·
+`ebusyq= 492 queue 5 FULL` · `worst_wait=575s` ·
+`recvq= 32 q=3 receive|31 q=8 receive|**1 q=5 receive**`.
+
+Яғни: **барлық EBUSY — queue 5**, ал оны бір ғана рет оқыған; PPU thread
+`flagEA=0x010E5180`-ты **575 секунд** күтеді; `EventFlagSet#` — **нөл**.
+Guest-side жылдамдық расталды: `guestboot ... mode=1 frames=2 lastfps=34.9`
+(30+ ✓), бірақ осы circular wait артынан тоқтайды.
+
+**Диагноз:** queue 5 — SPU-ға кететін жұмыс/completion порты; оныңconsumer-і
+SPURS event-flag wait-те блокталған, сондықтан queue толады, ал SPU workload
+орындалмайды → флаг ешқашан жазылмайды. Бұл D45-тегі жоғалған хабарлама класының
+LV2 event port жолындағы нұсқасы.
+
+**Келесі өлшеу (env, код өзгеріссіз):** `PS3_EVQSTAT=400` — әр queue бойынша
+`pushed/pending` (pending>0 = біздің receiver оянбайды; pending=0 = өндіруші
+жоқ) және `EVT_PUSHLOG=5` — queue 5-ке кім жіберетіні (`ra=` host caller).
+Аннотация: `evq|stat=...|push5=...|efset=...|wake=...`.
+`pushline`-ді алмастырдым — dir=3 сұрағы D45 run-нда жабылған еді.

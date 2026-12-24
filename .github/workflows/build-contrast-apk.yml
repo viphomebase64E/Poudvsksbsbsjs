@@ -594,7 +594,7 @@ jobs:
           BOOTLOG="$RUN_DIR/logs/game-boot-guest.log"
           rcg=0
           sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
-          timeout 600 env PS3_NO_RASTER=1 PS3_EVT_RECV=all SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
+          timeout 600 env PS3_NO_RASTER=1 PS3_EVT_RECV=all EVT_PUSHLOG=5 PS3_EVQSTAT=400 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
           echo "::notice::guestboot rc=$rcg lines=$(wc -l < "$BOOTLOG") mode=$(grep -c "PS3_NO_RASTER=1: presents skip" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk "{print \$1}")"
           if [ "${rcg:-1}" != "0" ] && [ "${rcg:-1}" != "124" ]; then
             fail "guest-side boot exited rc=$rcg (see game-boot-guest.log)" "$BOOTLOG"
@@ -691,9 +691,12 @@ jobs:
           fi
           # The D37 line dump already prints the dir=3 publish fields (+0x08/+0x0E) and
           # the wake counters; the boot log itself is unreachable from here.
-          PL_FIRST=$(grep -F "LFQueuePush q=" "$BOOTLOG" 2>/dev/null | grep -F " line " | head -2 | tr '\n' '~' | SAN || true)
-          PL_LAST=$(grep -F "LFQueuePush q=" "$BOOTLOG" 2>/dev/null | grep -F " line " | tail -2 | tr '\n' '~' | SAN || true)
-          echo "::notice::pushline|first=${PL_FIRST}|last=${PL_LAST}|wakelogs=$(grep -c -F "push wake" "$BOOTLOG" 2>/dev/null || true)|oldwake=$(grep -c -F "empty->non-empty wake" "$BOOTLOG" 2>/dev/null || true)|spursfull=$(grep -c -F "LFQueuePush FULL" "$BOOTLOG" 2>/dev/null || true)"
+          # D47: the stall is now named -- every EBUSY is queue 5 (492 of them,
+          # 1 receive) while a PPU thread waits 575 s on flagEA=0x010E5180 and no
+          # EventFlagSet# ever runs. PS3_EVQSTAT splits pushed/pending per queue
+          # (pending>0 = our receiver is not waking; pending=0 = nothing produced
+          # the event) and EVT_PUSHLOG=5 prints the host caller feeding queue 5.
+          echo "::notice::evq|stat=$(grep -o "\[evqstat\].*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-300 | SAN || true)|push5=$(grep -m 3 "evt-push\] q=5" "$BOOTLOG" 2>/dev/null | tr '\n' '~' | cut -c1-300 | SAN || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|wake=$(grep -c "push wake" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
 
