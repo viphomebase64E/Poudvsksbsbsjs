@@ -535,7 +535,7 @@ jobs:
           # after ~4 s (ShutdownTaskset, hbn=2).  The guest's threads sit at
           # +10 (patch_thread_nice), so the gap is preserved without root.
           sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
-          timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
+          timeout 900 env PS3_POLLTOP=30 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" \
             > "$BOOTLOG" 2>&1 || rc=$?
           echo "== boot run rc=$rc =="
           tail -n 50 "$BOOTLOG" | cut -c1-200
@@ -578,7 +578,7 @@ jobs:
             BOOTLOG="$RUN_DIR/logs/game-boot2-$ROUNDS.log"
             rc2=0
             sudo -n setcap cap_sys_nice+ep "$RUN_DIR/build_host/main" 2>/dev/null || true
-            timeout 480 env SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rc2=$?
+            timeout 900 env PS3_POLLTOP=30 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rc2=$?
             NEWBINS=$(ls "$RUN_DIR"/spudump/spujob_*.bin 2>/dev/null | wc -l)
             echo "::notice::jobdump|r=$ROUNDS bins=$NEWBINS sha=$(sha256sum "$RUN_DIR"/spudump/*.bin 2>/dev/null | cut -c1-12 | tr '\n' ' ' | cut -c1-90)|boot2rc=$rc2|bt=$(if [ "$rc2" = "139" ]; then CORE=$(ls -t core core.* "$RUN_DIR"/core.* 2>/dev/null | head -1); if [ -n "$CORE" ]; then gdb -batch -ex "set pagination off" -ex "bt 10" -ex "p/x $_siginfo._sifields._sigfault.si_addr" "$RUN_DIR/build_host/main" "$CORE" 2>/dev/null | grep -v "^$\|^\[New LWP\|Thread debugging\|Using host\|Core was generated\|^warning:" | tr '\n' '|' | cut -c1-1000; else echo "no core"; fi; fi)|push=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true) efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true) stall=$(grep -c "EventFlagWait BLOCKED" "$BOOTLOG" 2>/dev/null || true) hit=$(grep -c "dispatch HIT" "$BOOTLOG" 2>/dev/null || true) miss=$(grep -c "dispatch MISS" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) fps=$(grep -o "[0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk '{print $1}' || true) reg=$(grep -o "\"status\": \"[a-z]*\"" "$RUN_DIR/build_host/generated_spu/inventory.json" 2>/dev/null | sort | uniq -c | tr '\n' ' ' | cut -c1-120)"
             pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true)
@@ -648,23 +648,47 @@ jobs:
           if ! awk -v f="$FPS" 'BEGIN{exit !(f>=30)}'; then
             fail "boot renders at $FPS fps -- acceptance needs 30 (frames=$FRAMES)" "$BOOTLOG"
           fi
-          # D45: sustained throughput. `fps` above is the LAST [frametime]
-          # window, so a boot that renders one good window and then starves
-          # still passed: run 51396024983 logged fps=35.2 with frames=1 while
-          # its tail carried `delivered vb/flip=29283/313` -- 313 flips across
-          # 29283 vblanks (~480 s of the emulated 61 Hz), i.e. 0.65 frames/s.
-          # The vblank/flip counters are the only whole-run measure in the log,
-          # so gate on them: sustained = delivered * 61 / vb.
+          # D45 gate, absolute.  The first attempt divided delivered flips by
+          # vblanks and calibrated the threshold on a DEVICE log (err-7 ends at
+          # vb/flip=5113/5111 with [frametime] at 60.0 fps, so 1.0 = one flip per
+          # vblank).  Run 51568804566 disproved using that ratio as THE acceptance
+          # number: it reported vb/flip=5240/1698 = 0.324 while its own
+          # [frametime] windows said 3.0 fps -- on the headless runner the vblank
+          # rate is not 61 Hz, so the denominator is not a clock.  vb/flip remains
+          # as an informational continuity signal (it did expose the old stall:
+          # 313/29283 there, and frames=1 then vs frames=956 after the fix); the
+          # gate is now the game's delivered frame rate over EVERY [frametime]
+          # window, so one lucky window cannot carry a run: at least 10 windows,
+          # and both the median and the last window must reach 30 fps.
           FL=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -d= -f2)
           VB=${FL%/*}; DELIV=${FL#*/}
-          # The ratio is vblank-rate independent and calibrated by a device log:
-          # last_run_err-7.txt ends at vb/flip=5113/5111 (ratio 0.9996) while its
-          # [frametime] windows read 60.0 fps -- so 1.0 = one flip per vblank and
-          # 0.5 = 30 fps. The released run's ratio was 313/29283 = 0.0107.
-          RATIO=$(awk -v vb="$VB" -v d="$DELIV" 'BEGIN{ if (vb+0 > 0) printf "%.4f", d/vb; else print "NA" }')
-          echo "::notice::flipratio=$RATIO vb=$VB delivered=$DELIV (needs >=0.10; 1.0 = 60 fps, 0.5 = 30 fps)"
-          if [ "$RATIO" != "NA" ] && ! awk -v r="$RATIO" 'BEGIN{exit !(r>=0.10)}'; then
-            fail "boot delivered only $DELIV flips across $VB vblanks (ratio $RATIO) -- the render loop stalls instead of running" "$BOOTLOG"
+          FPSSTAT=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{print $1}' | awk '
+            { v[n++] = $1 }
+            END {
+              if (n == 0) { print "windows=0 median=NA last=NA"; exit }
+              for (i = 0; i < n; i++) for (q = i + 1; q < n; q++)
+                if (v[q] < v[i]) { t = v[i]; v[i] = v[q]; v[q] = t }
+              med = (n % 2) ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2
+              printf "windows=%d median=%.2f last=%.2f", n, med, v[n - 1]
+            }')
+          # D45 follow-up: is 3 fps the steady state or a phase?  Run 51568804566
+          # stalled its last windows inside a job/shader phase (frame 955 took
+          # 322 ms with "1 vertex conversions stored", and the RenderingThread's
+          # time was in sys_timer_usleep, while the guest's own pacing sleeps are
+          # 15000 us -- device logs: 3x/2x timer_usleep(15000 us) against 57x of
+          # 30 us polls).  Print the whole window series so a next run answers
+          # whether throughput recovers later, instead of guessing from the tail.
+          FPSERIES=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{printf "%s,", $1}' | sed 's/,$//' | SAN || true)
+          echo "::notice::fpsseries=$FPSERIES"
+          echo "::notice::fpsdist $FPSSTAT vb/flip=$VB/$DELIV (median and last both need >= 30)"
+          NW=$(echo "$FPSSTAT" | sed -n 's/^windows=\([0-9]*\).*/\1/p')
+          MED=$(echo "$FPSSTAT" | sed -n 's/.* median=\([0-9.]*\).*/\1/p')
+          LASTW=$(echo "$FPSSTAT" | sed -n 's/.* last=\([0-9.]*\).*/\1/p')
+          if [ "${NW:-0}" -lt 10 ]; then
+            fail "boot produced only $NW [frametime] windows -- cannot establish a sustained frame rate (needs >= 10)" "$BOOTLOG"
+          fi
+          if ! awk -v m="$MED" -v l="$LASTW" 'BEGIN{exit !(m>=30 && l>=30)}'; then
+            fail "boot renders median $MED / last $LASTW fps over $NW windows -- acceptance needs sustained 30 fps; the [stutter] lines say where the frame time goes" "$BOOTLOG"
           fi
           # D45 measurement: run #9 concluded the reader wakes but its own
           # predicate stays empty. Contrast creates BOTH queues dir=3 (ANY2ANY),
