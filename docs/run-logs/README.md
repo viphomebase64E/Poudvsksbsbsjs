@@ -87,3 +87,49 @@ admit predicate — run #9's conclusion: the ring math said "not empty" but
 re-waits. Then the next step is the presence-byte placement for the *second*
 and later pushes (D34 plants it for the pushed slot; a reader that admits on
 `+0x20` only after the first element never sees the rest).
+
+
+## Run 51568804566 — D45 measured (the fix worked, the target did not)
+
+Same PKG, same `.rap`, boot attempt on tip `200d098` (D45 notification fix).
+The job failed its acceptance gate on purpose; what matters is the delta:
+
+| measure | before D45 (51396024983) | after D45 (51568804566) |
+|---|---|---|
+| boot log lines | 25,758 | 134,198 |
+| `[frametime]` windows | 1 | 89 (guest frame ~956) |
+| last window fps | 35.2 (one lucky window) | 3.0 |
+| `stallflag` (BLOCKED) | 111 | 47 |
+| `delivered vb/flip` | 29283 / 313 | 5240 / 1698 |
+
+The queue notification was a real stall: it removed the hard stop (`frames=1`)
+and the game now runs continuously through ~956 guest frames. It did not reach
+30 fps — the sustained rate is ~2–3.5 fps and the slow windows sit inside a
+job/shader phase:
+
+```
+[stutter-rsx] frame 956 took 359 ms: 0 textures uploaded ... 1 vertex
+              conversions stored ..., 135 draws in 1.6 ms of walker;
+              0 job-chain walks, 0.0 ms, on the render thread
+[stutter]   busy    28 ms  tid 14 RenderingThread ; most time in
+              sys_timer_usleep at 0083B4D0 (295 ms)
+[spurs-job] dispatch HIT fp=0x42E1FC8CEE0BE246 image=333794837 job=0x0105FB80
+[spurs-job] job 0x0105FB80 RETURNED rc=0        (repeats, i.e. lifting works)
+```
+
+So the render thread is not busy: 28 ms of a 322 ms frame is work, the rest is
+waiting in `sys_timer_usleep` while the lifted jobs run. The guest's own pacing
+sleep is 15 ms (device logs `last_run_err-7/8.txt`: 2–3 × `timer_usleep(15000 us)`
+against 57–58 × `timer_usleep(30 us)` polls), which is why this looks like a
+phase rather than the ceiling — unproven, and the next measurement targets it.
+
+## Gate calibration (my error, corrected)
+
+`flipratio = delivered/vb` was calibrated on a DEVICE log where one vblank is one
+60 Hz tick (err-7 ends `vb/flip=5113/5111`, `[frametime] 60.0 fps`). This run
+reported `vb/flip=5240/1698` = 0.324 — a ratio that under that calibration means
+~19.5 fps while the same log said 3.0 fps. On the headless runner the vblank
+counter is not a 61 Hz clock, so the ratio cannot be the acceptance number. The
+gate is now absolute and whole-run: **≥10 `[frametime]` windows, and both the
+median and the last window ≥ 30 fps**; `vb/flip` is kept only as an informational
+continuity signal (it is what exposed the original stall).
