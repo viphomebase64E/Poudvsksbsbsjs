@@ -201,15 +201,65 @@ jobs:
           fi
           PKG_PATH="${PKG_FILES[0]}"; export PKG_PATH
           python3 - <<'PY'
-          import os
-          p = os.environ["PKG_PATH"]
+          import os, shutil, subprocess
+          p = os.environ["PKG_PATH"]; d = os.path.dirname(p)
           size = os.path.getsize(p)
           with open(p, "rb") as f:
-              head = f.read(16)
-          magic_ok = head[:4] == b"\x7fPKG"
-          print(f"::{'notice' if magic_ok else 'error'}::загружено {size} байт; магия PKG: {'да' if magic_ok else 'НЕТ'}")
-          if not magic_ok or size < 0xC0:
+              head = f.read(32)
+              iso = b""; udf = b""
+              if size > 32774:
+                  f.seek(2048 * 16 + 1); iso = f.read(5)          # ISO9660 primary VDS
+              if size > 4100:
+                  for off in (512 * 2, 2048 * 2):                 # UDF anchor: 512- or 2048-byte sectors
+                      f.seek(off); tag = f.read(4)
+                      if tag in (b"BEA0", b"NSR0", b"TEA0"): udf = tag
+          # D48c: a scene release reaches us as an archive or a disc image more often than
+          # as a bare .pkg, and "магия PKG: НЕТ" alone cost a whole 15-minute MEGA download
+          # before it could be diagnosed (run 51773634331: 4417716224 bytes, magic neither
+          # PKG nor a known container was even named). Say what the file IS, and if it is an
+          # archive, take the .pkg out of it here.
+          fmt = ""
+          for magic, name in ((b"\x7fPKG", "PKG"), (b"Rar\x21", "RAR"),
+                              (b"PK\x03\x04", "ZIP"), (b"PK\x05\x06", "ZIP"), (b"7z\xbc\xaf\x27\x1c", "7z"),
+                              (b"\x1f\x8b", "GZIP"), (b"BZh", "BZIP2"), (b"\xfd7zXZ\x00", "XZ")):
+              if head.startswith(magic):
+                  fmt = name; break
+          if not fmt and iso == b"CD001": fmt = "ISO9660"
+          if not fmt and udf in (b"BEA0", b"\x20\x55\x44\x46"): fmt = "UDF"
+          print(f"::notice::файл: size={size} magic={head[:8].hex()} формат={fmt or 'НЕИЗВЕСТЕН'}")
+          if fmt == "PKG":
+              raise SystemExit(0 if size >= 0xC0 else 2)
+          if fmt not in ("RAR", "ZIP", "7z"):
+              print("::error::Это не PKG и не архив с PKG. Нужен сам .pkg Contrast "
+                    "(эталон из config/contrast.json: 899578848 байт, MD5 D9CF42D8E7F824C4730304BA54F095DE).")
               raise SystemExit(2)
+          tools = [t for t in ("7zz", "7z", "7za", "bsdtar", "unrar") if shutil.which(t)]
+          print(f"::notice::архив {fmt}: пробую распаковать; инструменты={tools}")
+          out = os.path.join(d, "unpacked"); os.makedirs(out, exist_ok=True)
+          for t in tools:
+              if t == "bsdtar":
+                  cmd = [t, "-xf", p, "-C", out]
+              elif t == "unrar":
+                  cmd = [t, "x", "-y", p, out + "/"]
+              else:
+                  cmd = [t, "x", "-y", f"-o{out}", p, "*.pkg", "*.PKG"]
+              r = subprocess.run(cmd, capture_output=True, text=True)
+              pkgs = [os.path.join(w, fn) for w, _, fs in os.walk(out) for fn in fs
+                      if fn.lower().endswith(".pkg")]
+              print(f"::notice::{t}: rc={r.returncode} pkg_внутри={len(pkgs)}")
+              if not pkgs:
+                  continue
+              pkgs.sort(key=os.path.getsize, reverse=True)
+              if len(pkgs) > 1:
+                  print(f"::notice::внутри {len(pkgs)} pkg; беру самый большой ({os.path.getsize(pkgs[0])} байт)")
+              if os.path.getsize(pkgs[0]) < 0xC0:
+                  print("::error::pkg внутри архива слишком мал"); raise SystemExit(2)
+              os.remove(p)
+              shutil.move(pkgs[0], p)
+              print(f"::notice::распаковано: {size} байт архива -> {os.path.getsize(p)} байт PKG")
+              raise SystemExit(0)
+          print("::error::архив не распадался или PKG внутри не найден (многотомный? с паролем?) — нужен сам .pkg")
+          raise SystemExit(2)
           PY
           if [ -n "$CONTRAST_RAP_URL" ]; then
             curl -fL --retry 3 --retry-delay 5 --silent --show-error \
