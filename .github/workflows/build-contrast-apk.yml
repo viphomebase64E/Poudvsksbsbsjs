@@ -709,7 +709,7 @@ jobs:
           SA() { tr -d '\r' | tr '\n' '|' | cut -c1-560; }
           # Which event flags are waited on, how long, and which LV2 queues
           # overflow -- the numbers that name the workload that never runs.
-          echo "::notice::stallmap|flags=$(grep -o "flagEA=0x[0-9A-F]*" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ebusyq=$(grep -o "queue [0-9]* FULL" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|worst_wait=$(grep -o "EventFlagWait BLOCKED tid=[0-9]* [0-9]*s" "$LOG" 2>/dev/null | awk '{print $4}' | tr -d 's' | sort -n | tail -1)s|recvq=$(grep -o "q=[0-9]* receive RETURNED" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)"
+          echo "::notice::stallmap|flags=$(grep -o "flagEA=0x[0-9A-F]*" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ebusyq=$(grep -o "queue [0-9]* FULL" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|worst_wait=$(grep -o "EventFlagWait BLOCKED tid=[0-9]* [0-9]*s" "$LOG" 2>/dev/null | awk '{print $4}' | tr -d 's' | sort -n | tail -1)s|recvq=$(grep -o "q=[0-9]* receive RETURNED" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ue3oom=$(grep -c "^OOM " "$LOG" 2>/dev/null || true)|memfail=$(grep -c "ENOMEM: window exhausted" "$LOG" 2>/dev/null || true)|reserv=$(grep -c "RESERVATION window" "$LOG" 2>/dev/null || true)|big=$(grep -o "allocate(size=0x5[0-9A-F]*" "$LOG" 2>/dev/null | head -2 | tr '\n' '~' | SA)"
           # A/B ONLY, never shipped: cellSpurs.c prints this as a FAKE. If
           # forcing the flag makes the title advance (flips, usercmd, menu
           # draws), then that one workload is the last blocker; if nothing

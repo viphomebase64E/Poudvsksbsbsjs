@@ -2458,3 +2458,41 @@ def test_no_raster_is_diagnostic_only_and_default_off():
     # character class: grep -c "[frametime]" matches any line with those letters
     bad = [l for l in wf.splitlines() if 'grep -c "[frametime]"' in l]
     assert not bad, f"unescaped [frametime] grep counts noise: {bad[:1]}"
+
+
+def test_failclosed14_oversized_reservation_window():
+    """D48: a title's big address-space reservation must not be refused.
+
+    Contrast's own OOM print ended the game on build 728b04f
+    (last_run_out-10.txt:109 `OOM 1342177200 ...`, preceded by
+    `[sys_memory] allocate(size=0x50000000) -> ENOMEM`).  1280 MB cannot fit the
+    existing pools, so the overlay adds a reservation window -- and it must stay
+    an EXCEPTION: ordinary allocations keep the old windows, and the new one must
+    stay below the guest thread stacks (sp=0xD001AF10 in the same log).
+    """
+    from hle_overlays import FAILCLOSED14_FILE_OVERLAYS, pre_fc14_groups
+    ovl = [o for o in FAILCLOSED14_FILE_OVERLAYS if o.path == "runtime/syscalls/sys_memory.c"]
+    assert len(ovl) == 1
+    o = ovl[0]
+    assert o.base_sha256 != o.patched_sha256
+
+    joined_old = "".join(old for old, _ in o.replacements)
+    joined_new = "".join(new for _, new in o.replacements)
+    # the fatal path is what gets a second chance
+    assert "-> ENOMEM: window exhausted" in joined_old
+    assert "goto reserved;" in joined_new
+    assert "#define SYS_MEM_RESERVE_BASE 0x80000000u" in joined_new
+    assert "#define SYS_MEM_RESERVE_END  0xD0000000u" in joined_new
+    # addresses handed out there must still read as user memory (syscall 14)
+    assert "(addr >= SYS_MEM_RESERVE_BASE && addr < sys_mem_reserve_end());" in joined_new
+    # the pool bump is untouched: the reservation has its own pointer
+    assert "static uint32_t g_sys_mem_reserve_ptr = 0;" in joined_new
+    assert "g_sys_mem_bump_ptr = SYS_MEM_RESERVE_BASE" not in joined_new
+    # env-tunable ceiling, guarded against inversion
+    assert 'getenv("SYS_MEM_RESERVE_END")' in joined_new
+    assert "if (s_rsv_end <= SYS_MEM_RESERVE_BASE)" in joined_new
+
+    # base must be the pristine file: no earlier group may touch it, or the
+    # chain (one-way by construction) would fail closed at the wrong hash.
+    for group in pre_fc14_groups():
+        assert all(x.path != o.path for x in group), f"{o.path} touched twice"

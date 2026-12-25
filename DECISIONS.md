@@ -896,3 +896,49 @@ LV2 event port жолындағы нұсқасы.
 жоқ) және `EVT_PUSHLOG=5` — queue 5-ке кім жіберетіні (`ra=` host caller).
 Аннотация: `evq|stat=...|push5=...|efset=...|wake=...`.
 `pushline`-ді алмастырдым — dir=3 сұрағы D45 run-нда жабылған еді.
+
+
+## D48 (2026-12-25): «краш» = ойынның өз OOM-ы, себебі — 1280 MB резерв ENOMEM
+
+**Лог тізбегі (build `728b04f`, last_run_out-10.txt / last_run_err-10.txt):**
+```
+err:314 [sys_memory] primary window exhausted at 0x4E640000 -- continuing in 0x70000000..0x80000000
+err:315 [sys_memory] allocate(size=0x50000000) -> ENOMEM: window exhausted
+err:316 [sys_memory] allocate(size=0x50010000) -> ENOMEM: window exhausted
+out:109 OOM 1342177200 1310719.875000 1279.999878     ← ойынның өз басып шығаруы
+out:    [cellSpurs] ShutdownTaskset() / JoinTaskset() / ... sys_process_exit(code=0)
+```
+`0x50000000` = 1280 MiB = UE3 `FMallocBinned::SIZE_VIRTUALMEMORY` (1280*1024*1024).
+`1342177200` = 1280 MiB − 80 → сол санның өзі ✓. Бұл D21-дегі 589 MiB OOM-мен
+бір клас (сол кезде себебі — дешифрланбаған EDAT; енді ол жоқ, ал сұраныс — резерв).
+
+**Неге сыймайды:** төменгі 2 ГБ-та кесінділер: image+TLS (~0x00890000–0x11xxxxxx),
+RSX `0x20000000`, raw-SPU `0x30000000`, негізгі pool `0x40000000..0x50000000`,
+sys_vm, overflow `0x70000000..0x80000000`. 1.25 GB үздіксіз тесік қалмайды.
+
+**Түзету (FAILCLOSED14, `runtime/syscalls/sys_memory.c`):** ENOMEM-ге дейін
+**резерв терезесін** (`0x80000000..0xD0000000`, stack-тардан төмен: логта
+`sp=0xD001AF10`) сынап көреді; өз bump-指针і (`g_sys_mem_reserve_ptr`), кәдімгі
+pool-ге тиіспейді; `sys_memory_in_user_windows()` де ұлғайтылды (syscall 14
+сол адресін user memory деп жауабері). Бұл — **адрес кеңістігі, RAM емес**:
+POSIX `vm_commit()` жазық 4 GB VM-ге mprotect қана жасайды, беттер бірінші
+тиікенде келеді (ppu_loader.cpp demand-commit). `SYS_MEM_RESERVE_END=<hex>` —
+A/B түйме.
+
+**Мұқият болу:** signed-pointer салыстыру қаупі — сондықтан терезе тек
+**бұрын ENOMEM болатын** сұраныстарға ғана қолданылады (кәдімгі бөлшектер ескі
+терезелерде). Егер ойын резервті босатып қайта алса, `sys_mem_reuse` жолы
+`memset(vm_to_host(r), 0, size)` жасайды — 1.25 GB нуллау = 1.25 GB RSS; бұл
+қайта-сұраныс логта байқалса, жедел шешім керек (мақсатты ескерту).
+
+**Валидация:** base `787dfccf…` (таза tarball; басқа ешбір overlay осы файлға
+тиіспейді — тест бекітеді) → patched `62a0b4d6…`; толық тізбек таза tarball-да
+rc=0 + hash сәйкес; idempotent қайта-қолдану «already at post-patch state»;
+`gcc -fsyntax-only` rc=0; `pytest` 109 passed.
+
+**Qalған құрылғы bug-тары (әдейі осы run-ға қоспадым — бір өзгеріс, бір нәтиже):**
+`[rsx engine/vulkan] no memory type with properties 0xe among types 0x3`
+(Mali-де HOST_CACHED|HOST_COHERENT бірге жоқ → type іздеу жеңілдетілуі керек);
+`[spu-evt] SPURS user event on unbound port 1 dropped`; `[mfc] REJECTED malformed
+transfer ... size=17121604`; `FORTIFY: pthread_mutex_lock ... destroyed mutex` ×5
+(teardown-та, exit-тен кейін).

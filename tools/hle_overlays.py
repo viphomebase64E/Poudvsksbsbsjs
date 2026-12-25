@@ -4100,6 +4100,62 @@ FAILCLOSED13_FILE_OVERLAYS = (
 )
 
 
+# ---------------------------------------------------------------------------
+# FAILCLOSED14 / D48: Contrast (UE3) dies at boot on its own OOM print.
+# The device log of build 728b04f shows sys_memory_allocate asked for 0x50000000
+# (1280 MB, UE3 FMallocBinned SIZE_VIRTUALMEMORY) and refused -> ShutdownTaskset +
+# sys_process_exit. The guest cannot fit that reservation in the low 2 GB, so an
+# oversized request now gets its own address-space window (0x80000000..0xD0000000,
+# below the thread stacks) backed by the flat VM's demand-commit pages. Ordinary
+# allocations keep the existing pools untouched. Evidence + reasoning: DECISIONS.md
+# D48; every literal below is the verified pair (gcc -fsyntax-only clean).
+# ---------------------------------------------------------------------------
+
+FAILCLOSED14_FILE_OVERLAYS = (
+    FileOverlay(
+        path="runtime/syscalls/sys_memory.c",
+        base_sha256="787dfccff4340b42480fa78cedf9b72d5c3956b993ce27c3ec183dcbe826a082",
+        patched_sha256="62a0b4d6339108db9d3e70fb6abbef2a740cc080202914d7b5d7e7b7c8396eac",
+        replacements=(
+            ('static uint32_t sys_mem_overflow_end(void)\n{\n    static uint32_t s_ovf_end = 0;\n    if (!s_ovf_end) { const char* e = getenv("SYS_MEM_OVERFLOW_END");\n                      s_ovf_end = e ? (uint32_t)strtoul(e, 0, 16) : SYS_MEM_OVERFLOW_END; }\n    return s_ovf_end;\n}\n',
+'static uint32_t sys_mem_overflow_end(void)\n{\n    static uint32_t s_ovf_end = 0;\n    if (!s_ovf_end) { const char* e = getenv("SYS_MEM_OVERFLOW_END");\n                      s_ovf_end = e ? (uint32_t)strtoul(e, 0, 16) : SYS_MEM_OVERFLOW_END; }\n    return s_ovf_end;\n}\n\n/* D48: a request that fits NEITHER pool above is not a normal allocation -- it\n * is a title reserving address space for its own allocator, and refusing it is\n * fatal. Contrast (UE3\'s FMallocBinned, SIZE_VIRTUALMEMORY) asks for exactly\n * 1280 MB, and the device log of build 728b04f (last_run_err-10.txt:314-316 with\n * last_run_out-10.txt:109) ends the game over it:\n *\n *   [sys_memory] primary window exhausted at 0x4E640000 -- continuing in\n *                0x70000000..0x80000000\n *   [sys_memory] allocate(size=0x50000000) -> ENOMEM: window exhausted\n *   [sys_memory] allocate(size=0x50010000) -> ENOMEM: window exhausted\n *   OOM 1342177200 1310719.875000 1279.999878      <- printed by the GAME\n *   [cellSpurs] ShutdownTaskset() / JoinTaskset() / ... sys_process_exit(code=0)\n *\n * 0x50000000 cannot be served below 0x80000000: with the loaded image, RSX at\n * 0x20000000, the raw-SPU window at 0x30000000, the pools at 0x40000000 and\n * 0x70000000 and sys_vm in between, no 1.25 GB hole exists there. So oversized\n * requests get their own window, 0x80000000..0xD0000000, ending below the guest\n * thread stacks (the same log has sp=0xD001AF10). The signed-compare caveat that\n * keeps ORDINARY allocations under 0x80000000 still applies to everything the\n * normal pools can serve -- only an allocation that would otherwise die lands up\n * here, and UE3 uses this range as a base plus offsets, not as a signed pointer.\n *\n * It is address space, not memory: POSIX vm_commit() is an mprotect over the\n * flat 4 GB VM (runtime/memory/vm.h) and pages arrive on first touch through\n * ppu_loader.cpp\'s demand-commit handler, so the host does not pay 1.25 GB up\n * front. SYS_MEM_RESERVE_END moves the ceiling for an A/B run. */\n#define SYS_MEM_RESERVE_BASE 0x80000000u\n#define SYS_MEM_RESERVE_END  0xD0000000u\n\nstatic uint32_t sys_mem_reserve_end(void)\n{\n    static uint32_t s_rsv_end = 0;\n    if (!s_rsv_end) { const char* e = getenv("SYS_MEM_RESERVE_END");\n                      s_rsv_end = e ? (uint32_t)strtoul(e, 0, 16) : SYS_MEM_RESERVE_END; }\n    if (s_rsv_end <= SYS_MEM_RESERVE_BASE) s_rsv_end = SYS_MEM_RESERVE_END;   /* never inverted */\n    return s_rsv_end;\n}\n\n/* Bump pointer for the reservation window; kept separate so an oversized\n * reservation can never eat the ordinary pool a title still needs. */\nstatic uint32_t g_sys_mem_reserve_ptr = 0;\n',
+            ),
+            ('    return (addr >= SYS_MEM_ALLOC_BASE && addr < SYS_MEM_ALLOC_END) ||\n           (addr >= SYS_MEM_OVERFLOW_BASE && addr < sys_mem_overflow_end());',
+'    return (addr >= SYS_MEM_ALLOC_BASE && addr < SYS_MEM_ALLOC_END) ||\n           (addr >= SYS_MEM_OVERFLOW_BASE && addr < sys_mem_overflow_end()) ||\n           (addr >= SYS_MEM_RESERVE_BASE && addr < sys_mem_reserve_end());',
+            ),
+            ('    if (g_sys_mem_bump_ptr + size > (g_sys_mem_bump_ptr >= SYS_MEM_OVERFLOW_BASE\n                                     ? sys_mem_overflow_end() : SYS_MEM_ALLOC_END)) {\n        bump_unlock();\n        fprintf(stderr, "[sys_memory] allocate(size=0x%X) -> ENOMEM: window exhausted (bump 0x%08X)\\n",\n                size, g_sys_mem_bump_ptr);\n        return (int64_t)(int32_t)CELL_ENOMEM;\n    }\n',
+'    if (g_sys_mem_bump_ptr + size > (g_sys_mem_bump_ptr >= SYS_MEM_OVERFLOW_BASE\n                                     ? sys_mem_overflow_end() : SYS_MEM_ALLOC_END)) {\n        /* The pools are full for THIS request. Before dying, try the reservation\n         * window; it exists precisely for a title\'s one large address-space grab\n         * (D48), and a title that got ENOMEM here has already quit. */\n        if (g_sys_mem_reserve_ptr == 0)\n            g_sys_mem_reserve_ptr = SYS_MEM_RESERVE_BASE;\n        g_sys_mem_reserve_ptr = VM_ALIGN_UP(g_sys_mem_reserve_ptr, alignment);\n        if (size <= sys_mem_reserve_end() - g_sys_mem_reserve_ptr &&\n            g_sys_mem_reserve_ptr + size > g_sys_mem_reserve_ptr) {\n            alloc_addr = g_sys_mem_reserve_ptr;\n            g_sys_mem_reserve_ptr += size;\n            fprintf(stderr, "[sys_memory] allocate(size=0x%X) -> 0x%08X in the RESERVATION window "\n                            "0x%08X..0x%08X (both pools exhausted; live=%u MB)\\n",\n                    size, alloc_addr, SYS_MEM_RESERVE_BASE, sys_mem_reserve_end(),\n                    s_total_allocated >> 20);\n            goto reserved;\n        }\n        bump_unlock();\n        fprintf(stderr, "[sys_memory] allocate(size=0x%X) -> ENOMEM: window exhausted (bump 0x%08X)\\n",\n                size, g_sys_mem_bump_ptr);\n        return (int64_t)(int32_t)CELL_ENOMEM;\n    }\n\n    alloc_addr = g_sys_mem_bump_ptr;\n    g_sys_mem_bump_ptr += size;\nreserved:\n',
+            ),
+            ('    uint32_t alloc_addr = g_sys_mem_bump_ptr;\n    g_sys_mem_bump_ptr += size;\n    if (ct) ct->used_size += size;',
+'    if (ct) ct->used_size += size;',
+            ),
+            ('    bump_lock();\n    sys_mem_container_info* ct = cid ? &g_sys_mem_containers[cid - 1] : NULL;\n',
+'    bump_lock();\n    sys_mem_container_info* ct = cid ? &g_sys_mem_containers[cid - 1] : NULL;\n    uint32_t alloc_addr = 0;   /* set by the bump path or by reserved: below */\n',
+            ),
+        ),
+    ),
+)
+
+# Exported for tools/test_tools.py.  Resolved lazily by NAME because some of
+# these groups are defined further down this file, and the D48 base hash is only
+# meaningful if no other group writes the same path (the chain is one-way).
+PRE_FC14_GROUP_NAMES = (
+    "SDK_ANDROID_FILE_OVERLAYS", "RUNTIME_FILE_OVERLAYS",
+    "RUNTIME_COMPAT_FILE_OVERLAYS", "SPU_LIFTER_FILE_OVERLAYS",
+    "HLE_RUNTIME_FILE_OVERLAYS", "FAILCLOSED_FILE_OVERLAYS",
+    "FAILCLOSED2_FILE_OVERLAYS", "FAILCLOSED3_FILE_OVERLAYS",
+    "FAILCLOSED4_FILE_OVERLAYS", "FAILCLOSED5_FILE_OVERLAYS",
+    "FAILCLOSED6_FILE_OVERLAYS", "FAILCLOSED7_FILE_OVERLAYS",
+    "FAILCLOSED8_FILE_OVERLAYS", "FAILCLOSED9_FILE_OVERLAYS",
+    "FAILCLOSED10_FILE_OVERLAYS", "FAILCLOSED11_FILE_OVERLAYS",
+    "FAILCLOSED12_FILE_OVERLAYS", "FAILCLOSED13_FILE_OVERLAYS",
+)
+
+
+def pre_fc14_groups():
+    return [globals()[name] for name in PRE_FC14_GROUP_NAMES]
+
+
 def _apply_file_overlays(root: Path, overlays: Iterable[FileOverlay]) -> tuple[str, ...]:
     """Apply a set of guarded edits, validating all inputs before writing any."""
     overlays = tuple(overlays)
@@ -4827,6 +4883,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED11_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED12_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED13_FILE_OVERLAYS)
+    _apply_file_overlays(root, FAILCLOSED14_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4865,7 +4922,8 @@ def main() -> int:
                             *FAILCLOSED10_FILE_OVERLAYS,
                             *FAILCLOSED11_FILE_OVERLAYS,
                             *FAILCLOSED12_FILE_OVERLAYS,
-                            *FAILCLOSED13_FILE_OVERLAYS):
+                            *FAILCLOSED13_FILE_OVERLAYS,
+                            *FAILCLOSED14_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a
