@@ -2496,3 +2496,54 @@ def test_failclosed14_oversized_reservation_window():
     # chain (one-way by construction) would fail closed at the wrong hash.
     for group in pre_fc14_groups():
         assert all(x.path != o.path for x in group), f"{o.path} touched twice"
+
+
+def test_device_fps_gates_the_real_device_logs(tmp_path):
+    """D50: the >=30 fps acceptance bar is executed on the device log, not on a
+    GPU-less runner. Both fixtures are the user's own logs, and they must land on
+    opposite sides of the rule -- that is what makes the rule checkable."""
+    from device_fps import analyze, verdict
+    root = Path(__file__).resolve().parents[1] / "docs" / "run-logs"
+
+    working = analyze([root / "last_run_err-7.txt"])
+    assert working["windows"] >= 10
+    assert working["median"] >= 30 and working["last"] >= 30
+    assert working["oom"] == 0 and working["enomem"] == 0 and working["process_exit"] == []
+    assert working["edat_refused"] == 0 and working["edat_ok"] >= 1
+    assert verdict(working, 10, 30.0) == []
+
+    crashing = analyze([root / "last_run_err-10.txt", root / "last_run_out-10.txt"])
+    assert crashing["oom"] >= 1                      # `OOM 1342177200 ...` (1280 MB)
+    assert crashing["enomem"] >= 1                   # sys_memory refused 0x50000000
+    assert crashing["process_exit"] and crashing["process_exit"][0] == 0
+    assert crashing["windows"] < 10                  # it never established a rate
+    problems = " | ".join(verdict(crashing, 10, 30.0))
+    for needle in ("OOM", "ENOMEM", "exited by itself"):
+        assert needle in problems, problems
+    # the crash is NOT the D21 EDAT family: no EDAT was even opened before it died
+    assert crashing["drm_checks"] == 0 and crashing["edat_refused"] == 0
+
+
+def test_boot_gate_bars_fatal_signatures_not_host_fps():
+    """D50: the runner cannot judge an absolute rate (measured 5.3..92.8 fps for
+    near-identical code, and the deepest boot was the slowest), so the boot step
+    must bar the fatal signatures instead -- and must never re-introduce a bare
+    "needs 30" failure that would reject a deeper, correct boot."""
+    import yaml
+    repo = Path(__file__).resolve().parents[1]
+    data = yaml.safe_load((repo / ".github" / "workflows" / "build-contrast-apk.yml")
+                          .read_text(encoding="utf-8"))
+    step = [s for s in data["jobs"]["apk"]["steps"] if "guestboot" in str(s.get("run", ""))]
+    assert len(step) == 1
+    run = step[0]["run"]
+    assert 'grep -qF "OOM "' in run
+    assert 'grep -qF "ENOMEM: window exhausted"' in run
+    assert 'grep -qF "sys_process_exit"' in run
+    assert 'refus' in run and r'\[edat\]' in run  # grep -qiE with escaped brackets
+    assert "boot wedged" in run                       # chronological stall detector
+    assert "acceptance needs 30 (frames=" not in run  # the old host-fps bar is gone
+    assert 'device_fps.py' in run                     # the bar's new home is named
+    # and "last" must be the chronological window, not the sorted maximum
+    assert 'printf "windows=%d median=%.2f best=%.2f"' in run
+    assert 'LASTW="$FPS"' in run
+    assert len(run) <= 21000

@@ -1,0 +1,488 @@
+[build] libmain.so from commit 728b04f
+[D21] RIF key loaded for the EDAT layer: /storage/emulated/0/Android/data/kz.inurasi.contrastt/files/exdata/UP4133-NPUB31364_00-CONTRASTGAME0001.rifkey
+[android] files /storage/emulated/0/Android/data/kz.inurasi.contrastt/files
+[ppu] PT_TLS template vaddr=0x00FB4DC8 filesz=0x26C memsz=0x26C
+[ppu] primary thread priority 2000
+[ppu] loaded 2 PT_LOAD segments, entry OPD 0x00FB2498
+[stdio] stdout/stderr buffered (64 KB each), flushed every 50 ms (PS3_STDIO_UNBUFFERED=1: unbuffered)
+[ppu] TLS image 0x10F00000 (r13/TP=0x10F07000)
+[ppu] argv[0] @0x0FEFFFC0 = "/dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN"
+[ppu] argc=1 argv=0x0FEFFFA0
+[ppu] run: code 0x00892A90, toc 0x00FBB4A0, sp 0x0FEFFF20
+[GSTACK:hle#0 tid=1 nid=0x744680A2] sp=0x0FEFFE10 cia=0x00000000 lr=0x00892BF0 r3=0x00000001 r4=0x00FB4DC8 r5=0x0000026C r28=0x0FEFFFA0 r29=0x00100000 r31=0x00000001 r30=0x00000000 r13=0x10F07000 tid=1
+      r0 : 00892AB0 0FEFFE10 00FBB4A0 00000001 00FB4DC8 0000026C 0000026C 00000001
+      r8 : 00FB4DC8 0000026C 0000026C 00FD3B38 00100000 10F07000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 0FEFFFB0 0FEFFFA0 0FEFFFA0 00100000 00000000 00000001
+      rawstk: 00000000 0FEFFEB0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=1 nid=0x744680A2] chain: func_00892AAC+0x4
+[GSTACK:hle#0 tid=1 nid=0x744680A2] sp=0x0FEFFE10: func_00892AAC+0x4
+[crt] sys_initialize_tls: block 0x0E000000, r13=0x0E007000 (seg 0xFB4DC8+620, mem 620)
+[rsx engine/vulkan] device: Mali-G57 (Vulkan 1.3.225)
+[rsx engine/vulkan] no BC texture compression: BC1-3 textures decoded to RGBA8
+[rsx engine/vulkan] pipeline cache: /storage/emulated/0/Android/data/kz.inurasi.contrastt/files/cache/spirv/vkpipelines.5045-2425421840-171966464.bin (0 bytes seed)
+[rsx engine/vulkan] shared memory: vertex buffers in the PC's memory, staging in the PC's memory
+[rsx engine/vulkan] no memory type with properties 0xe among types 0x3; the device has: 0:0x7(heap 0) 1:0xb(heap 0) 2:0x11(heap 0)
+[SYS] sys_ppu_thread_create tid=2 name="PendingAsync" entry=0x00FB0998 arg=0x0 stack=0x10000 prio=1000 flags=0x1
+[THREAD 2] host thread started, entry=0x00FB0998 hosttid=19297
+[GSTACK:hle#0 tid=2 nid=0x9D98AFA0] sp=0xD0010F60 cia=0x00FB0998 lr=0x00841F48 r3=0x00000000 r4=0x00FB05E8 r5=0x00000000 r28=0x00000000 r29=0x00000000 r31=0x00000000 r30=0x00000000 r13=0x10F08000 tid=2
+      r0 : 00000000 D0010F60 00FBB4A0 00000000 00FB05E8 00000000 00000000 00000000
+      r8 : 00000000 00000000 00000000 00000000 00000000 10F08000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      rawstk: 00000000 D0010FD0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=2 nid=0x9D98AFA0] chain:
+[GSTACK:hle#0 tid=2 nid=0x9D98AFA0] sp=0xD0010F60:
+[WAIT] t=2708581071462us timer_usleep(15000 us) lr=0x00841F5C cia=0x00FB0998
+[HLE] _cellGcmInitBody(ctx_out=0x010C43E8, cmdSize=0x2FF000, ioSize=0x300000, ioAddr=0x40000000)
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[cellGcmSys] GetLabelAddress(0xFE) -> 0x20010FE0
+[cellGcmSys] GetLabelAddress(0xFF) -> 0x20010FF0
+[cellGcmSys] GetLabelAddress(0xFC) -> 0x20010FC0
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[WAIT] t=2708581084985us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581085097us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581085190us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581085323us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581085418us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581085523us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581085618us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581086653us timer_usleep(15000 us) lr=0x00841F7C cia=0x00FB0998
+[WAIT] t=2708581087322us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581087429us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581087521us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581087612us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581087703us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581087792us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581087881us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088054us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088171us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088295us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088393us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088485us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088600us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088706us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088799us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088889us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581088979us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581089333us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581089642us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581089757us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581089875us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581089985us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090125us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090223us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090315us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090405us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090494us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090584us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090673us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090763us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090852us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581090941us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091030us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091119us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091209us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091298us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091387us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091476us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091566us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091655us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091744us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091833us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581091922us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092018us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092145us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092261us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092370us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092478us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092587us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092704us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2708581092815us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[rsx engine/vulkan] swap chain 1528x672, pre-rot 0 (surface transform 2) -- the compositor rotates
+[rsx engine] register-file draw engine up (1280x720)
+[rsx engine] guest rebuild: no /storage/emulated/0/Android/data/kz.inurasi.contrastt/files/cache/guest/guest_programs.bin
+[RSX vulkan] windowed (1280x720), register-file draw engine, vsync 1, internal resolution x0.50 (640x360)
+[rsx] Vulkan backend init OK -- window open
+[flip] hb status=0 tick=0 req=0 direct=0 prepared=-1 delivered vb/flip=0/0 fifo q/r/c=0/0/0 get=00000000 put=00000088 drained=00000000
+[wait] ctrl put/get/ref=00000088/00000000/00000000 ctx=00000000 beg/end/cur=00000000/00000000/00000000 a2o@E70000=00680069 win1AC=00000000/00000000/00000000/00000000
+[wait] win: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[wait] tail: 00040050 00000000 00041D6C 00000FF0 00041D70 00040000 00040064 00000FF0 00040068 00000004 00040050 00000001
+[wait] refq h/t=0/0 pub=0 ref=00000000
+[wait] decoded:
+[RSX] first back-end release @off 0xFF0 val 0x00000001
+[RSX] label write @0x20010FF0 = 0x00000001 (sync fence, raw 0x00010000)
+[RSX] label write @0x20010FF0 = 0x00000002 (sync fence, raw 0x00020000)
+[RSX] label write @0x20010FF0 = 0x00000003 (sync fence, raw 0x00030000)
+[refq] drained fence 0x0 at getoff=00000058
+[RSX] label write @0x20010FF0 = 0x00000004 (sync fence, raw 0x00040000)
+[refq] drained fence 0x1 at getoff=00000080
+[refpub] #1 wrote 0x00000000 -> readback 0x00000000
+[refpub] #2 wrote 0x00000001 -> readback 0x00000001
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[rsx engine] surface 0:0x00000000 1280x720 fmt 3
+[rsx engine/vulkan] pipeline cache saved (8012 bytes, 4 new)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (1 so far)
+[RSX] label write @0x20010FF0 = 0x00000005 (sync fence, raw 0x00050000)
+[refq] drained fence 0x2 at getoff=000000A8
+[refpub] #3 wrote 0x00000002 -> readback 0x00000002
+[SYS] sys_ppu_thread_create tid=3 name="FlipPump" entry=0x00FB02F8 arg=0x0 stack=0x4000 prio=1000 flags=0x1
+[THREAD 3] host thread started, entry=0x00FB02F8 hosttid=19298
+[GSTACK:hle#0 tid=3 nid=0x0B4B62D5] sp=0xD0015EA0 cia=0x00FB02F8 lr=0x00828544 r3=0x0F800000 r4=0x00000000 r5=0x40351F10 r28=0x00840000 r29=0x004A0000 r31=0x403AFCE0 r30=0x00000000 r13=0x10F09000 tid=3
+      r0 : 00828414 D0015EA0 00FBB4A0 0F800000 00000000 40351F10 40351EC0 400001B4
+      r8 : 400001AC 00041800 400001BC 400001C4 00000000 10F09000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 010C0000 00840000 004A0000 00000000 403AFCE0
+      rawstk: 00000000 D0015F50 00000000 00000000 00000000 00828414 00000000 00000000 00000000 00000000 00000000 00000000 00000000 D0015F50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=3 nid=0x0B4B62D5] chain: func_008286E0+0x48
+[GSTACK:hle#0 tid=3 nid=0x0B4B62D5] sp=0xD0015EA0: func_00828374+0xA0 func_008286E0+0x48
+[rsx engine] surface 0:0x004A0000 1280x720 fmt 3
+[flipword] 1 FIFO flip words decoded
+[rsx engine] host presents ignored from now on: this title flips through its FIFO
+[sys_rsx] gcm ISR queue id=1 published at driver_info+0x12D0
+[usercmd] #1 arg=0x00000000 handlers=0x86 qid=1
+[RSX] label write @0x20010FF0 = 0x00000006 (sync fence, raw 0x00060000)
+[SEMA-REL] get=0x000001F8 off=0xFE0 val=0x000000FF
+[RSX] label write @0x20010FF0 = 0x00000007 (sync fence, raw 0x00070000)
+[gcm-user] cmd=0x00000000 delivered to handler (#0)
+[SPU] initialize(nspu=6, nrawspu=0)
+[evt] queue_create -> id=2 key=0x0 size=127
+[evt] port_create -> id=1 type=1 name=0xFFFFFFFF0000DEAD
+[evt] port_connect(port=1 -> queue=2)
+[evt] port_connect_local(port=1 -> q=2)
+[SYS] sys_ppu_thread_create tid=4 name="_SPU_printf_server" entry=0x00FB3338 arg=0x0 stack=0x4000 prio=1999 flags=0x1
+[THREAD 4] host thread started, entry=0x00FB3338 hosttid=19299
+[argdump] arg[0]=0x403AED00 -> 00000000 00000000 00000000 00000000 00000020 00000010 00000000 403AED81 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[argdump] arg[3]=0x00FD0000 -> 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000097 000000A0 00000089 0000005B
+[descblk] v10+1344=0x00FCFFC0 (a1[141]@+0x20, a1[140]@+0x24):
+  +00: 00000000 00000000 00000000 00000000
+  +10: 00000000 00000000 00000000 00000000
+  +20: 00000000 00000000 00000000 00000000
+  +30: 00000000 00000000 00000000 00000000
+[a1obj] a1=0x0FEFF14C  a1+0x230(dsp0)=0x0FEFF37C val=0x00FBB4A0  a1+0x234(dsp1)=0x0FEFF380 val=0x00000000
+[task-args] taskset=0x403AD380 task=0 arg={403AED00 00000000 00000000 00FD0000}
+[task-args]   @403AED00: 00000000 00000000 00000000 00000000 00000020 00000010 00000000 403AED81 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[spu_workload] signal task 0 (taskset 0x403AD380)
+[spu_workload] dispatch HIT (async) fp=0x1EFB80DDECBB048F args=0x40350E80 image=418550864 (#1)
+[ctxbuf cand 0x00000817 +0xCC0]: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[ctxbuf cand 0x010DECC0 +0xCC0]: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[taskset] built SpursTasksetContext image=418550864 taskset=0x403AD380 task=0 (#1)
+[taskset] run image=418550864 r3=403AED00 00000000 00000000 00FD0000 r4=00000000 00000000 00000000 01081500
+[spu] SPURS taskset syscall num=2 (raw=0x2 args=0x000027C4) image=418550864 link/r0=0x09580 wobj@2FDC=0x403AED05
+[spu] syscall num=2 LS[0x2FD0]=00000000 00000000 00000000 403AED05 img=418550864
+[evt] queue_create -> id=3 key=0x0 size=1
+[evt] port_create -> id=2 type=1 name=0x0
+[evt] port_connect(port=2 -> queue=3)
+[evt] port_connect_local(port=2 -> q=3)
+[SYS] sys_ppu_thread_create tid=5 name="PoolThread" entry=0x00FB0750 arg=0x40302550 stack=0x8000 prio=2000 flags=0x1
+[THREAD 5] host thread started, entry=0x00FB0750 hosttid=19310
+[GSTACK:hle#0 tid=5 nid=0x350D454E] sp=0xD0023ED0 cia=0x00FB0750 lr=0x00844E08 r3=0xD0023F40 r4=0x00000000 r5=0x00000000 r28=0x00000000 r29=0x00000000 r31=0x40302550 r30=0x00000000 r13=0x10F0B000 tid=5
+      r0 : 0083F2FC D0023ED0 00FBB4A0 D0023F40 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00000000 00000000 00000000 10F0B000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 40302550
+      rawstk: 00000000 D0023F50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=5 nid=0x350D454E] chain: func_0083F2D4+0x28
+[GSTACK:hle#0 tid=5 nid=0x350D454E] sp=0xD0023ED0: func_0083F2D4+0x28
+[rsx engine] surface 0:0x00840000 1280x720 fmt 3
+[flipword] 2 FIFO flip words decoded
+[argdump] arg[0]=0x403D8700 -> 00000000 00000000 00000000 00000000 00000020 0000000C 00000000 403D8781 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[argdump] arg[1]=0x01053FD4 -> 4E505542 33313336 34000000 00000000 00000000 00000000 0C000000 0C000000 00000000 58585858 00010000 00010000 0000FFB7 00200000 00000005 04444104
+[argdump] arg[3]=0x403AF1B0 -> 00F805E0 46494F53 6D646961 00000000 46494F53 6D757478 00F41770 FFFFFFFF 00000000 00000000 00000012 00000000 00000000 00000000 00000000 00000000
+[descblk] v10+1344=0x403AF170 (a1[141]@+0x20, a1[140]@+0x24):
+  +00: 000008A6 00000000 010DAED8 FFFFFFFF
+  +10: 000000A6 000008A7 00000000 010DAF80
+  +20: FFFFFFFF 000000A7 000008A8 00000000
+  +30: 010DB028 FFFFFFFF 000000A8 00000443
+[a1obj] a1=0x0FEFD18C  a1+0x230(dsp0)=0x0FEFD3BC val=0x00FBB4A0  a1+0x234(dsp1)=0x0FEFD3C0 val=0x00000000
+[task-args] taskset=0x403D6D80 task=0 arg={403D8700 01053FD4 00000000 403AF1B0}
+[task-args]   @403D8700: 00000000 00000000 00000000 00000000 00000020 0000000C 00000000 403D8781 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[task-args]   @01053F80: FFB2A100 FF13197E 00E78540 00000000 00000000 00000000 00000012 00000000 00000000 00000000 00E78540 00000000 00000000 00000000 00000012 00000000
+[spu_workload] signal task 0 (taskset 0x403D6D80)
+[spu_workload] dispatch HIT (async) fp=0x1EFB80DDECBB048F args=0x403D5D80 image=418550864 (#2)
+[taskset] built SpursTasksetContext image=418550864 taskset=0x403D6D80 task=0 (#2)
+[taskset] run image=418550864 r3=403D8700 01053FD4 00000000 403AF1B0 r4=00000000 00000000 00000000 01081500
+[spu] SPURS taskset syscall num=2 (raw=0x2 args=0x000027C4) image=418550864 link/r0=0x09580 wobj@2FDC=0x403D8705
+[spu] syscall num=2 LS[0x2FD0]=00000000 00000000 00000000 403D8705 img=418550864
+[hitch] frame 3: 53.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[usercmd] #2 arg=0x00010001 handlers=0x86 qid=1
+[RSX] label write @0x20010FF0 = 0x00000008 (sync fence, raw 0x00080000)
+[SEMA-REL] get=0x00000360 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00010001 delivered to handler (#1)
+[SYS] sys_ppu_thread_create tid=6 name="fios mediathread 2" entry=0x00FB26F8 arg=0x40354240 stack=0x8000 prio=99 flags=0x1
+[THREAD 6] host thread started, entry=0x00FB26F8 hosttid=19312
+[GSTACK:hle#0 tid=6 nid=0x2A6D9D51] sp=0xD002CDB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354208 r4=0x00000000 r5=0x00000000 r28=0x403541F8 r29=0x403AF778 r31=0x40354120 r30=0x403AF5F0 r13=0x10F0C000 tid=6
+      r0 : 403AF788 D002CDB0 00FBB4A0 40354208 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00E735D0 403AF788 00000000 10F0C000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 403541F8 403AF778 403AF5F0 40354120
+      rawstk: 00000000 D002CE50 00000000 00000000 00000000 D002CE50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=6 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#0 tid=6 nid=0x2A6D9D51] sp=0xD002CDB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[SYS] sys_ppu_thread_create tid=7 name="fios mediathread 3" entry=0x00FB26F8 arg=0x40354280 stack=0x8000 prio=99 flags=0x1
+[THREAD 7] host thread started, entry=0x00FB26F8 hosttid=19313
+[GSTACK:hle#0 tid=7 nid=0x2A6D9D51] sp=0xD0035DB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354220 r4=0x00000000 r5=0x00000000 r28=0x40354210 r29=0x403AF778 r31=0x40354168 r30=0x403AF5F0 r13=0x10F0D000 tid=7
+      r0 : 403AF788 D0035DB0 00FBB4A0 40354220 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00E735D0 403AF788 00000000 10F0D000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 40354210 403AF778 403AF5F0 40354168
+      rawstk: 00000000 D0035E50 00000000 00000000 00000000 D0035E50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=7 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#0 tid=7 nid=0x2A6D9D51] sp=0xD0035DB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[SYS] sys_ppu_thread_create tid=8 name="fios mediathread 4" entry=0x00FB26F8 arg=0x403542C0 stack=0x8000 prio=99 flags=0x1
+[THREAD 8] host thread started, entry=0x00FB26F8 hosttid=19314
+[GSTACK:hle#0 tid=8 nid=0x2A6D9D51] sp=0xD003EDB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354238 r4=0x00000000 r5=0x00000000 r28=0x40354228 r29=0x403AF778 r31=0x403541B0 r30=0x403AF5F0 r13=0x10F0E000 tid=8
+      r0 : 403AF788 D003EDB0 00FBB4A0 40354238 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00E735D0 403AF788 00000000 10F0E000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 40354228 403AF778 403AF5F0 403541B0
+      rawstk: 00000000 D003EE50 00000000 00000000 00000000 D003EE50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=8 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[rsx engine] surface 0:0x00100000 1280x720 fmt 3
+[flipword] 3 FIFO flip words decoded
+[GSTACK:hle#0 tid=8 nid=0x2A6D9D51] sp=0xD003EDB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[SYS] sys_ppu_thread_create tid=9 name="fios scheduler 1" entry=0x00FB26F8 arg=0x403AF690 stack=0x10000 prio=100 flags=0x1
+[THREAD 9] host thread started, entry=0x00FB26F8 hosttid=19315
+[usercmd] #3 arg=0x00000002 handlers=0x86 qid=1
+[SEMA-REL] get=0x000004C8 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00000002 delivered to handler (#2)
+[fs] open FAIL '/dev_hdd0/game/NPUB31364/USRDIR/INSTALL/___LOCK' -> '/storage/emulated/0/Android/data/kz.inurasi.contrastt/files/hdd0/game/NPUB31364/USRDIR/INSTALL/___LOCK' (flags 0x41: No such file or directory)
+[evt] queue_create -> id=4 key=0x0 size=1
+[evt] port_create -> id=3 type=1 name=0x0
+[evt] port_connect(port=3 -> queue=4)
+[evt] port_connect_local(port=3 -> q=4)
+[sem] create id=1 name='' init=0 max=1 id_out=0x40302734 lr=0x0083FB30
+[SYS] sys_ppu_thread_create tid=10 name="TrophyInfo" entry=0x00FB07E0 arg=0x40302710 stack=0x4000 prio=3000 flags=0x1
+[THREAD 10] host thread started, entry=0x00FB07E0 hosttid=19316
+[WAKE] semaphore_post(sem=1 count=1)
+[flipword] 4 FIFO flip words decoded
+[usercmd] #4 arg=0x00010000 handlers=0x86 qid=1
+[gcm-user] cmd=0x00010000 delivered to handler (#3)
+[SEMA-REL] get=0x00000630 off=0xFE0 val=0x000000FF
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000030 (NULL+0x30) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-call] guest called a NULL function pointer (near lr=0x000178C4, tid=1) r3=00000000 r9=403AF7F8 r10=403AF7F8 r11=404600F8 r12=404600A8
+[GSTACK:nc] sp=0x0FEFF500 cia=0x00000000 lr=0x000178C4 r3=0x00000000 r4=0x00000000 r5=0x00000000 r28=0x40354490 r29=0x0000002F r31=0x0FEFF5F4 r30=0x0FEFF5DC r13=0x0E007000 tid=1
+      r0 : 000178AC 0FEFF500 00FBB4A0 00000000 00000000 00000000 404600A8 40460068
+      r8 : 40460050 403AF7F8 403AF7F8 404600F8 404600A8 0E007000 00FB5B44 010A3F88
+      r16: 010A47A8 00000000 00FB0000 00FB5344 00FB8344 00E10E64 00E10E7C 00E10DEC
+      r24: 00FBD0B4 00FB7B44 40351DA0 00000000 40354490 0000002F 0FEFF5DC 0FEFF5F4
+      rawstk: 00000000 0FEFF860 00000000 010A49D0 00000000 000178AC 00000000 00FBB4A0 00000000 00DCEE8C 00000000 00000000 00000000 00821608 00000000 00E0A8D0 00000000 403544E0 00000000 00E0A7C8 00000000 40460068 00000000 40460050
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:nc] chain: func_000A5840+0xCE8 func_0084E788+0x47C func_008233F8+0xD8 func_00823988+0x68 func_00892B98+0x184 func_00892AAC+0x4
+[GSTACK:nc] sp=0x0FEFF500: func_00017234+0x678 func_00DCEE38+0x54 func_00821570+0x98 func_00E09F30+0x9A0 func_00E09F30+0x898 func_00821624+0x178 func_000283E0+0x48 func_00DCEDA0+0x64 func_00DCEE38+0x54 func_00821570+0x98 func_00DCEE38+0x54 func_002E5AB8+0x176 func_000283E0+0x48 func_000A5840+0xCE8 func_002DFF20+0x13C func_0042FD1C+0x353 func_006D0060+0x5 func_005BFF98+0xAB func_0084040C+0x7C func_00DCED18+0x58 func_000283E0+0x48 func_00821490+0x7C func_00DCED18+0x58 func_00972BB8+0x158 func_0083F61C+0x128 func_00E09F30+0x958 func_0084E788+0x47C func_0002801C+0x2C func_00E09F30+0x34FC func_00137288+0x1490 func_000FFA40+0x5C0 func_008233F8+0xD8 func_000EA39C+0x30 func_000EA5B4+0x28 func_00823988+0x68 func_00010200+0x18 func_00892B98+0x184 func_00892AAC+0x4
+[ppu] bctr to NULL from ? r12(opd)=0x404600A8 opd[0]=0x00000000 (r3=0x00000000 r4=0x00000000 tid=1) -- returning with r3 untouched
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000008 (NULL+0x8) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-call] guest called a NULL function pointer (near lr=0x000178F8, tid=1) r3=00000000 r9=403AF7F8 r10=00000000 r11=404600F8 r12=404600A8
+[ppu] bctr to NULL from ? r12(opd)=0x404600A8 opd[0]=0x00000000 (r3=0x00000000 r4=0x403027F0 tid=1) -- returning with r3 untouched
+[flipword] 5 FIFO flip words decoded
+[hitch] frame 6: 37.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00000798 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00000001 delivered to handler (#4)
+[flipword] 6 FIFO flip words decoded
+[SEMA-REL] get=0x00000900 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00010002 delivered to handler (#5)
+[flipword] 7 FIFO flip words decoded
+[sys_memory] free(0x4E200000) size=0x440000 (live=226 MB, free 4 MB in 1 blocks)
+[SEMA-REL] get=0x00000A68 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00000000 delivered to handler (#6)
+[flipword] 8 FIFO flip words decoded
+[gcm-user] cmd=0x00010001 delivered to handler (#7)
+[SEMA-REL] get=0x00000BD0 off=0xFE0 val=0x000000FF
+[hitch] frame 10: 37.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00000D38 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00000EA0 off=0xFE0 val=0x000000FF
+[sys_memory] primary window exhausted at 0x4E640000 -- continuing in 0x70000000..0x80000000
+[sys_memory] allocate(size=0x50000000) -> ENOMEM: window exhausted (bump 0x70000000)
+[sys_memory] allocate(size=0x50010000) -> ENOMEM: window exhausted (bump 0x70000000)
+[SEMA-REL] get=0x00001008 off=0xFE0 val=0x000000FF
+[hitch] frame 13: 37.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00001170 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000012D8 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001440 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000015A8 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001710 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001878 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000019E0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001B48 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001CB0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001E18 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001F80 off=0xFE0 val=0x000000FF
+[hitch] frame 24: 37.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x000020E8 off=0xFE0 val=0x000000FF
+[hitch] frame 25: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00002250 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000023B8 off=0xFE0 val=0x000000FF
+[hitch] frame 27: 37.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00002520 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002688 off=0xFE0 val=0x000000FF
+[hitch] frame 29: 34.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x000027F0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002958 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002AC0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002C28 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002D90 off=0xFE0 val=0x000000FF
+[hitch] frame 34: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[fifo] orphan FEAD 0xFEAD0200 at io 000001C4 behind get=00002EC8 -- rewinding the walker to it
+[SEMA-REL] get=0x000001F8 off=0xFE0 val=0x000000FF
+[cellGcmSys] SetFlipImmediate(0): not prepared yet (#1, prepared=1)
+[SEMA-REL] get=0x00000360 off=0xFE0 val=0x000000FF
+[cellGcmSys] SetFlipImmediate(1): not prepared yet (#2, prepared=2)
+[SEMA-REL] get=0x000004C8 off=0xFE0 val=0x000000FF
+[cellGcmSys] SetFlipImmediate(2): not prepared yet (#3, prepared=0)
+[SEMA-REL] get=0x00000630 off=0xFE0 val=0x000000FF
+[cellGcmSys] SetFlipImmediate(0): not prepared yet (#4, prepared=1)
+[SEMA-REL] get=0x00000798 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00000900 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00000A68 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00000BD0 off=0xFE0 val=0x000000FF
+[vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, 0.0 sets written, 0.0 queries, 13.0 calls; encode 5.256 ms, submit 0.219 ms, GPU wait 0.021 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.631 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.1 CmdClearColorImage 2.0 CreateBuffer 0.2 CreateImage 0.1 CreateImageView 0.2 GetSemaphoreCounterValue 4.5 WaitSemaphores 0.0 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (61 so far)
+[fifo] orphan FEAD 0xFEAD0200 at io 000001C4 keeps being skipped -- performing its flip out-of-band
+[fifo] orphan FEAD 0xFEAD0201 at io 0000032C behind get=00002EC8 -- rewinding the walker to it
+[flip] hb status=1 tick=90 req=90 direct=0 prepared=2 delivered vb/flip=116/79 fifo q/r/c=0/0/0 get=00002220 put=00003034 drained=40002220
+[wait] ctrl put/get/ref=00003034/00002220/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/40003034 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00000000 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041D6C 00000FF0 00041D70 00480000
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 0004EB00@000020B8 00041D6C@000020C0 00041D70@000020C8 00040064@000020D0 00040068@000020D8 00040064@000020E0 0004006C@000020E8 00041D6C@000020F0 00041D70@000020F8 00041800@00002100 00040A74@00002108 00040A70@00002110 00040194@00002118 0004018C@00002120 000801B4@00002128 00040198@00002134 00180208@0000213C 0004022C@00002158 00100280@00002160 00040220@00002174 000402B8@0000217C 00080200@00002184 00041D88@00002190 00080A00@00002198 00080394@000021A4 00200A20@000021B0 00200A20@000021D4 000808C0@000021F8 00041D94@00002204 00040100@0000220C 00041800@00002214 FEAD0202@0000221C
+[clock] iters=239 ticks=118 wait=979ms drain=261ms pres=7ms (2s window; iters<120 means the loop itself is stalled)
+[fifo] orphan FEAD 0xFEAD0201 at io 0000032C keeps being skipped -- performing its flip out-of-band
+[fifo] orphan FEAD 0xFEAD0202 at io 00000494 behind get=00003040 -- rewinding the walker to it
+[null-write] guest wrote32 0xD to 0x00000003 (NULL+0x3) by guest-fn=0x00821380 -- DROPPED
+[GSTACK:nw] sp=0x0FEFEF80 cia=0x00000000 lr=0x00821440 r3=0x00000003 r4=0x00E6B5C4 r5=0x0000000D r28=0x00000000 r29=0x00000000 r31=0x4FFFFFB0 r30=0x00E6B5C4 r13=0x0E007000 tid=1
+      r0 : 00821440 0FEFEF80 00FBB4A0 00000003 00E6B5C4 0000000D 00FB0000 0FEFCC50
+      r8 : 00000000 00000000 010CC790 0000008D 00000000 0E007000 00FB5B44 010A3F88
+      r16: 010A47A8 00000000 00FB0000 00FB5344 00FB8344 00E10E64 FFFFFFFF 00000000
+      r24: 00FFFFFF 40775F74 00000008 00000000 00000000 00000000 00E6B5C4 4FFFFFB0
+      rawstk: 00000000 0FEFF020 00000000 010A49D0 00000000 00821440 00000000 4FFFFFC0 00000000 0FEFF020 00000000 00000000 00000000 00815708 00000000 00E6B574 00000000 4FFFFFB0 4133FFFF E0000000 4093FFFF E0000000 4133FFFF E0000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:nw] chain: func_00821490+0xC0 func_00821624+0x178 func_00DCEDA0+0x64 func_0002843C+0x60 func_00913154+0x284 func_0091AF90+0xF0 func_0091B358+0x160 func_00017234+0x864 func_000A5840+0xCE8 func_0084E788+0x47C func_008233F8+0xD8 func_00823988+0x68 func_00892B98+0x184 func_00892AAC+0x4
+[GSTACK:nw] sp=0x0FEFEF80: func_00821380+0xC0 func_00815398+0x370 func_00821490+0xC0 func_0085FF90+0x160 func_0042FD1C+0x364 func_00821624+0x178 func_00049DF0+0x220 func_0085FF90+0x14E func_00DCEDA0+0x64 func_0085FF90+0x14E func_00821624+0x178 func_0002843C+0x60 func_0085FF90+0x14E func_00913154+0x284 func_0091AF90+0xF0 func_00096F40+0x1C4 func_00821570+0xA4 func_0068FAC0+0x5AE func_0091B358+0x160 func_0002843C+0x60 func_0024FE58+0x21B func_000284BC+0x54 func_00017234+0x864 func_00DCEE38+0x54 func_00821570+0x98 func_00E09F30+0x9A0 func_00E09F30+0x898 func_00821624+0x178 func_000283E0+0x48 func_004730C4+0x487 func_00DCEE38+0x54 func_002E5AB8+0x176 func_000283E0+0x48 func_000A5840+0xCE8 func_002DFF20+0x13C func_0042FD1C+0x353 func_006D0060+0x5 func_005BFF98+0xAB func_0084040C+0x7C func_00DCED18+0x58 func_000283E0+0x48 func_00821490+0x7C func_00DCED18+0x58 func_00972BB8+0x158 func_0083F61C+0x128
+[null-write] guest wrote32 0xD to 0x00000003 (NULL+0x3) by guest-fn=0x000EB074 -- DROPPED
+[GSTACK:nw] sp=0x0FEFEC60 cia=0x00000000 lr=0x00097548 r3=0x010A47A8 r4=0x00000003 r5=0x0000000D r28=0x0FEFEFC0 r29=0x010A47A8 r31=0x00000000 r30=0x0FEFEFBC r13=0x0E007000 tid=1
+      r0 : 00097548 0FEFEC60 00FBB4A0 010A47A8 00000003 0000000D 00FD0000 0001D7B1
+      r8 : 40302858 0FEFED92 40300000 00000000 48000022 0E007000 00FB5B44 010A3F88
+      r16: 010A47A8 00000000 00FB0000 00FB5344 00FB8344 00E10E64 FFFFFFFF 00000000
+      r24: 00FFFFFF 00000400 0FEFED40 00000000 0FEFEFC0 010A47A8 0FEFEFBC 00000000
+      rawstk: 00000000 0FEFECD0 00000000 00000001 00000000 0FEFED00 00000000 0FEFED24 00000000 00000000 00000000 00000000 00000000 00000000 40302800 00000000 00000000 0FEFED20 00000000 00000000 00000000 0FEFEFC0 00000000 010A47A8
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:nw] chain: func_00097444+0x104 func_00821380+0xF0 func_00821490+0xC0 func_00821624+0x178 func_00DCEDA0+0x64 func_0002843C+0x60 func_00913154+0x284 func_0091AF90+0xF0 func_0091B358+0x160 func_00017234+0x864 func_000A5840+0xCE8 func_0084E788+0x47C func_008233F8+0xD8 func_00823988+0x68 func_00892B98+0x184 func_00892AAC+0x4
+[GSTACK:nw] sp=0x0FEFEC60: func_00097444+0x104 func_00901768+0x610 func_004EF734+0x91B func_004CFC58+0x3C8 func_0030F418+0xC1B func_0033F7D8+0x85A func_0030F418+0xC1F func_0037002C+0x6 func_001FFACC+0x565 func_0033001C+0x15 func_0030F418+0xC21 func_002DFF20+0x118 func_0037002C+0x9 func_0030F418+0xC1A func_0037002C+0xD func_002DFF20+0x119 func_0038FF18+0x121 func_0037FE38+0x1FF func_0037FE38+0x1C8 func_0081845C+0xAA0 func_008FF260+0x1C func_008FDBB4+0x34 func_00901560+0x70 func_0083BCE8+0x1C func_008212E4+0x7C func_00821380+0xF0 func_00815398+0x370 func_00821490+0xC0 func_0085FF90+0x160 func_0042FD1C+0x364 func_00821624+0x178 func_00049DF0+0x220 func_0085FF90+0x14E func_00DCEDA0+0x64 func_0085FF90+0x14E func_00821624+0x178 func_0002843C+0x60 func_0085FF90+0x14E func_00913154+0x284 func_0091AF90+0xF0 func_00096F40+0x1C4 func_00821570+0xA4 func_0068FAC0+0x5AE func_0091B358+0x160 func_0002843C+0x60 func_0024FE58+0x21B func_000284BC+0x54 func_00017234+0x864 func_00DCEE38+0x54 func_00821570+0x98 func_00E09F30+0x9A0 func_00E09F30+0x898 func_00821624+0x178 func_000283E0+0x48 func_004730C4+0x487
+[null-write] guest wrote32 0xD to 0x00000003 (NULL+0x3) by guest-fn=0x000CBEB0 -- DROPPED
+[GSTACK:nw] sp=0x0FEFEB60 cia=0x00000000 lr=0x000EB134 r3=0x00000003 r4=0x0000000D r5=0x00FF0000 r28=0x0FEFEFC0 r29=0x010A47A8 r31=0x00000000 r30=0x0FEFEFBC r13=0x0E007000 tid=1
+      r0 : 000EB134 0FEFEB60 00FBB4A0 00000003 0000000D 00FF0000 00FD0000 00FD0000
+      r8 : 40302858 0FEFED92 40300000 00000000 48000022 0E007000 00FB5B44 010A3F88
+      r16: 010A47A8 00000000 00FB0000 00FB5344 00FB8344 00E10E64 FFFFFFFF 00000000
+      r24: 00FFFFFF 00000400 0FEFED40 00000000 0FEFEFC0 010A47A8 0FEFEFBC 00000000
+      rawstk: 00000000 0FEFEBF0 00000000 0FEFEC8C 00000000 000000FF 00000000 0FEFED40 00000000 0FEFEFC0 00000000 40302800 00000000 0FEFEC10 00000000 00FD3C48 00000000 00028428 00000000 00FB5344 00000000 00FB8344 00000000 00E10E64
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:nw] chain: func_000EB0FC+0x38 func_000EB074+0x60 func_00097444+0x104 func_00821380+0xF0 func_00821490+0xC0 func_00821624+0x178 func_00DCEDA0+0x64 func_0002843C+0x60 func_00913154+0x284 func_0091AF90+0xF0 func_0091B358+0x160 func_00017234+0x864 func_000A5840+0xCE8 func_0084E788+0x47C func_008233F8+0xD8 func_00823988+0x68 func_00892B98+0x184 func_00892AAC+0x4
+[GSTACK:nw] sp=0x0FEFEB60: func_000283E0+0x48 func_000EB0FC+0x38 func_0083BB5C+0x164 func_000EB074+0x60 func_00097444+0x104 func_00901768+0x610 func_004EF734+0x91B func_004CFC58+0x3C8 func_0030F418+0xC1B func_0033F7D8+0x85A func_0030F418+0xC1F func_0037002C+0x6 func_001FFACC+0x565 func_0033001C+0x15 func_0030F418+0xC21 func_002DFF20+0x118 func_0037002C+0x9 func_0030F418+0xC1A func_0037002C+0xD func_002DFF20+0x119 func_0038FF18+0x121 func_0037FE38+0x1FF func_0037FE38+0x1C8 func_0081845C+0xAA0 func_008FF260+0x1C func_008FDBB4+0x34 func_00901560+0x70 func_0083BCE8+0x1C func_008212E4+0x7C func_00821380+0xF0 func_00815398+0x370 func_00821490+0xC0 func_0085FF90+0x160 func_0042FD1C+0x364 func_00821624+0x178 func_00049DF0+0x220 func_0085FF90+0x14E func_00DCEDA0+0x64 func_0085FF90+0x14E func_00821624+0x178 func_0002843C+0x60 func_0085FF90+0x14E func_00913154+0x284 func_0091AF90+0xF0 func_00096F40+0x1C4 func_00821570+0xA4 func_0068FAC0+0x5AE func_0091B358+0x160 func_0002843C+0x60 func_0024FE58+0x21B func_000284BC+0x54 func_00017234+0x864 func_00DCEE38+0x54 func_00821570+0x98 func_00E09F30+0x9A0
+[LWM-BLOCK] tid=1 lwm=0x403AF6E0 owner=0 recur=0 tmo=0us lr=0x008B9874
+[LWM-GOT] tid=1 lwm=0x403AF6E0
+[LWM-BLOCK] tid=1 lwm=0x403AF6E0 owner=9 recur=1 tmo=0us lr=0x008B9874
+[LWM-GOT] tid=1 lwm=0x403AF6E0
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 13.7 calls; encode 13.715 ms, submit 0.257 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.810 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 3.9 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 5.8 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (121 so far)
+[fifo] orphan FEAD 0xFEAD0202 at io 00000494 keeps being skipped -- performing its flip out-of-band
+[fifo] orphan FEAD 0xFEAD0200 at io 000005FC behind get=000031B8 -- rewinding the walker to it
+[fifo] orphan FEAD 0xFEAD0200 at io 000005FC keeps being skipped -- performing its flip out-of-band
+[fifo] orphan FEAD 0xFEAD0201 at io 00000764 behind get=00003330 -- rewinding the walker to it
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 13.7 calls; encode 13.839 ms, submit 0.236 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.806 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 3.9 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 5.8 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (181 so far)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 1=786 2=842 3=729 5=0 6=730 7=731 8=730 9=729 10=1
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28   840.8 ms/s      277 calls   15177.1 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   730.6 ms/s     3195 calls    1143.4 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   730.1 ms/s     3189 calls    1144.7 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   728.5 ms/s     3247 calls    1121.8 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   728.3 ms/s     3210 calls    1134.5 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   722.1 ms/s     7208 calls     500.9 us avg
+[waitprof] tid  1 main                     sys_timer_usleep             site 0083B4D0   400.1 ms/s        2 calls  1000129.3 us avg
+[waitprof] tid  1 main                     sys_timer_usleep             site 0083B538   200.0 ms/s        1 calls  1000247.7 us avg
+[waitprof] tid  1 main                     sys_timer_usleep             site 008D8280   166.9 ms/s     6508 calls     128.2 us avg
+[waitprof] parked: tid  1 main                     in sys_timer_usleep             guest PC 00000000
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in cellGcmAddressToOffset       guest PC 008D8228
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228     1443 calls/s       2.6 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228     1443 calls/s       1.9 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0     1442 calls/s     500.9 us avg
+[waitprof] calls: tid  1 main                     sys_timer_usleep             site 008D8280     1302 calls/s     128.2 us avg
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      649 calls/s    1121.8 us avg
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      642 calls/s    1134.5 us avg
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      639 calls/s    1143.4 us avg
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      638 calls/s    1144.7 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       56 calls/s      12.8 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       55 calls/s   15177.1 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetTimeStamp          site 008226E4       32 calls/s       3.2 us avg
+[refq] drained fence 0x3 at getoff=000034CC
+[refpub] #4 wrote 0x00000003 -> readback 0x00000003
+[fifo] orphan FEAD 0xFEAD0201 at io 00000764 keeps being skipped -- performing its flip out-of-band
+[fifo] orphan FEAD 0xFEAD0202 at io 000008CC behind get=000034E0 -- rewinding the walker to it
+[WAIT] ppu_thread_join(tid=10) from tid=1
+[SYS] sys_ppu_thread_exit(tid=10 status=0)
+[THREAD 10] unwound out of sys_ppu_thread_exit
+[THREAD 10] entry RETURNED (r3=0x0) -- thread finished
+[WAIT] ppu_thread_join(tid=2) from tid=1
+[SYS] sys_ppu_thread_exit(tid=2 status=0)
+[THREAD 2] unwound out of sys_ppu_thread_exit
+[THREAD 2] entry RETURNED (r3=0x0) -- thread finished
+[flipword] 200 FIFO flip words decoded
+[mfc] REJECTED malformed transfer: img=418550864 pc=0x096AC cmd=0x40 lsa=0x3FEC0 ea=0xD438D760 size=17121604
+[spu-evt] SPURS user event on unbound port 1 dropped (img=418550864 value=0x01000000)
+[sc-caller] port_send(port=1) from func_0090422C+0x5B4 data=0x00000000/0x00000000/0x00000000
+[spu] img=418550864 exit: synthesised stop 0x3FFF at LS 0x03104
+[spu]   recent pcs: 031A0 | lr=0x03104 r3=0x00000000 r4=0x0000AB90
+[WAIT] ppu_thread_join(tid=4) from tid=1
+[spu_workload] async image=418550864 RETURNED rc=0 (job ran to completion, did not loop) (#1)
+[GSTACK:hle#0 tid=4 nid=0xAFF080A4] sp=0xD001AF10 cia=0x00FB3338 lr=0x00904478 r3=0x00000000 r4=0x0000DEAD r5=0x00000000 r28=0x00000000 r29=0x00000000 r31=0x00000000 r30=0x010CC7F0 r13=0x10F0A000 tid=4
+      r0 : 00000000 D001AF10 00FBB4A0 00000000 0000DEAD 00000000 00000000 00000000
+      r8 : 00000000 0000DEAD 00000000 00000082 00000000 10F0A000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 D001AF80 00000000 00000000 010CC7F0 00000000
+      rawstk: 00000000 D001AFD0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=4 nid=0xAFF080A4] chain:
+[GSTACK:hle#0 tid=4 nid=0xAFF080A4] sp=0xD001AF10:
+[SYS] sys_ppu_thread_exit(tid=4 status=0)
+[THREAD 4] unwound out of sys_ppu_thread_exit
+[THREAD 4] entry RETURNED (r3=0x0) -- thread finished
+[null-read] guest read8 from 0x00000000 (NULL+0x0) by guest-fn=0x00000000
+[null-read] guest read8 from 0x00000000 (NULL+0x0) by guest-fn=0x00000000
+[null-read] guest read8 from 0x00000000 (NULL+0x0) by guest-fn=0x00000000
+FORTIFY: pthread_mutex_lock called on a destroyed mutex (0x7d349e71b4)
+FORTIFY: pthread_mutex_lock called on a destroyed mutex (0x7d349e722c)
+FORTIFY: pthread_mutex_lock called on a destroyed mutex (0x7d34952f60)
+FORTIFY: pthread_mutex_lock called on a destroyed mutex (0x7d349e7204)
+FORTIFY: pthread_mutex_lock called on a destroyed mutex (0x7d349e7254)

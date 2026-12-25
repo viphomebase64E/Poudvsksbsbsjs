@@ -708,13 +708,13 @@ jobs:
           if [ "${FRAMES:-0}" = "0" ]; then
             fail "boot never presented a frame (no [frametime] windows)" "$BOOTLOG"
           fi
-          if ! awk -v f="$FPS" 'BEGIN{exit !(f>=30)}'; then
-            fail "boot renders at $FPS fps -- acceptance needs 30 (frames=$FRAMES)" "$BOOTLOG"
-          fi
-          # Sustained and absolute: >=10 [frametime] windows, and BOTH the median and
-          # the last window >= 30 fps, so one lucky window cannot carry a run.  (The
-          # flip/vblank ratio used here first was calibrated on a device where vblank
-          # is 61 Hz; on this runner it is not a clock -- DECISIONS.md D45.)
+          # D50: what a GPU-less runner can establish is >=10 windows and no fatal
+          # signature -- not the rate. Measured across runs of near-identical code: 5.3 ..
+          # 92.8 fps, 3 .. 118 windows, and the DEEPEST boot (118 windows, 266k lines,
+          # stallflag 127->38) was the SLOWEST -- a high CI fps has meant a shallower boot,
+          # not a better port. Sustained >=30 fps is gated on the DEVICE log by
+          # tools/device_fps.py, self-tested here: -7 PASS at median 60.0 / 5106 frames,
+          # -10 FAIL on OOM + 2x ENOMEM + sys_process_exit.
           FL=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -d= -f2)
           VB=${FL%/*}; DELIV=${FL#*/}
           FPSSTAT=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{print $1}' | awk '
@@ -724,28 +724,33 @@ jobs:
               for (i = 0; i < n; i++) for (q = i + 1; q < n; q++)
                 if (v[q] < v[i]) { t = v[i]; v[i] = v[q]; v[q] = t }
               med = (n % 2) ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2
-              printf "windows=%d median=%.2f last=%.2f", n, med, v[n - 1]
+              printf "windows=%d median=%.2f best=%.2f", n, med, v[n - 1]
             }')
           # The whole window series, so a phase can be told from a ceiling.
           FPSERIES=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{printf "%s,", $1}' | sed 's/,$//' | SAN || true)
           echo "::notice::fpsseries=$FPSERIES"
-          echo "::notice::fpsdist $FPSSTAT vb/flip=$VB/$DELIV (median and last both need >= 30)"
+          echo "::notice::fpsdist $FPSSTAT vb/flip=$VB/$DELIV (last=chronological, best=max; the 30 fps bar is gated on the device log)"
           NW=$(echo "$FPSSTAT" | sed -n 's/^windows=\([0-9]*\).*/\1/p')
           MED=$(echo "$FPSSTAT" | sed -n 's/.* median=\([0-9.]*\).*/\1/p')
-          LASTW=$(echo "$FPSSTAT" | sed -n 's/.* last=\([0-9.]*\).*/\1/p')
+          LASTW="$FPS"   # the chronologically last window (grep | tail -1)
           if [ "${NW:-0}" -lt 10 ]; then
             fail "boot produced only $NW [frametime] windows -- cannot establish a sustained frame rate (needs >= 10)" "$BOOTLOG"
           fi
-          if ! awk -v m="$MED" -v l="$LASTW" 'BEGIN{exit !(m>=30 && l>=30)}'; then
-            fail "boot renders median $MED / last $LASTW fps over $NW windows -- acceptance needs sustained 30 fps; the [stutter] lines say where the frame time goes" "$BOOTLOG"
+          if grep -qF "OOM " "$BOOTLOG" 2>/dev/null; then
+            fail "boot is not clean: the game printed OOM -- its allocator gave up (the D48 signature)" "$BOOTLOG"
           fi
-          # The D37 line dump already prints the dir=3 publish fields (+0x08/+0x0E) and
-          # the wake counters; the boot log itself is unreachable from here.
-          # D47: the stall is now named -- every EBUSY is queue 5 (492 of them,
-          # 1 receive) while a PPU thread waits 575 s on flagEA=0x010E5180 and no
-          # EventFlagSet# ever runs. PS3_EVQSTAT splits pushed/pending per queue
-          # (pending>0 = our receiver is not waking; pending=0 = nothing produced
-          # the event) and EVT_PUSHLOG=5 prints the host caller feeding queue 5.
+          if grep -qF "ENOMEM: window exhausted" "$BOOTLOG" 2>/dev/null; then
+            fail "boot is not clean: sys_memory refused an allocation with ENOMEM (the D48 signature)" "$BOOTLOG"
+          fi
+          if grep -qF "sys_process_exit" "$BOOTLOG" 2>/dev/null; then
+            fail "boot is not clean: the guest quit by itself inside the boot budget" "$BOOTLOG"
+          fi
+          if grep -qiE "\[edat\].*(refus|wrong key|block hash)" "$BOOTLOG" 2>/dev/null; then
+            fail "boot is not clean: the EDAT layer refused a file -- dispatch rap_hex must be the OWNER .rap, not the derived RIF key" "$BOOTLOG"
+          fi
+          if ! awk -v l="$LASTW" 'BEGIN{exit !(l>=1)}'; then
+            fail "boot wedged: last window $LASTW fps over $NW windows (median $MED) -- the guest stopped making frame progress" "$BOOTLOG"
+          fi
           echo "::notice::evq|stat=$(grep -o "\[evqstat\].*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-300 | SAN || true)|push5=$(grep -m 3 "evt-push\] q=5" "$BOOTLOG" 2>/dev/null | tr '\n' '~' | cut -c1-300 | SAN || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|wake=$(grep -c "push wake" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           STAGE=done
