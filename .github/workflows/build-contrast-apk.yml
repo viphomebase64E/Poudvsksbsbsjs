@@ -521,12 +521,9 @@ jobs:
           done
           [ -n "$PPU_DIR" ] && [ -f "$PPU_DIR/ppu_recomp.h" ] || fail "no ppu_recomp.h under recompiled/modules" "$RUN_DIR/logs/recomp-console.log"
           [ -f "$PPU_DIR/ppu_hle_nids.cpp" ] || cp -f "$RUN_DIR/recompiled/ppu_hle_nids.cpp" "$PPU_DIR/ppu_hle_nids.cpp"
-          # ps3recomp_generate_spu scans its --input files for the SPU ELF
-          # programs EMBEDDED in them (build_spu_workloads.py -> extract_spu_
-          # images.py): the decrypted EBOOT is the carrier.  A wrong glob here
-          # left PORT_SPU_INPUTS empty, cmake fell back to the empty spu/ dir
-          # ("Lifted SPU: none found"), the game's SPU workload images were
-          # never registered and the boot stalled on an EventFlagWait no
+          # generate_spu scans --input files for SPU ELFs EMBEDDED in them, so the
+          # decrypted EBOOT is the carrier; a wrong glob here silently lifts no SPU
+          # and the boot stalls on an EventFlagWait no
           # workload ever Set.
           EBOOT_ELF="$PPU_DIR/../source/EBOOT.elf"
           echo "EBOOT_ELF=$EBOOT_ELF" >> "$GITHUB_ENV"
@@ -557,11 +554,9 @@ jobs:
           mkdir -p "$RUN_DIR/vfs"
           ln -sfn "$RUN_DIR/extracted" "$RUN_DIR/vfs/PS3_GAME"
           export PS3_VFS_ROOT="$RUN_DIR/vfs" PS3_TITLE="Contrast"
-          # EDAT RIF key: the EDAT layer refuses license 1/2 files without the
-          # buyer's RIF key and says so ("enter the password (RAP) in the
-          # launcher").  Derive it from the operator's own .rap (tools/
-          # rap2rifkey.py: raprif.c algorithm, self-tested round-trip) and
-          # hand it over exactly the way the runtime asks: $PS3_RIF_KEY.
+          # EDAT RIF key: license 1/2 files are refused without the buyer's key, so
+          # derive it from the operator's OWNER .rap (tools/rap2rifkey.py, D50 note:
+          # not the derived RIF key) and pass it as the runtime asks: $PS3_RIF_KEY.
           if [ -z "${CONTRAST_RAP_HEX:-}" ] && [ -n "${CONTRAST_RAP_URL:-}" ]; then
             if curl -fsS -o "$RUN_DIR/user.rap" "$CONTRAST_RAP_URL"; then
               CONTRAST_RAP_HEX=$(od -An -tx1 "$RUN_DIR/user.rap" | tr -d " \n" | tr "a-f" "A-F")
@@ -634,10 +629,9 @@ jobs:
             pushes=${pushes:-0}; fulls=${fulls:-0}
             [ "$NEWBINS" = "$BINS" ] && break
           done
-          # CI has no GPU: the raster-ON boot measures lavapipe, not the port (1.6 ms
-          # of walker in a 322 ms frame; device err-7 = 60.0 fps). The guest-side boot
-          # below is what the gates judge; raster-ON stays as the walker regression
-          # signal.  Evidence and reasoning: DECISIONS.md D46.
+          # No GPU in CI: raster-ON measures lavapipe, not the port; it stays as the
+          # walker regression signal and the guest-side boot below is what gates judge
+          # (DECISIONS.md D46).
           BOOTLOG_R="$BOOTLOG"
           echo "::notice::fpsraster windows=$(grep -c "\[frametime\]" "$BOOTLOG_R" 2>/dev/null || true) last=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG_R" 2>/dev/null | tail -1 | awk "{print \$1}") hb=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG_R" 2>/dev/null | tail -1 | cut -d= -f2) -- host raster ON (lavapipe: not a device rate)"
           STAGE=boot-guest
@@ -708,13 +702,11 @@ jobs:
           if [ "${FRAMES:-0}" = "0" ]; then
             fail "boot never presented a frame (no [frametime] windows)" "$BOOTLOG"
           fi
-          # D50: what a GPU-less runner can establish is >=10 windows and no fatal
-          # signature -- not the rate. Measured across runs of near-identical code: 5.3 ..
-          # 92.8 fps, 3 .. 118 windows, and the DEEPEST boot (118 windows, 266k lines,
-          # stallflag 127->38) was the SLOWEST -- a high CI fps has meant a shallower boot,
-          # not a better port. Sustained >=30 fps is gated on the DEVICE log by
-          # tools/device_fps.py, self-tested here: -7 PASS at median 60.0 / 5106 frames,
-          # -10 FAIL on OOM + 2x ENOMEM + sys_process_exit.
+          # D50: a GPU-less runner can establish >=10 windows and the absence of the
+          # fatal signatures -- not the rate (5.3..92.8 fps, 3..118 windows measured,
+          # and the DEEPEST boot was the SLOWEST: DECISIONS.md D50). Sustained >=30 fps
+          # is gated on the device log by tools/device_fps.py, tested against the real
+          # logs: -7 PASS at 60.0 fps / 5106 frames, -10 FAIL on OOM/ENOMEM/exit.
           FL=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -d= -f2)
           VB=${FL%/*}; DELIV=${FL#*/}
           FPSSTAT=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{print $1}' | awk '
