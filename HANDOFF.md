@@ -72,8 +72,28 @@ one-shot generators (`gen*.py`, gone anyway).
 gh workflow run build-contrast-apk.yml -r arena/a4450e6a-poudvsksbsbsjs \
   -f file_mode=эталон \
   -f pkg_url="http://zeus.dl.playstation.net/cdn/UP4133/NPUB31364_00/McMKIgDMiOhEUYwTHTJKekLdGNlKTuZvlLgsimYWTEsrAIVdDnFmjaMmVSpfxIzp.pkg" \
-  -f rap_hex="<32 hex chars — ask the user>" -f release=true
+  -f rap_hex="D9CF42D8E7F824C4730304BA54F095DE" -f release=true
 ```
+
+**`rap_hex` — это ВЛАДЕЛЬЧЕСКИЙ .rap (node id), а НЕ RIF-ключ.** Воронка
+`pkg_analyzer.py:556-574` (режим «rap-password», закреплён
+`test_md5_gate_uses_rap_password_semantics`) сравнивает переданный `rap_hex`
+с `pkg_md5` из `config/contrast.json` = `D9CF42D8E7F824C4730304BA54F095DE`.
+RIF-ключ `616AB14108FA50FC1523B8259F2D7F9E` — это ПРОИЗВОДНОЕ от него,
+выверенное самим инструментом порта (шаг workflow ~570):
+
+```
+$ python3 tools/rap2rifkey.py D9CF42D8E7F824C4730304BA54F095DE
+616AB14108FA50FC1523B8259F2D7F9E          # = $PS3_RIF_KEY в APK  ✓
+$ python3 tools/rap2rifkey.py 616AB14108FA50FC1523B8259F2D7F9E
+4F60513308373A76D883B9771B010DE6          # мусор, если передать ключ вместо .rap
+```
+
+Передать RIF-ключ вместо .rap = две ошибки сразу: Этап 1 падает с «МД5
+(пароль лицензии) не совпадает с эталоном прошлой версии — не та лицензия»
+(run 51801485065 — повтор жалобы пользователя «rap файла ты не правильно
+используешь»), а если бы воронка была ослаблена, в APK попал бы заведомо
+неверный `$PS3_RIF_KEY` `4F605133…` → отказ дешифровки EDAT → OOM класса D21.
 
 Run ≈ 15–45 min (Stage 2 gate → lift → NDK libmain.so → signed APK →
 auto GitHub Release `contrast-beta-<sha>` with `app-release.apk`).
