@@ -736,8 +736,16 @@ jobs:
           # changes, the stall is further downstream and this fix would have
           # been a lie.
           FLOG="$RUN_DIR/logs/game-boot-force.log"
-          timeout 300 env PS3_NO_RASTER=1 SPURS_EF_FORCE=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$FLOG" 2>&1; frc=$?
-          echo "::notice::forceboot rc=$frc frames=$(grep -c "\[frametime\]" "$FLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$FLOG" 2>/dev/null | tail -1 | awk '{print $1}') flips=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$FLOG" 2>/dev/null | tail -1 | cut -d= -f2) usercmd=$(grep -c usercmd "$FLOG" 2>/dev/null || true) fakes=$(grep -c "SPURS_EF_FORCE" "$FLOG" 2>/dev/null || true) lines=$(wc -l < "$FLOG")"
+          # D51b: Actions executes every run: block under `bash -e -o pipefail`, so a
+          # bare `timeout ...; frc=$?` aborts the STEP with rc=124 the moment the boot
+          # outlives its budget -- which is what cost run 51844906290 its APK *after*
+          # the gate had already passed (gate: windows=117, oom=0 enomem=0 exit=0).
+          # The budget expiry is an observation, so use the same `|| rc=$?` idiom the
+          # boot step uses, and give the A/B the same 600 s as the judged boot, or the
+          # two frame counts are not comparable.
+          frc=0
+          timeout 600 env PS3_NO_RASTER=1 SPURS_EF_FORCE=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$FLOG" 2>&1 || frc=$?
+          echo "::notice::forceboot rc=$frc frames=$(grep -c "\[frametime\]" "$FLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$FLOG" 2>/dev/null | tail -1 | awk '{print $1}') flips=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$FLOG" 2>/dev/null | tail -1 | cut -d= -f2) usercmd=$(grep -c usercmd "$FLOG" 2>/dev/null || true) fakes=$(grep -c "SPURS_EF_FORCE" "$FLOG" 2>/dev/null || true) lines=$(wc -l < "$FLOG") budget=600s"
 
       - name: Boot logs (оқу үшін artifact)
         if: always()
