@@ -329,10 +329,26 @@ jobs:
 
       - name: Проверка SELF-дешифратора и NPDRM-модуля (MIT, по фиксациям)
         run: |
-          curl -fsSL -o deps/demons-souls-recomp/tools/rap2rifkey.py \
-            "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18552d5229b1f3b342424ce1ca98e898a2/base/infamous2-lle/tools/rap2rifkey.py"
-          curl -fsSL -o "$RUNNER_TEMP/key_vault.h" \
-            "https://raw.githubusercontent.com/RPCS3/rpcs3/4e688e77212368e439317dfe913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h"
+          # D51c: run 51858646804 died here with curl exit 22 (HTTP >= 400 from
+          # raw.githubusercontent) after ~25 minutes of clean work -- a transient CDN
+          # error, indistinguishable in the annotation from a real one. Retry with
+          # backoff, then fail closed on the CONTENT, so an empty or truncated 200
+          # cannot enter the build.
+          fetch() {  # fetch <url> <dest> <min-bytes> <must-contain>
+            curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors --retry-connrefused \
+              -o "$2" "$1" \
+              || { echo "::error::$2: fetch failed (curl rc=$?, after 5 retries) -- $1"; return 1; }
+            local n; n=$(wc -c < "$2")
+            if [ "$n" -lt "$3" ] || ! grep -qF "$4" "$2"; then
+              echo "::error::$2: got $n bytes without the expected marker '$4'"
+              return 1
+            fi
+            echo "::notice::$2 fetched ($n bytes)"
+          }
+          fetch "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18552d5229b1f3b342424ce1ca98e898a2/base/infamous2-lle/tools/rap2rifkey.py" \
+            deps/demons-souls-recomp/tools/rap2rifkey.py 1000 "RAP_KEY_SHA256"
+          fetch "https://raw.githubusercontent.com/RPCS3/rpcs3/4e688e77212368e439317dfe913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h" \
+            "$RUNNER_TEMP/key_vault.h" 2000 "RAP_KEY[0x10]"
           python3 - "$RUNNER_TEMP" <<'PY'
           import re, sys
           text = open(sys.argv[1] + "/key_vault.h", encoding="utf-8").read()
@@ -558,7 +574,8 @@ jobs:
           # derive it from the operator's OWNER .rap (tools/rap2rifkey.py, D50 note:
           # not the derived RIF key) and pass it as the runtime asks: $PS3_RIF_KEY.
           if [ -z "${CONTRAST_RAP_HEX:-}" ] && [ -n "${CONTRAST_RAP_URL:-}" ]; then
-            if curl -fsS -o "$RUN_DIR/user.rap" "$CONTRAST_RAP_URL"; then
+            if curl -fsS --retry 4 --retry-delay 5 --retry-all-errors \
+                 -o "$RUN_DIR/user.rap" "$CONTRAST_RAP_URL"; then
               CONTRAST_RAP_HEX=$(od -An -tx1 "$RUN_DIR/user.rap" | tr -d " \n" | tr "a-f" "A-F")
             fi
           fi
