@@ -231,3 +231,33 @@ Known remaining bug, measured: `flagEA=0x010E5180` waiter + `queue 5 FULL`
 (492 EBUSY, 1 receive) — a background SPURS workload never completes; the render
 loop no longer depends on it. Fix that next (do not fake it: the runtime's
 `SPURS_EF_FORCE`/`YDKJ_FAKECOMPLETE` are A/B probes, never for shipping).
+
+## D51 (2026-12-25, кешкі жағдай)
+
+**Краш себебі дәлелденді + түзелді:** ойын `sys_memory_allocate(size=0x50000000)` =
+1280 MB (UE3 FMallocBinned резерві) сұрайды, CI-дегі pool-лар сыймай ENOMEM → ойынның
+өзі `OOM 1342177200` басып `sys_process_exit(code=0)`-ге шығады. D48 қосымша
+**резерв терезесін** (`0x80000000..0xD0000000`, стектен төмен) енгізді — тек бұрын
+өлтіретін сұраныстар үшін.
+
+**Екінші нақты түзету:** dispatch-ке `rap_hex` ретінде RIF-кілті (616AB1…) берілген
+болған — дұрысы **иелік .rap** `D9CF42D8E7F824C4730304BA54F095DE`
+(`tools/rap2rifkey.py` соны 616AB14108FA50FC1523B8259F2D7F9E-ге айналдырады). Бұрынғы
+жіберілген APK-да `$PS3_RIF_KEY` мүлдем басқа (`4F605133…`) болуы ықтимал.
+
+**Gate (D50/D51):** CI boot — тереңдігі нондетерминді (1..118 терезе), сондықтан
+қақпа `tools/boot_gate.sh`-ке көшірілді (12 pytest фикстурі оны нақты орындайды),
+boot 3 рет қайталанады, ал «тойтқын 30 FPS» енді `tools/device_fps.py` арқылы
+**құрылғы логында** өлшенеді (`-7` → PASS median 60.0; `-10` → FAIL OOM/ENOMEM/exit).
+Rationale: DECISIONS.md D50/D51 + docs/run-logs/D48-ci-measurements.md.
+
+**Өлшенген нәтиже (run 51844906290, head `0e8b4eb6`):**
+`gate windows=117 median=3.00 best=34.90 last=3.0 sig[oom=0 enomem=0 exit=0
+edatrefused=0 reservation=0] GATE PASS` — ал келесі diag-қадам `rc=124`-пен өліп,
+APK жасалмады (D51b түзетілді: Actions `bash -e`-мен жүреді, `cmd; rc=$?` қадамды
+тоқтатады). Қазір **run 51858646804** (`efd95e8c`) APK-ға бара жатыр.
+
+**Келесі кезек (APK-тан кейін, дәлел ретінде):** құрылғы логын `device_fps.py`-дан
+өткізу; қалған bug-тар: Mali `no memory type with properties 0xe` (DECISIONS D48b),
+`FORTIFY: destroyed mutex` teardown, `[mfc] REJECTED malformed transfer size=17121604`.
+Жұмыс істемейтін ескі APK: `contrast-beta-728b04fe82` (ауыстырылады).
