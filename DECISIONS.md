@@ -942,3 +942,15 @@ rc=0 + hash сәйкес; idempotent қайта-қолдану «already at post
 `[spu-evt] SPURS user event on unbound port 1 dropped`; `[mfc] REJECTED malformed
 transfer ... size=17121604`; `FORTIFY: pthread_mutex_lock ... destroyed mutex` ×5
 (teardown-та, exit-тен кейін).
+
+### D48b: Mali memory-type 0xe — талдау дайын, бірақ осы build-ке КІРМЕЙДІ
+
+Құрылғы логы (`last_run_err-10.txt:27`):
+`[rsx engine/vulkan] no memory type with properties 0xe among types 0x3; the device has: 0:0x7(heap 0) 1:0xb(heap 0) 2:0x11(heap 0)`.
+
+Код (таза tarball, `libs/video/rsx_vulkan_engine.c`) бойынша нақты тексерілгені:
+- `#define HOST_MEM = HOST_VISIBLE(0x4)|HOST_COHERENT(0x8)`; `0xe` = `EXCLUSIVE|HOST_VISIBLE|HOST_COHERENT` — яғни `want`-де `DEVICE_LOCAL` **жоқ**, сондықтан `mem_alloc()`-тағыDevice_LOCAL-ді алып тастайтын жеңілдету (жол 771) істемейді → `type < 0` → `return 0` → **бөлшек сәтсіз**.
+- Mali-де host-visible тип — тек 0 (`0x7`, яғни **когерентті ЕМЕС**); қалғандарында HOST_VISIBLE жоқ.
+- Бүкіл движокте `vkFlushMappedMemoryRanges`/`vkInvalidateMappedMemoryRanges` **0 рет** (битпен саналды) — код когеренттілікті әрқашан бар деп есептейді. `mem_ptr()` жол 852 және `eng_stage_ptr()` жол 1295 арқылы CPU жазулары көп жерден тікелей memcpy-пен кетеді; нақты submit шақырулары `rsx_vulkan_encode.inc`-те (4 жер, жол 2976-да include).
+
+Сондықтан түзету = fallback (COHERENT-сіз visible типті алу) **+ жазудан кейінгі flush** — екі файлға тиетін, тек Mali құрылғыда ғана дәлелденетін өзгеріс. Ереже бойынша («100% сенім») оны D48-мен араластырмаймын: алдымен OOM түзелгенін құрылғы логымен бекітеміз, содан кейін — дәл осы талдауға сүйеніп, жеке D49 ретінде.
