@@ -15,13 +15,22 @@ normal).
 
 ## What the numbers say
 
+> **Correction (D51).** The `edatrefused` column above is *not* an EDAT count: the
+> census field was `grep -c "REFUSED"`, which also matches the D41 line
+> `[cellGcmSys] AddressToOffset REFUSED`. Measured with the fixed field
+> (`grep -ciE "\[edat\].*(refus|wrong key|block hash)"`), run 51815181211 reports
+> `edatrefused=0` and `refused_any=8` — so **no CI run in this table ever saw an EDAT
+> refusal**, and the .rap conclusion below rests on the Этап 1 gate message and the
+> `tools/rap2rifkey.py` derivation, not on this column. `tools/test_tools.py::
+> test_boot_gate_bars_fatal_signatures_not_host_fps` pins the distinction.
+
 1. **`rap_hex` must be the owner .rap, not the RIF key.**
    `python3 tools/rap2rifkey.py D9CF42D8E7F824C4730304BA54F095DE` →
    `616AB14108FA50FC1523B8259F2D7F9E`, and feeding the RIF key back gives
    `4F60513308373A76D883B9771B010DE6`. Run 51801485065 failed Этап 1 exactly on
    that mismatch (`pkg_analyzer.py:556-574`, rap-password gate, pinned by
    `test_md5_gate_uses_rap_password_semantics`). With the correct .rap the same
-   PKG passes Этап 1 and `edatrefused` goes 8 → 0.
+   PKG passes Этап 1 (this run refused it with `не та лицензия`).
 
 2. **The D48 reservation path is inert on the headless runner**: both D48 runs
    report `ue3oom=0 memfail=0 reserv=0` and the largest allocation seen is

@@ -5,6 +5,9 @@ import pytest
 
 import hashlib
 import json
+import subprocess
+
+import yaml
 import re
 import struct
 import sys
@@ -2524,26 +2527,87 @@ def test_device_fps_gates_the_real_device_logs(tmp_path):
     assert crashing["drm_checks"] == 0 and crashing["edat_refused"] == 0
 
 
-def test_boot_gate_bars_fatal_signatures_not_host_fps():
-    """D50: the runner cannot judge an absolute rate (measured 5.3..92.8 fps for
-    near-identical code, and the deepest boot was the slowest), so the boot step
-    must bar the fatal signatures instead -- and must never re-introduce a bare
-    "needs 30" failure that would reject a deeper, correct boot."""
-    import yaml
+def test_boot_gate_bars_fatal_signatures_not_host_fps(tmp_path):
+    """D50/D51: the headless boot judgement must bar the crash signatures and the
+    absence of sustained progress -- never an absolute host frame rate -- and it now
+    lives in tools/boot_gate.sh, so this test executes it for real instead of hoping
+    a CI run will reveal a broken regex (it did: an anchored '^[0-9] fps' silently
+    reported windows=0/median=NA on a log with 17 good windows)."""
     repo = Path(__file__).resolve().parents[1]
     data = yaml.safe_load((repo / ".github" / "workflows" / "build-contrast-apk.yml")
                           .read_text(encoding="utf-8"))
-    step = [s for s in data["jobs"]["apk"]["steps"] if "guestboot" in str(s.get("run", ""))]
-    assert len(step) == 1
+    step = [s for s in data["jobs"]["apk"]["steps"] if "boot_gate.sh" in str(s.get("run", ""))]
+    assert len(step) == 1, "exactly one step judges the boot"
     run = step[0]["run"]
-    assert 'grep -qF "OOM "' in run
-    assert 'grep -qF "ENOMEM: window exhausted"' in run
-    assert 'grep -qF "sys_process_exit"' in run
-    assert 'refus' in run and r'\[edat\]' in run  # grep -qiE with escaped brackets
-    assert "boot wedged" in run                       # chronological stall detector
-    assert "acceptance needs 30 (frames=" not in run  # the old host-fps bar is gone
-    assert 'device_fps.py' in run                     # the bar's new home is named
-    # and "last" must be the chronological window, not the sorted maximum
-    assert 'printf "windows=%d median=%.2f best=%.2f"' in run
-    assert 'LASTW="$FPS"' in run
-    assert len(run) <= 21000
+    assert "for ATT in 1 2 3" in run, "the boot must be re-attempted: its depth is nondeterministic"
+    assert "refused all 3 boots" in run, "the retry is bounded and still able to fail"
+    assert "acceptance needs 30 (frames=" not in run
+    assert len(run) < 21000
+
+    gate = repo / "tools" / "boot_gate.sh"
+    assert gate.is_file()
+
+    def frames(n, fps):
+        return [f"[frametime] t={5 * (i + 1)}s {fps} fps, mean 16 ms, worst 20 ms, "
+                f"1 of 30 frames over 34 ms" for i in range(n)]
+
+    def write(name, lines):
+        path = tmp_path / name
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def run_gate(path):
+        return subprocess.run(["bash", str(gate), str(path)], capture_output=True, text=True)
+
+    ok = write("ok.log", ["[evt] LFQueuePush q=5"] + frames(12, "5.3"))
+    r = run_gate(ok)
+    assert r.returncode == 0 and "GATE PASS" in r.stdout, r.stdout
+    assert "windows=12" in r.stdout and "median=5.30" in r.stdout, r.stdout
+
+    for name, line in (
+        ("oom.log", "OOM 1342177200 1310719.875000 1279.999878"),
+        ("enom.log", "[sys_memory] allocate(size=0x50000000) -> ENOMEM: window exhausted (bump 0x70000000)"),
+        ("exit.log", "[sysPrxForUser] sys_process_exit(code=0)"),
+        ("edat.log", "[edat] COALESCED_INT.BIN.EDAT: REFUSED (wrong key, block hash mismatch)"),
+    ):
+        path = write(name, ["[evt] LFQueuePush q=5"] + frames(12, "60") + [line])
+        res = run_gate(path)
+        assert res.returncode == 1, (name, res.stdout)
+        assert "GATE FAIL" in res.stdout, (name, res.stdout)
+
+    few = write("few.log", ["[evt] LFQueuePush q=5"] + frames(3, "60"))
+    r = run_gate(few)
+    assert r.returncode == 1 and "only 3 [frametime] windows" in r.stdout
+
+    wedged = write("wedged.log", ["[evt] LFQueuePush q=5"] + frames(11, "40") + ["[frametime] t=600s 0.4 fps, mean 2500 ms, worst 9000 ms, 1 of 2 frames over 34 ms"])
+    r = run_gate(wedged)
+    assert r.returncode == 1 and "boot wedged" in r.stdout, r.stdout
+
+    # "REFUSED" from another subsystem must not be read as an EDAT refusal: the old
+    # census field conflated them (D41 logs AddressToOffset REFUSED), which is how a
+    # healthy build came to be reported as edatrefused=8.
+    other = write("gcm.log", ["[evt] LFQueuePush q=5"] + frames(12, "60")
+                  + ["[cellGcmSys] AddressToOffset REFUSED: ea 0x00000000 is not a mappable offset"])
+    assert run_gate(other).returncode == 0, run_gate(other).stdout
+
+    missing = run_gate(tmp_path / "nope.log")
+    assert missing.returncode == 2 and "no such log" in missing.stdout
+
+
+def test_boot_gate_reads_the_committed_device_logs():
+    """The script and the device rule must agree on the user's own evidence: the
+    working build passes, the crashing one does not, and the reason named in the
+    crashing log is the D48 signature rather than an EDAT refusal."""
+    repo = Path(__file__).resolve().parents[1]
+    logs = repo / "docs" / "run-logs"
+    working = subprocess.run(["bash", str(repo / "tools" / "boot_gate.sh"),
+                              str(logs / "last_run_err-7.txt")],
+                             capture_output=True, text=True)
+    assert working.returncode == 0, working.stdout
+    assert "windows=17" in working.stdout
+
+    crashing = subprocess.run(["bash", str(repo / "tools" / "boot_gate.sh"),
+                               str(logs / "last_run_err-10.txt")],
+                              capture_output=True, text=True)
+    assert crashing.returncode == 1
+    assert "enomem=2" in crashing.stdout and "edatrefused=0" in crashing.stdout, crashing.stdout

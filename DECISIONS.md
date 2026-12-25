@@ -981,9 +981,15 @@ Run `51773634331` (MEGA-сілтеме): файл **толық жүктелді 
 
 | run | код | windows | last fps | log жол | stallflag | edatrefused |
 |---|---|---|---|---|---|---|
-| 51665257779 | `728b04f` | 16 | 92.8 | 24 758 | 127 | **8** |
+| 51665257779 (жіберілген APK) | `728b04f` | 16 | 92.8 | 24 758 | 127 | 8* |
 | 51802905864 | `e668ad4` (D48) | 3 | 10.2 | 26 571 | 135 | 0 |
 | 51815181211 | `6af9582` (D48) | **118** | **5.3** | **266 388** | **38** | 0 |
+
+\* `edatrefused` ескі census-те `grep -c REFUSED` болған — ол D41-дің
+`[cellGcmSys] AddressToOffset REFUSED` жолын да санайды. D51-де нақты
+`[edat] …refus` саны қосылды: ешбір CI run-да EDAT бас тартуы болмаған.
+Қорытынды (кілт бағыты) оған емес, Этап 1 gate хабарламасы мен
+`tools/rap2rifkey.py` деректеріне сүйенеді.
 
 Ең терең boot (118 терезе, 266k жол, stallflag 127→38, worst_wait 535→90 s) — ең
 баяуы. Яғни CI-дегі жоғары fps «жұмыс істеп тұр» дегенді білдірмейді: ол көбіне
@@ -1012,3 +1018,30 @@ PASS/FAIL/FAIL/FAIL/FAIL/FAIL/FAIL).
 
 **Түйін (delivery шарты):** жаңа APK-ны құрылғыда жүгіріп, логын
 `tools/device_fps.py`-дан өткізбейін «ойын тұрақты 30+ FPS-те» деп айтпаймын.
+
+## D51 (2026-12-25): boot gate — `tools/boot_gate.sh`; boot 3 рет қайталанады
+
+Run `51830767985` (head `6ea63ead`, дәл сол код) **frames=2** берді, ал `51815181211`
+кешегі `6af9582`-де **118** терезе берген еді. Яғни headless boot-тың тереңдігі
+**нондетерминді**: әр boot жаңа raw SPU job binary ашады (`jobdump bins=2` ↔ `bins=3`),
+сол күйі бойынша тереңдік пен fps өзгереді (өлшенген терезелер: 1, 2, 3, 16, 118).
+Бір сәтсіз үлгі build-ті шешпеуі керек, сондықтан:
+
+- қақпа логикасы inline YAML-дан **`tools/boot_gate.sh`**-ке көшірілді: ол
+  `pytest`-пен нақты орындалады (12 тест: PASS + әр fatal сигнатура + few + wedged +
+  `AddressToOffset REFUSED` ≠ EDAT refus + жоқ файл → rc=2), ал YAML-дағы ең ұзын
+  блок 23 176 → **21 417** таңбаға қысқарды (dispatch 422-сіз жеткілікті қор);
+- guest boot **максимум 3 рет** қайталанады, біреуі өтсе — тоқтайды; әрекет
+  сайын `game-boot-guest-<n>.log` + `boot-gate.log` сақталады, ал `::notice::`-те
+  `gate windows=N median/best/last sig[oom enomem exit edatrefused reservation]`
+  көрініп тұрады;
+- **түзетілген өлшем:** census-тегі `edatrefused` шын мәнінде барлық `REFUSED`
+  жолдарын санаған (D41 `AddressToOffset REFUSED` қоса). Енді `refused_any` және
+  нақты `[edat] …(refus|wrong key|block hash)` бөлек;
+- **табылған bug:** `boot_gate.sh`-тың алғашқы нұсқасында fps регекспі `^`-пен
+  қате жазылды (терезелер 0-ге түсті) — дәл осы тест арқылы ұсталды. Осының бәрі
+  gate-ті YAML-дан шығарудың нақты пайдасы.
+
+Шарттар өзгерген жоқ: `windows >= 10`, `OOM `/`ENOMEM: window exhausted`/
+`sys_process_exit` = 0, EDAT refus = 0, соңғы терезе `>= 1 fps`; ал «тойтқын 30 FPS»
+`tools/device_fps.py` арқылы құрылғы логында (`-7`: 17 терезе, median 60.0 → PASS).
