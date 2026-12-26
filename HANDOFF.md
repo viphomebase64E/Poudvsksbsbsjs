@@ -261,3 +261,25 @@ APK жасалмады (D51b түзетілді: Actions `bash -e`-мен жүр
 өткізу; қалған bug-тар: Mali `no memory type with properties 0xe` (DECISIONS D48b),
 `FORTIFY: destroyed mutex` teardown, `[mfc] REJECTED malformed transfer size=17121604`.
 Жұмыс істемейтін ескі APK: `contrast-beta-728b04fe82` (ауыстырылады).
+
+## D51 DELIVERED (2026-12-26): APK `contrast-beta-26c10990b8`
+
+`https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-26c10990b8/app-release.apk`
+— 244,819,464 байт, package `kz.inurasi.contrastt` (ескісінің үстіне орнатылады).
+
+Ішіндегі нақты түзетулер:
+1. **D48** — `runtime/syscalls/sys_memory.c`: 1280 MB резерв ENOMEM болмай,
+   `0x80000000..0xD0000000` терезесін алады (краш себебі, дәлел: err-10:314-316 + out-10:109).
+2. **D48d** — `rap_hex` = иелік `.rap` `D9CF42D8…` → `$PS3_RIF_KEY` = `616AB141…`
+   (бұрын RIF-кілті кіріс болған; `tools/rap2rifkey.py`-мен дәлелденген).
+3. **D50/D51** — gate: `tools/boot_gate.sh` (117 терезе, GATE PASS) + best-of-3 boot;
+   **D51b/D51c** — diag errexit және CDN fetch retries.
+
+**Тексеру (acceptance):** ойынды краш болған жерге дейін жүгіртіп, логын алып
+`python3 tools/device_fps.py <log>` өткізу — өлшем: 10+ `[frametime]` терезесі,
+median ЖӘНЕ last >= 30 fps, `OOM`/`ENOMEM`/`sys_process_exit` = 0.
+Осы құрал `-7` логында PASS (17 терезе, 60.0), `-10`-да FAIL (краш) — бекітілген.
+
+**Келесі (лог нәтижесіне байланысты):** Mali `no memory type with properties 0xe`
+(DECISIONS D48b — flush-сіз fallback қаупі бар, сондықтан жеке D49), `FORTIFY:
+destroyed mutex` ×5, `[mfc] REJECTED malformed transfer size=17121604`.

@@ -161,3 +161,28 @@ it), which is why the game runs, but it is the right thing to fix next.
 
 **Delivered:** release `contrast-beta-728b04fe82`, `app-release.apk`
 244,816,320 bytes.
+
+## Run 51862171977 — head `26c10990` → release `contrast-beta-26c10990b8` (2026-12-25)
+
+The first build that carries the crash fix and the correct license input. Read out
+of check-run annotations (job 160362382773):
+
+```
+файл: size=899578848 magic=7f504b4780000001 формат=PKG        (D48c classifier)
+личный .rap принят (16 байт; содержимое и хеш не логируются)   (owner .rap, D48d)
+guestboot attempt=1 rc=124 lines=47694 mode=1 frames=14 lastfps=4.0
+gate windows=14 median=4.00 best=36.20 last=4.0   sig[oom=0 enomem=0 exit=0 edatrefused=0 reservation=0] GATE PASS
+forceboot rc=124 frames=120 lastfps=262.9 flips=37413/37376 usercmd=596 fakes=0 lines=8709 budget=600s
+```
+
+* GATE PASS on the **first** attempt under D51's bars (>= 10 windows, zero OOM /
+  `ENOMEM: window exhausted` / `sys_process_exit` / EDAT refusal, last window >= 1 fps).
+* `fakes=0` matters: the A/B boot ran with `SPURS_EF_FORCE=1` in the environment but
+  the fake-completion path printed nothing, so 37,413 delivered flips and 596 SPURS
+  user commands are real progress, not a faked-out loop.
+* `reservation=0` is expected and is the honest limit of this evidence: the 1280 MB
+  request only happens on the device, so D48 is verified by the device log, not here.
+* Steps 22 (D51b errexit fix) and 13 (D51c fetch retries) passed for the first time.
+* APK: `app-release.apk`, 244,819,464 bytes,
+  `https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-26c10990b8/app-release.apk`
+  (release page: `/releases/tag/contrast-beta-26c10990b8`).
