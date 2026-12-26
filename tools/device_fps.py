@@ -25,6 +25,7 @@ input is read as bytes and split the way `strings` would.
 
 Usage:
     python3 tools/device_fps.py docs/run-logs/last_run_err-7.txt
+    python3 tools/device_fps.py err.txt --gate-memory --gate-draws
     python3 tools/device_fps.py out.log err.log --json-out device-fps.json
 """
 from __future__ import annotations
@@ -58,6 +59,13 @@ MEM_RE = re.compile(r"\[mem\] VmHWM (\d+) MB, VmRSS (\d+) MB")
 REAPED_RE = re.compile(r"reaped (\d+) MB")            # cumulative, the free() line
 REAPER_RE = re.compile(r"reaper dropped (\d+) MB idle")   # one event, the host's line
 PRESSURE_RE = re.compile(r"\[mem\] pressure:")
+
+# D55: the geometry axis.  A black screen at 172 fps is exactly what the delivered
+# build recorded -- every one of last_run_err-11.txt's 146 [vk-stats] lines read
+# "0.0 draws", i.e. each frame was a clear and nothing else.  Frame rate cannot see
+# that, this can:
+#   [vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, ... CmdClearColorImage 2.0
+DRAWS_RE = re.compile(r"\[vk-stats\].*?([0-9]+(?:\.[0-9]+)?) draws")
 FILECHECK_RE = re.compile(
     r"\[filecheck\] (\w+): (\d+)/(\d+) files, (\d+) MB hashed, (\d+) s \(VmRSS (-?\d+) MB\)")
 WINDOW_T_RE = re.compile(r"\[frametime\]\s+t=(\d+)s")
@@ -80,6 +88,7 @@ def analyze(paths: list[Path]) -> dict:
     fps = [float(m.group(1)) for line in lines if (m := FRAME_RE.search(line))]
     per_window_frames = [int(m.group(1)) for line in lines if (m := FRAMES_IN_WINDOW_RE.search(line))]
     exits = [int(m.group(1)) for line in lines if (m := EXIT_RE.search(line))]
+    draws = [float(m.group(1)) for line in lines if (m := DRAWS_RE.search(line))]
     return {
         "log_lines": len(lines),
         "windows": len(fps),
@@ -98,6 +107,9 @@ def analyze(paths: list[Path]) -> dict:
         "drm_checks": sum(1 for line in lines if "DRM availability check" in line),
         "segv": sum(1 for line in lines if "SIGSEGV" in line or "Segmentation fault" in line),
         "asserts": sum(1 for line in lines if re.search(r"Assertion .* failed", line)),
+        "vk_frames": len(draws),
+        "draws_max": max(draws) if draws else None,
+        "draws_nonzero": sum(1 for d in draws if d > 0),
         **memory(lines),
     }
 
@@ -163,8 +175,32 @@ def memory_problems(report: dict, grow_mb: int = 400) -> list[str]:
     return problems
 
 
+def drawing_problems(report: dict, need_windows: int = 10) -> list[str]:
+    """D55's own failure condition: a run that never rasterises anything.
+
+    Reported by default and gated only with --gate-draws.  It is deliberately not part
+    of the plain fps verdict: every committed fixture -- last_run_err-7.txt (90 lines),
+    last_run_err-10.txt (3) and last_run_err-11.txt (146) -- shows "0.0 draws", so this
+    signal describes a condition the port has had all along, and we have no healthy
+    fixture to compare against yet.  Once a device run with a picture exists, this is
+    the number that says so, and --gate-draws makes it a hard rule.
+    """
+    problems: list[str] = []
+    frames = report.get("vk_frames") or 0
+    if frames == 0:
+        problems.append("no [vk-stats] lines at all -- this build never printed frame "
+                        "stats, so the picture cannot be judged from this log")
+    elif not report.get("draws_nonzero") and report.get("windows", 0) >= need_windows:
+        problems.append(
+            f"all {frames} [vk-stats] frames report 0.0 draws -- nothing was ever "
+            "rasterised, so the screen stays black however high the fps (D55); the "
+            "FIFO orphan-recovery pin in gcm_fea_orphan_check() is one measured cause, "
+            "see docs/black-screen.md")
+    return problems
+
+
 def verdict(report: dict, need_windows: int, need_fps: float,
-            gate_memory: bool = False) -> list[str]:
+            gate_memory: bool = False, gate_draws: bool = False) -> list[str]:
     problems: list[str] = []
     if report["windows"] < need_windows:
         problems.append(f"only {report['windows']} [frametime] windows (needs >= {need_windows})")
@@ -187,6 +223,8 @@ def verdict(report: dict, need_windows: int, need_fps: float,
         problems.append(f"last window {report['last']:.1f} fps -- the rate is not sustained")
     if gate_memory:
         problems.extend(memory_problems(report))
+    if gate_draws:
+        problems.extend(drawing_problems(report, need_windows))
     return problems
 
 
@@ -199,6 +237,9 @@ def main() -> int:
     parser.add_argument("--gate-memory", action="store_true",
                         help="also FAIL on the D52 memory picture (reaper idle while the "
                              "resident set grew, a 1.4 GB peak, a silent stop)")
+    parser.add_argument("--gate-draws", action="store_true",
+                        help="also FAIL when no frame ever submitted geometry "
+                             "(0.0 draws in every [vk-stats] line -- a black screen)")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
@@ -208,7 +249,7 @@ def main() -> int:
         return 2
 
     report = analyze(args.log)
-    problems = verdict(report, args.windows, args.fps, args.gate_memory)
+    problems = verdict(report, args.windows, args.fps, args.gate_memory, args.gate_draws)
     if args.json_out:
         args.json_out.write_text(json.dumps({**report, "problems": problems}, indent=2) + "\n",
                                  encoding="utf-8")
@@ -232,6 +273,10 @@ def main() -> int:
             print(f"device_fps filecheck events={len(report['filecheck'])} last={last['phase']} "
                   f"{last['done']}/{last['total']} files {last['mb']} MB in {last['secs']}s "
                   f"(VmRSS {last['rss_mb']} MB)")
+        fmt_d = lambda v: "-" if v is None else (f"{v:g}" if isinstance(v, float) else v)
+        print(f"device_fps drawing vk_frames={report['vk_frames']} "
+              f"max_draws={fmt_d(report['draws_max'])} "
+              f"frames_with_geometry={report['draws_nonzero']}")
         print(f"device_fps edat rifkey_loaded={report['rif_key_loaded']} "
               f"drm_checks={report['drm_checks']} decrypted={report['edat_ok']} "
               f"refused={report['edat_refused']}")

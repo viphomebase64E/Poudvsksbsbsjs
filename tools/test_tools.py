@@ -2718,6 +2718,58 @@ def test_device_fps_memory_problems_are_measured_not_assumed(tmp_path):
     assert "reaper never fired" in out, out
 
 
+def test_device_fps_can_fail_a_black_screen(tmp_path):
+    """D55: "0.0 draws" in every frame has to be a verdict, not a footnote.
+
+    last_run_err-11.txt ran the game at 144-217 fps while the screen stayed black,
+    because each frame was a clear and nothing else -- 146 of 146 [vk-stats] lines
+    read "0.0 draws". A frame-rate rule cannot see that at all, so the tool now
+    reports the geometry on every run (which leaves the committed fixtures' verdicts
+    alone) and fails it only when --gate-draws asks for it.
+    """
+    repo = Path(__file__).resolve().parents[1]
+    script = repo / "tools" / "device_fps.py"
+
+    def check(lines, *extra):
+        log = tmp_path / "l.txt"
+        log.write_bytes(("\n".join(lines) + "\n").encode())
+        r = subprocess.run([sys.executable, str(script), str(log), *extra],
+                           capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    windows = ["[frametime] t=%ds 60.0 fps, mean 16.6 ms, worst 20.0 ms, 0 of 300 frames over 34 ms"
+               % i for i in range(5, 160, 5)]
+    black = windows + ["[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits"] * 3
+    lit = windows + ["[vk-stats] a frame: 12.0 draws, 30.0 records",
+                     "[vk-stats] a frame: 9.5 draws, 22.0 records"]
+
+    # 1. default: said out loud, never changes the verdict
+    code, out = check(black)
+    assert code == 0, out
+    assert "vk_frames=3" in out and "max_draws=0" in out and "frames_with_geometry=0" in out, out
+
+    # 2. --gate-draws: the same log is a FAIL, and the reason names the screen
+    code, out = check(black, "--gate-draws")
+    assert code == 1, out
+    assert "3 [vk-stats] frames report 0.0 draws" in out, out
+
+    # 3. geometry present -> nothing is claimed
+    code, out = check(lit, "--gate-draws")
+    assert code == 0, out
+    assert "max_draws=12" in out and "frames_with_geometry=2" in out, out
+
+    # 4. a build that never printed [vk-stats] is called out, not guessed about
+    code, out = check(windows, "--gate-draws")
+    assert code == 1 and "no [vk-stats] lines" in out, out
+
+    # 5. the real black-screen fixture: unchanged PASS by default, FAIL when gated
+    r = subprocess.run([sys.executable, str(script),
+                        str(repo / "docs" / "run-logs" / "last_run_err-11.txt"), "--gate-draws"],
+                       capture_output=True, text=True)
+    assert r.returncode == 1, r.stdout
+    assert "146 [vk-stats] frames report 0.0 draws" in r.stdout, r.stdout
+
+
 def test_d55_fifo_wakeup_simulator_agrees_with_the_overlay():
     import hle_overlays
 

@@ -89,8 +89,13 @@ D55 rule     : rewinds=32  giveups=40 untracked-rewinds=0
 ## Не күтеміз (келесі құрылғы логы)
 
 ```
-python3 tools/device_fps.py <err> --gate-memory
+python3 tools/device_fps.py <err> --gate-memory --gate-draws
 ```
+
+D55c: `--gate-draws` — «барлық кадр `0.0 draws`» болса, жүгіру **FAIL** болады
+(бұрын fps осі мұны мүлдем көрмейтін: 144–217 fps + қара экран = PASS). Терезе сайын `device_fps drawing vk_frames=… max_draws=…
+frames_with_geometry=…` жолы әрқашан басылады, сондықтан ескі fixture-лердің
+үкімі өзгермейді, бірақ санды логтан бірден көруге болады.
 
 - `[fifo] orphan FEAD` жолдары **аз** болуы керек (маркер басына ≤1–2), ал
   «keeps being skipped — performing its flip out-of-band» жолы io-ды қайталамауы тиіс;

@@ -1181,3 +1181,19 @@ by integration»** (`POST /repos/…/releases`, 3 әрекет). Себебі �
 permissions»**. Ол өзгермегенше релиз 31-қадамда емес, әкім-токенмен
 сырттан жасалады (песокtan тег жасау сәтті өтті — токенде `contents: write`
 бар), ал APK артефактінің өзін 30-қадам жоғалтпайды.
+
+### D55c: қабылдау ережесі қара экранды көрмейтін еді
+
+`tools/device_fps.py` — жалғыз шешуші құрал — FPS- пен fatal сигнатураларды ғана
+санап, err-11-ге **PASS** берді; ал сол логта 146/146 кадр `0.0 draws` еді, яғни
+экран бос. Енді:
+
+- әр жүгіруде `device_fps drawing vk_frames=N max_draws=X frames_with_geometry=K`
+  жолы басылады (ескі fixture үкімдері өзгермеді);
+- `--gate-draws` — «барлық кадр `0.0 draws`» дегенді **FAIL** дейді (терезе
+  саны ≥ `--windows` болғанда ғана), ал `[vk-stats]` мүлдем болмаса — «бұл логтан
+  суретті бағалау мүмкін емес» делінеді (болжау емес);
+- дәлел: `test_device_fps_can_fail_a_black_screen` (синтетикалық 4 жағдай +
+  нақты err-11: әдепкі PASS, `--gate-draws` FAIL, `146 [vk-stats] frames`).
+
+`pytest tools/test_tools.py -q` → **118 passed**.

@@ -341,7 +341,8 @@ gcc -Werror) және `pytest tools/test_tools.py -q` → 117 passed.
 permissions → Read and write permissions**; болмаса релиз әкім-токенмен
 сырттан жасалады (тег жасау песокта сәтті өтті).
 
-**Келесі acceptance (D55 бар лог):** `[vk-stats] … draws > 0` (міндетті),
+**Келесі acceptance (D55 бар лог, `--gate-draws` арқылы өлшенеді):**
+`device_fps drawing … frames_with_geometry>0` (міндетті),
 `[fifo] orphan` жолдары маркер басына ≤1–2, `[flip] hb` `get`/`put` жылжуы,
 плюс D52 осі: `--gate-memory` бойынша `pressure>=1`/`dropped>0` немесе
 `grew` < 400 MB, `[filecheck] done`, `lifetime` > 65 с.
