@@ -697,8 +697,15 @@ jobs:
             if [ "${rcg:-1}" != "0" ] && [ "${rcg:-1}" != "124" ]; then
               fail "guest-side boot exited rc=$rcg (see game-boot-guest.log)" "$BOOTLOG"
             fi
-            GATE=$(bash "$GITHUB_WORKSPACE/tools/boot_gate.sh" "$BOOTLOG" 2>&1 | tr '\n' '~' | cut -c1-520)
-            echo "::notice::$GATE"
+            # D54b: run 51939117800 died here, after ONE attempt, without ever printing a
+            # gate notice -- this assignment is a standalone command substitution, so with
+            # Actions' `bash -e -o pipefail` (see D51b, ERROR #11) a boot_gate.sh FAIL made
+            # the STEP exit 1 and the best-of-3 loop never reached attempts 2 and 3. The
+            # delivered run only looked fine because its FIRST attempt passed. A refused
+            # boot is an observation, so collect its status like every budgeted command.
+            rcgate=0
+            GATE=$(bash "$GITHUB_WORKSPACE/tools/boot_gate.sh" "$BOOTLOG" 2>&1 | tr '\n' '~' | cut -c1-520) || rcgate=$?
+            echo "::notice::gate attempt=$ATT rc=$rcgate $GATE"
             printf '%s\n' "attempt=$ATT $GATE" >> "$RUN_DIR/logs/boot-gate.log"
             case "$GATE" in *"GATE PASS"*) break;; esac
             if [ "$ATT" = "3" ]; then
