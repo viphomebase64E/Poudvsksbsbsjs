@@ -73,6 +73,23 @@ stderr `_IONBF` (android_main.cpp:419), сондықтан өлім сәті л�
    stopped: i/N, M MB hashed, T s (VmRSS R MB)` жолдары дәл `[mem]` жолдарының
    арасына түседі. Келесі логта check-тің RSS-ке әсері **тікелей өлшенеді**.
 
+## Басқару түймелерінің өзі (панельден тыс) — дәлел жоқ еді
+
+`TouchControls` → `nativeTouchPad()` → `s_touch_btns/s_touch_sticks` (atomic) →
+`cellPad_set_host_input(touch_host_input)` (android_main.cpp:562) →
+`pad_poll_host_input()` port 0-ге қосады. Тізбек коdda бар, бірақ
+`last_run_err-11.txt`-де (2115 жол) **pad туралы бір де жол жоқ** — «түйме
+басылды, ойын естіді» дегенді лог растай алмайтын. Енді `touch_host_input`
+саусақ тиген сайын ~5 с-те бір рет жазады:
+
+```
+[pad] touch -> port 0: btns=0x4000 L=128,96 R=128,128 (4123 polls, 611 with input)
+```
+
+Үш жағдай ажырайды: жол жоқ → hook өлі; `with input` өспейді → UI жібермейді;
+өседі де ойын қимылдамайды → merge/порт жағы. Мінез өзгерген жоқ — бұл сол
+return мәнін ғана жазып тұр.
+
 ## Келесі логта не өлшенеді (құрал дайын)
 
 ```

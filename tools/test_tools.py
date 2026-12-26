@@ -2716,3 +2716,38 @@ def test_device_fps_memory_problems_are_measured_not_assumed(tmp_path):
     code, out = check(ballooning, "--gate-memory")
     assert code == 1, out
     assert "reaper never fired" in out, out
+
+
+def test_d52_overlay_group_is_registered_and_chains_on_d48():
+    """The hash chain alone must prove D52 ships, even where no C toolchain exists.
+
+    tools/test_d52_free_returns_memory.py skips without a POSIX compiler or without the
+    extracted fork sources -- the runner that builds the gate has neither. This is the
+    part that can always be checked: the group exists, it starts exactly where the D48
+    reservation ends, it is in the apply order, and its pairs say the things the fix is
+    made of (madvise, the reap export, the log line the device rule greps).
+    """
+    import hle_overlays
+
+    d48 = [o for o in hle_overlays.FAILCLOSED14_FILE_OVERLAYS
+           if o.path == "runtime/syscalls/sys_memory.c"][0]
+    assert len(hle_overlays.D52_MEMORY_FILE_OVERLAYS) == 1
+    d52 = hle_overlays.D52_MEMORY_FILE_OVERLAYS[0]
+    assert d52.path == "runtime/syscalls/sys_memory.c"
+    assert d52.base_sha256 == d48.patched_sha256, "D52 must chain on D48's output"
+    assert re.fullmatch(r"[0-9a-f]{64}", d52.patched_sha256)
+    assert d52.patched_sha256 != d52.base_sha256
+    for old, new in d52.replacements:
+        assert old and new and old != new
+
+    joined = "\n".join(new for _, new in d52.replacements)
+    assert "MADV_DONTNEED" in joined and "sys_mem_dontneed" in joined
+    assert "uint64_t sys_memory_reap_freed(void)" in joined      # what android_main.cpp calls
+    assert "uint32_t sys_memory_reaped_mb(void)" in joined       # what the panel row reads
+    assert "SYS_MEM_FREE_DONTNEED" in joined                     # the A/B that settles it
+    assert "reaped %u MB" in joined                              # device_fps.py's signal
+    assert "sys_mem_dontneed(addr, size);" in joined             # actually called on free
+    # and the group is really applied, not just defined
+    src = (Path(__file__).parent / "hle_overlays.py").read_text()
+    assert src.count("_apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)") == 1
+    assert "*D52_MEMORY_FILE_OVERLAYS)" in src                   # the final-state chain

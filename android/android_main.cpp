@@ -215,7 +215,28 @@ static int touch_host_input(void* user, int focused, CellPadHostInput* out)
     /* 1 = the overlay carried input this poll (cellPad's keyboard-vs-pad
      * heuristic); idle ticks say 0 so a real controller stays the one that
      * was "touched last". */
-    return b != 0u || st != 0x80808080u;
+    const int live = (b != 0u) || (st != 0x80808080u);
+
+    /* D53 audit: the on-screen controls were the one part of the input chain
+     * nothing in the log could confirm -- last_run_err-11.txt has 2115 lines and
+     * not one of them mentions the pad, so "the buttons work" rested on the
+     * player's word. One line per ~5 s while a finger is down, and a running
+     * count of polls that carried input: a device log can now distinguish a
+     * press the UI never sent (0 touched), one the runtime never merged
+     * (touched grows, the game ignores it) and a dead hook (no line at all).
+     * Nothing here is new behaviour -- this only reports what the return value
+     * below already decided. */
+    static unsigned long long s_polls = 0, s_touched = 0;
+    static long long s_pad_next = 0;
+    s_polls++;
+    if (live) s_touched++;
+    if (live && now >= s_pad_next) {
+        s_pad_next = now + 5;
+        fprintf(stderr, "[pad] touch -> port 0: btns=0x%04X L=%d,%d R=%d,%d"
+                        " (%llu polls, %llu with input)\n",
+                b & 0xFFFFu, out->lx, out->ly, out->rx, out->ry, s_polls, s_touched);
+    }
+    return live;
 }
 
 extern "C" JNIEXPORT void JNICALL
