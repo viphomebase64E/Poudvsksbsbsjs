@@ -2635,3 +2635,84 @@ def test_d52_freed_guest_memory_is_returned_to_the_os():
     assert "PASS" in out or "SKIP" in out, out
     if "SKIP" not in out:
         assert "reuse after reap ok" in out, out        # the reuse path still works
+
+
+def test_device_fps_reads_the_memory_axis_of_the_committed_logs():
+    """D52/D53: the frame-rate rule cannot see a low-memory kill; the [mem] lines can.
+
+    The delivered build holds 144 fps and still dies (docs/run-logs/last_run_err-11.txt),
+    so the tool has to report the resident-set picture and --gate-memory has to fail it,
+    while the healthy fixture (last_run_err-7.txt, 60 fps) must NOT: that one ran 85 s and
+    grew 0 MB, which is what "the player quit" looks like.
+    """
+    repo = Path(__file__).resolve().parents[1]
+    logs = repo / "docs" / "run-logs"
+
+    def run(log, *extra):
+        r = subprocess.run([sys.executable, str(repo / "tools" / "device_fps.py"),
+                            str(logs / log), *extra], capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    code, out = run("last_run_err-11.txt")
+    assert code == 0, out                                  # fps verdict unchanged by default
+    assert "grew=709 MB" in out and "peak=1452" in out, out
+    assert "reaped=0 MB" in out and "pressure=0" in out, out
+    assert "lifetime=65s" in out, out
+
+    code, out = run("last_run_err-11.txt", "--gate-memory")
+    assert code == 1, out
+    assert "reaper never fired" in out and "low-memory kill" in out, out
+
+    code, out = run("last_run_err-7.txt", "--gate-memory")
+    assert code == 0, out                                  # the healthy run is not accused
+    assert "grew=0 MB" in out, out
+
+    # An older build has no [mem] lines at all: say so instead of inventing a verdict.
+    code, out = run("last_run_err-10.txt", "--gate-memory")
+    assert "the build predates D52" in out, out
+
+
+def test_device_fps_memory_problems_are_measured_not_assumed(tmp_path):
+    """A synthetic log proves each new signal fires only on its own evidence."""
+    repo = Path(__file__).resolve().parents[1]
+    script = repo / "tools" / "device_fps.py"
+    healthy = ["[frametime] t=%ds 60.0 fps, mean 16.6 ms, worst 20.0 ms, 0 of 300 frames over 34 ms" % i
+               for i in range(5, 160, 5)]
+    healthy += ["[mem] VmHWM 500 MB, VmRSS 500 MB", "[mem] VmHWM 502 MB, VmRSS 502 MB"]
+
+    def check(lines, *extra):
+        log = tmp_path / "l.txt"
+        log.write_bytes(("\n".join(lines) + "\n").encode())
+        r = subprocess.run([sys.executable, str(script), str(log), *extra],
+                           capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    # 1. reaper fired and the set came back down -> no memory problem
+    reaped = healthy + ["[mem] pressure: VmRSS 1000 MB >= 990 MB (device 2976 MB), "
+                        "reaper dropped 300 MB idle, now 700 MB"]
+    code, out = check(reaped, "--gate-memory")
+    assert code == 0, out
+    # two different numbers, on purpose: reaped= is the allocator's own running total,
+    # dropped= is what the host's pressure watch reclaimed in its events.
+    assert "pressure=1" in out and "dropped=300 MB" in out, out
+
+    # 2. the file check finished -> nothing is claimed about it
+    done = reaped + ["[filecheck] start: 0/4310 files, 0 MB hashed, 0 s (VmRSS 712 MB)",
+                     "[filecheck] done: 4310/4310 files, 4210 MB hashed, 128 s (VmRSS 730 MB)"]
+    code, out = check(done, "--gate-memory")
+    assert code == 0, out
+    assert "filecheck events=2 last=done" in out, out
+
+    # 3. the check still running when the log ends -> that is D53's failure shape
+    stuck = done[:-1] + ["[filecheck] running: 1200/4310 files, 1532 MB hashed, 41 s (VmRSS 1180 MB)"]
+    code, out = check(stuck, "--gate-memory")
+    assert code == 1, out
+    assert "still hashing" in out and "1200/4310" in out, out
+
+    # 4. growth WITHOUT the reaper is the pre-D52 signature (and only then)
+    ballooning = healthy + ["[sys_memory] free(0x4E200000) size=0x440000 "
+                            "(live=226 MB, free 4 MB in 1 blocks, reaped 0 MB)",
+                            "[mem] VmHWM 1452 MB, VmRSS 1170 MB"]
+    code, out = check(ballooning, "--gate-memory")
+    assert code == 1, out
+    assert "reaper never fired" in out, out

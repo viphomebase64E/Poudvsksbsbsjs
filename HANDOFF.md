@@ -283,3 +283,38 @@ median ЖӘНЕ last >= 30 fps, `OOM`/`ENOMEM`/`sys_process_exit` = 0.
 **Келесі (лог нәтижесіне байланысты):** Mali `no memory type with properties 0xe`
 (DECISIONS D48b — flush-сіз fallback қаупі бар, сондықтан жеке D49), `FORTIFY:
 destroyed mutex` ×5, `[mfc] REJECTED malformed transfer size=17121604`.
+
+## D52/D53 (2026-12-26): «Проверка файлов» крашы + мәзір аудиті — build in progress
+
+**Дәлелденген нәтиже:** `contrast-beta-26c10990b8` құрылғыда **істейді** —
+`docs/run-logs/last_run_err-11.txt` → `windows=13 median=144.4 last=172.7
+reservation=1 oom=0 enomem=0 exit=[]` = PASS, ал `[sys_memory] allocate(0x50000000)
+-> 0x80000000 in the RESERVATION window` жолы D48 түзетуінің нақты жұмыс істегенін
+көрсетеді.
+
+**Жаңа краш (пайдаланушы хабарлаған) — ойын емес, жады:** 65 с-те процесс сау
+кадрлар арасында үзіледі, алдында `VmHWM 1001 → 1452 MB (VmRSS 1170)`,
+`[clock] iters=218 wait=959ms`; stderr `_IONBF`, сондықтан қателік жолының
+болмауы — сыртқы өлім (LMK). Себебі: босатылған guest диапазондары reuse list-те
+commit-ленген күйде қалады (`vm_commit` = тек mprotect, `MADV_DONTNEED` жоқ).
+
+**Не жіберілді (commit `10c6129`, run 51936691749):**
+1. **D52** — `sys_memory.c` overlay: free кезінде ≥4 MB диапазонды
+   `madvise(MADV_DONTNEED)`; `sys_memory_reap_freed()/reaped_mb()`;
+   `free()` жолы `reaped N MB`. Өлшем: RSS 407 → 258 MB (150 MB free), A/B-да
+   түспейді — `tools/test_d52_free_returns_memory.py` (gate-ке тіркелген, 115 тест).
+2. **D52b** — `rss_thread`: VmRSS > RAM/3 болғанда және әр +64 MB-та reaper-ды
+   шақырады, `[mem] pressure: … reaper dropped N MB idle, now M MB`.
+3. **D53** — «Проверка файлов»: background приоритет, бір 128 KB buffer, файл
+   сайын `posix_fadvise(DONTNEED)`, 200 файл сайын пауза, қайта басу = тоқтату,
+   `nativeFileCheck()` → `[filecheck]` жолдары логқа.
+4. **D53 аудит** — 18 түйме, `docs/menu-audit.md`. Түзетілген нақты ақаулар:
+   `Поворот`-тың алғашқы басуы өлі (`0°` ешқайда қабылданбайды), `iniValue()`
+   16 KB-ны бір `read()`-мен оқитын, `sendLog()/zipOne()` лог құйрығын
+   толық алмайтын, `Звук/Подробный лог/RSX_ANISO` — тек келесі стартта (енді
+   жолда жазылған), Диагностикада `idle N MB` пайда болды.
+
+**Келесі acceptance (жаңа лог, `10c6129` үстінен):**
+`python3 tools/device_fps.py <err> --gate-memory` — `pressure>=1`, `dropped>0` немесе
+`grew` < 400 MB, `[filecheck] done`, ал `lifetime` 65 с-тен асуы керек. FPS барыры
+бұрынғыдай: 10+ терезе, median ЖӘНЕ last ≥ 30, fatal сигнатуралар 0.

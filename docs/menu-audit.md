@@ -73,6 +73,24 @@ stderr `_IONBF` (android_main.cpp:419), сондықтан өлім сәті л�
    stopped: i/N, M MB hashed, T s (VmRSS R MB)` жолдары дәл `[mem]` жолдарының
    арасына түседі. Келесі логта check-тің RSS-ке әсері **тікелей өлшенеді**.
 
+## Келесі логта не өлшенеді (құрал дайын)
+
+```
+python3 tools/device_fps.py docs/run-logs/last_run_err-12.txt --gate-memory
+```
+
+`device_fps` енді жады осьін де оқиды (err-11 үстінде тексерілген):
+
+```
+device_fps memory samples=6 hwm=743->1452 peak=1452 grew=709 MB reaped=0 MB pressure=0 dropped=0 MB lifetime=65s
+```
+
+- `reaped=` — `sys_memory`-дің free() жолындағы жинақталған сан (D52);
+- `dropped=` + `pressure=` — host қысым бақылауының оқиғалары (D52b);
+- `filecheck events=N last=<phase>` — «Проверка файлов» өтті ме, қалды ма;
+- `--gate-memory` — осылардың бірі бұзылса FAIL (әдепкі fps үкімі өзгерген жоқ:
+  `-11` әдепкіде PASS, `-7` `--gate-memory`-да да PASS).
+
 **Shell-тен тыс ескерту:** `drm_checks=0 decrypted=0` (EDAT жолы құрылғыда әлі
 жалпы іске қосылған жоқ) және D48b Mali `no memory type with properties 0xe` —
 бұлар菜单-ге қатысы жоқ, ашық күйде.

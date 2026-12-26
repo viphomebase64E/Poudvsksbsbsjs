@@ -45,6 +45,23 @@ EDAT_REFUSE_RE = re.compile(r"\[edat\].*(refus|REFUS|wrong key|block hash mismat
 EDAT_OK_RE = re.compile(r"\[edat\].*decrypted\s+\d+\s+bytes|\[edat\].*klicensee #\d+ registered")
 FRAMES_IN_WINDOW_RE = re.compile(r"of (\d+) frames over \d+ ms")
 
+# D52/D53: the memory axis. The delivered build holds 144 fps and then dies with no
+# error line at all (docs/run-logs/last_run_err-11.txt), which a frame-rate rule cannot
+# see. The log itself says what happened, because the host prints its own resident set
+# every 10 s ([mem] VmHWM/VmRSS) and the allocator now prints what it handed back:
+#
+#   [mem] VmHWM 1001 MB, VmRSS 963 MB
+#   [sys_memory] free(...) ... reaped 4 MB)
+#   [mem] pressure: VmRSS 1010 MB >= 990 MB (device 2976 MB), reaper dropped 300 MB idle, now 712 MB
+#   [filecheck] running: 1200/4310 files, 1532 MB hashed, 41 s (VmRSS 1180 MB)
+MEM_RE = re.compile(r"\[mem\] VmHWM (\d+) MB, VmRSS (\d+) MB")
+REAPED_RE = re.compile(r"reaped (\d+) MB")            # cumulative, the free() line
+REAPER_RE = re.compile(r"reaper dropped (\d+) MB idle")   # one event, the host's line
+PRESSURE_RE = re.compile(r"\[mem\] pressure:")
+FILECHECK_RE = re.compile(
+    r"\[filecheck\] (\w+): (\d+)/(\d+) files, (\d+) MB hashed, (\d+) s \(VmRSS (-?\d+) MB\)")
+WINDOW_T_RE = re.compile(r"\[frametime\]\s+t=(\d+)s")
+
 
 def read_lines(paths: list[Path]) -> list[str]:
     lines: list[str] = []
@@ -81,10 +98,73 @@ def analyze(paths: list[Path]) -> dict:
         "drm_checks": sum(1 for line in lines if "DRM availability check" in line),
         "segv": sum(1 for line in lines if "SIGSEGV" in line or "Segmentation fault" in line),
         "asserts": sum(1 for line in lines if re.search(r"Assertion .* failed", line)),
+        **memory(lines),
     }
 
 
-def verdict(report: dict, need_windows: int, need_fps: float) -> list[str]:
+def memory(lines: list[str]) -> dict:
+    """The [mem]/reaper/[filecheck] picture of a run (D52, D53).
+
+    Reported by default and gated only with --gate-memory: the acceptance rule for
+    fps and fatal signatures stays exactly as written, and the older committed
+    fixtures (which predate D52) must keep their verdicts.
+    """
+    hwm = [int(m.group(1)) for line in lines if (m := MEM_RE.search(line))]
+    rss = [int(m.group(2)) for line in lines if (m := MEM_RE.search(line))]
+    reaped = [int(m.group(1)) for line in lines if (m := REAPED_RE.search(line))]
+    dropped = [int(m.group(1)) for line in lines if (m := REAPER_RE.search(line))]
+    checked = [m.groups() for line in lines if (m := FILECHECK_RE.search(line))]
+    horizon = [int(m.group(1)) for line in lines if (m := WINDOW_T_RE.search(line))]
+    return {
+        "mem_samples": len(hwm),
+        "hwm_first": hwm[0] if hwm else None,
+        "hwm_last": hwm[-1] if hwm else None,
+        "hwm_max": max(hwm) if hwm else None,
+        "hwm_growth": (hwm[-1] - hwm[0]) if hwm else None,
+        "rss_last": rss[-1] if rss else None,
+        "reaped_mb": max(reaped) if reaped else 0,      # the allocator's running total
+        "dropped_mb": sum(dropped),                      # what the host's watch reclaimed
+        "pressure": sum(1 for line in lines if PRESSURE_RE.search(line)),
+        "filecheck": [{"phase": a, "done": int(b), "total": int(c),
+                       "mb": int(d), "secs": int(e), "rss_mb": int(f)}
+                      for a, b, c, d, e, f in checked],
+        # How far the run got, in the log's own clock: 65 s is what err-11 reached.
+        "lifetime_s": max(horizon) if horizon else None,
+    }
+
+
+def memory_problems(report: dict, grow_mb: int = 400) -> list[str]:
+    """D52's own failure condition, said as a problem (used with --gate-memory)."""
+    problems: list[str] = []
+    growth, peak = report.get("hwm_growth"), report.get("hwm_max")
+    if growth is None:
+        problems.append("no [mem] VmHWM lines -- the build predates D52 or the log is truncated")
+        return problems
+    if growth >= grow_mb and not report.get("pressure"):
+        stopped = (f" (and the log stops at t={report['lifetime_s']}s)"
+                   if report.get("lifetime_s") is not None else "")
+        problems.append(
+            f"resident set grew {growth} MB to {peak} MB and the reaper never fired{stopped} "
+            "-- freed guest memory is still being held (D52b threshold, or SYS_MEM_FREE_DONTNEED=0)")
+    if peak is not None and peak >= 1400:
+        problems.append(f"VmHWM reached {peak} MB on a 3 GB device -- that is where "
+                        "last_run_err-11.txt died (low-memory kill)")
+    # "the log stopped early" is not a fault on its own: quitting the menu ends a run the
+    # same way, and last_run_err-7.txt -- the healthy 60 fps fixture -- stops at t=85s
+    # after growing 0 MB. It only means something next to the memory picture above, or
+    # when a file check was left open at the end (D53).
+    checked = report.get("filecheck") or []
+    if checked and checked[-1]["phase"] == "running":
+        last = checked[-1]
+        problems.append(
+            f"the file check was still hashing when the log ends ({last['done']}/"
+            f"{last['total']} files, {last['mb']} MB, VmRSS {last['rss_mb']} MB) -- the pass "
+            "did not finish (D53)")
+    return problems
+
+
+def verdict(report: dict, need_windows: int, need_fps: float,
+            gate_memory: bool = False) -> list[str]:
     problems: list[str] = []
     if report["windows"] < need_windows:
         problems.append(f"only {report['windows']} [frametime] windows (needs >= {need_windows})")
@@ -105,6 +185,8 @@ def verdict(report: dict, need_windows: int, need_fps: float) -> list[str]:
                         f"-- acceptance needs >= {need_fps:g}")
     if report["last"] is not None and report["last"] < need_fps:
         problems.append(f"last window {report['last']:.1f} fps -- the rate is not sustained")
+    if gate_memory:
+        problems.extend(memory_problems(report))
     return problems
 
 
@@ -114,6 +196,9 @@ def main() -> int:
     parser.add_argument("--windows", type=int, default=10, help="minimum [frametime] windows")
     parser.add_argument("--fps", type=float, default=30.0, help="minimum median AND last fps")
     parser.add_argument("--json-out", type=Path, default=None, help="write the report as JSON")
+    parser.add_argument("--gate-memory", action="store_true",
+                        help="also FAIL on the D52 memory picture (reaper idle while the "
+                             "resident set grew, a 1.4 GB peak, a silent stop)")
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args()
 
@@ -123,7 +208,7 @@ def main() -> int:
         return 2
 
     report = analyze(args.log)
-    problems = verdict(report, args.windows, args.fps)
+    problems = verdict(report, args.windows, args.fps, args.gate_memory)
     if args.json_out:
         args.json_out.write_text(json.dumps({**report, "problems": problems}, indent=2) + "\n",
                                  encoding="utf-8")
@@ -135,6 +220,18 @@ def main() -> int:
         print(f"device_fps fatal oom={report['oom']} enomem={report['enomem']} "
               f"reservation={report['reservation']} exit={report['process_exit'][:3]} "
               f"segv={report['segv']} asserts={report['asserts']}")
+        fmt = lambda v: "-" if v is None else v
+        print(f"device_fps memory samples={report['mem_samples']} "
+              f"hwm={fmt(report['hwm_first'])}->{fmt(report['hwm_last'])} "
+              f"peak={fmt(report['hwm_max'])} grew={fmt(report['hwm_growth'])} MB "
+              f"reaped={report['reaped_mb']} MB pressure={report['pressure']} "
+              f"dropped={report['dropped_mb']} MB "
+              f"lifetime={fmt(report['lifetime_s'])}s")
+        if report["filecheck"]:
+            last = report["filecheck"][-1]
+            print(f"device_fps filecheck events={len(report['filecheck'])} last={last['phase']} "
+                  f"{last['done']}/{last['total']} files {last['mb']} MB in {last['secs']}s "
+                  f"(VmRSS {last['rss_mb']} MB)")
         print(f"device_fps edat rifkey_loaded={report['rif_key_loaded']} "
               f"drm_checks={report['drm_checks']} decrypted={report['edat_ok']} "
               f"refused={report['edat_refused']}")
