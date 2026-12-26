@@ -52,6 +52,13 @@ extern "C" void ia3_host_glue_set_dirs(const char* data_dir, const char* native_
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+// D52: the runtime hands back guest memory the title has freed but keeps
+// committed (runtime/syscalls/sys_memory.c). Declared here rather than through
+// sys_memory.h: that header pulls the LV2 syscall-table types this file does not
+// need, and the symbols are plain exported C functions of the same shared object.
+extern "C" uint64_t sys_memory_reap_freed(void);
+extern "C" uint32_t sys_memory_reaped_mb(void);   // total handed back, for the panel
+
 namespace {
 
 int rm_entry(const char* path, const struct stat*, int, struct FTW*) { return remove(path); }
@@ -114,13 +121,42 @@ void rss_kb(long* hwm, long* rss) {
     fclose(f);
 }
 
+
 void* rss_thread(void*) {
+    // D52b: the same thread that REPORTS the resident set now also acts on it.
+    //
+    // The device log of build 26c10990b8 shows the climb this is for:
+    //   [mem] VmHWM 743 -> 933 -> 975 -> 1001 -> 1001 -> 1452 MB (VmRSS 1170)
+    // and then the process ends mid-frame with no OOM print, no sys_process_exit
+    // and no teardown -- Android's low-memory killer, on a 3 GB device
+    // (config/contrast.json target_device.ram_gb). The reaper can only drop ranges
+    // the title itself has freed, so the trigger is the process's own resident set:
+    // act once it passes a third of the device's RAM (990 MB on 3 GB, i.e. below
+    // where that log died) and again each time it adds another 64 MB, so a title
+    // that keeps growing gets a chance at every step instead of one early shot.
+    long total_mb = 0;
+    {
+        long pages = sysconf(_SC_PHYS_PAGES), ps = sysconf(_SC_PAGESIZE);
+        if (pages > 0 && ps > 0) total_mb = (pages / 1024) * (ps / 1024);  // MB, no overflow
+    }
+    long limit_mb = total_mb > 0 ? total_mb / 3 : 700;
+    if (limit_mb > 1200) limit_mb = 1200;      // big devices do not need the nudge
+    long last_reap_at = 0;
     for (;;) {
         sleep(10);
         long hwm, rss;
         rss_kb(&hwm, &rss);
-        if (hwm >= 0)
-            fprintf(stderr, "[mem] VmHWM %ld MB, VmRSS %ld MB\n", hwm / 1024, rss / 1024);
+        if (hwm < 0) continue;
+        fprintf(stderr, "[mem] VmHWM %ld MB, VmRSS %ld MB\n", hwm / 1024, rss / 1024);
+        if (rss / 1024 < limit_mb) continue;
+        if (last_reap_at && rss / 1024 < last_reap_at + 64) continue;
+        const uint64_t reaped = sys_memory_reap_freed();
+        long rss2;
+        rss_kb(&hwm, &rss2);
+        fprintf(stderr, "[mem] pressure: VmRSS %ld MB >= %ld MB (device %ld MB),"
+                        " reaper dropped %llu MB idle, now %ld MB\n",
+                rss / 1024, limit_mb, total_mb, (unsigned long long)(reaped >> 20), rss2 / 1024);
+        last_reap_at = rss / 1024;             // re-arm on the pre-reap size, not the post
     }
     return nullptr;
 }
@@ -213,9 +249,13 @@ Java_kz_inurasi_iceage3_TouchControls_nativeStats(JNIEnv* env, jclass clazz)
     { const char* e = getenv("RSX_SCALE");
       if (e && *e) f = strtof(e, nullptr); }
     if (f < 0.5f || f > 8.0f) f = 0.5f;
-    char buf[128];
-    snprintf(buf, sizeof buf, "RAM %ld MB | %u x %u | %d ms",
-             rss / 1024, (unsigned)(1280 * f), (unsigned)(720 * f), s_ia3_ftms / 10);
+    char buf[160];
+    // D52: the idle guest memory the runtime has handed back to the OS. A number
+    // that grows means the reaper is working; the [mem] pressure line in the log
+    // says when it fired.
+    snprintf(buf, sizeof buf, "RAM %ld MB | %u x %u | %d ms | idle %u MB",
+             rss / 1024, (unsigned)(1280 * f), (unsigned)(720 * f), s_ia3_ftms / 10,
+             sys_memory_reaped_mb());
     return env->NewStringUTF(buf);
 }
 
@@ -302,6 +342,35 @@ Java_kz_inurasi_iceage3_TouchControls_nativeAudioCapture(JNIEnv* env, jclass cla
     pthread_create(&stopper, nullptr, audio_capture_stop_timer,
                    (void*)(intptr_t)(seconds > 1 ? seconds : 1));
     pthread_detach(stopper);
+}
+
+/* D53: the settings panel's «Проверка файлов». It hashes every game file on the
+ * device -- gigabytes read through the page cache while a 3 GB phone already runs
+ * a PS3 emulator, which is the pressure that ended last_run_err-11.txt between two
+ * healthy frame lines. TouchControls.java now yields, runs at background priority
+ * and fadvises each file away after reading it; these lines are the marker that
+ * makes the A/B readable, because they land in the same last_run_err.txt as the
+ * [mem] thread's resident-set lines directly above them.
+ *
+ * phase: 1 start, 2 running (every 200 files), 3 done, 4 stopped/not found. */
+extern "C" JNIEXPORT void JNICALL
+Java_kz_inurasi_iceage3_TouchControls_nativeFileCheck(JNIEnv* env, jclass clazz,
+                                                      jint phase, jint done, jint total,
+                                                      jlong bytes, jint secs)
+{
+    (void)env; (void)clazz;
+    static const char* names[5] = {"?", "start", "running", "done", "stopped"};
+    const int ph = (phase >= 1 && phase <= 4) ? (int)phase : 0;
+    /* Read the process's own resident set here rather than trusting the 10 s
+     * thread: the point of the line is RSS at the moment of the check. */
+    long rss = -1;
+    { FILE* f = fopen("/proc/self/status", "r");
+      if (f) { char line[256];
+               while (fgets(line, sizeof line, f)) if (!strncmp(line, "VmRSS:", 6)) rss = atol(line + 6);
+               fclose(f); } }
+    fprintf(stderr, "[filecheck] %s: %d/%d files, %lld MB hashed, %d s (VmRSS %ld MB)\n",
+            names[ph], (int)done, (int)total, (long long)(bytes >> 20), (int)secs, rss / 1024);
+    fflush(stderr);
 }
 
 /* PPU_WAITPROF records the time guest threads spend inside lv2 syscalls and

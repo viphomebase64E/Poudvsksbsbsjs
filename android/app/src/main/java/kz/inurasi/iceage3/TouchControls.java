@@ -45,6 +45,11 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
     static native String nativeStats();
     static native int nativeApplyDisplay(String key, String value);
     static native void nativeAudioCapture(int seconds);
+    /** D53: «Проверка файлов» writes its progress into the engine's own log
+     * (last_run_err.txt), where the [mem] thread's resident-set lines are. Without
+     * that marker a device log cannot say whether a check was running when the
+     * process died. phase: 1 start, 2 running, 3 done, 4 stopped. */
+    static native void nativeFileCheck(int phase, int done, int total, long bytes, int secs);
 
     // CELL_PAD_CTRL_* (libs/input/cellPad.h)
     static final int SELECT = 1, L3 = 1 << 1, R3 = 1 << 2, START = 1 << 3, UP = 1 << 4, RIGHT = 1 << 5,
@@ -129,7 +134,8 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
     private volatile int fcDone, fcTotal;
     private volatile String fcCur;
     private volatile boolean fcRun;
-    private String fcResult;
+    private volatile long fcBytes;          /* D53: bytes hashed so far, for the label */
+    private volatile String fcResult;       /* set by the thread, read by onDraw */
     private int pPointer = -1;                      /* the finger on the list */
     private float pDownY, pScroll0;
     private boolean pMoved;
@@ -287,13 +293,19 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
 
     // ---- in-game settings: ini helpers, rows, drawing, input ----
 
-    /** A single KEY=VALUE from files/iceage3.ini (the launcher's file). */
+    /** A single KEY=VALUE from files/iceage3.ini (the launcher's file).
+     *
+     * The whole file is read: the ini has grown past one read() of a fixed buffer
+     * (every panel row writes a key, and android_main.cpp's defaults come first), and
+     * a single read() is also free to return a short count. Both cases used to make
+     * the rows below the cut report their DEFAULT -- a panel that shows "VSync: Вкл"
+     * while the file says 0, and a toggle that then writes the same value again, so
+     * the button looks dead. */
     private String iniValue(String key, String def) {
-        try (FileInputStream in = new FileInputStream(iniFile)) {
-            byte[] buf = new byte[16384];
-            int n = in.read(buf);
-            String s = new String(buf, 0, Math.max(0, n), StandardCharsets.UTF_8);
-            for (String line : s.split("\n")) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(
+                new java.io.InputStreamReader(new FileInputStream(iniFile), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
                 int eq = line.indexOf('=');
                 if (eq <= 0) continue;
                 if (line.substring(0, eq).trim().equals(key)) {
@@ -374,7 +386,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
 
     private String rotationName() {
         String v = iniValue("PS3RECOMP_VK_ROT", "");
-        return v.isEmpty() ? "Авто" : v + "°";
+        return (v.isEmpty() || v.equals("0")) ? "Авто" : v + "°";   /* 0 == auto, see applyRotation */
     }
 
     /** The panel's own remedy for a sideways frame: force the pre-rotation
@@ -384,8 +396,13 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
     private void applyRotation() {
         String cur = iniValue("PS3RECOMP_VK_ROT", "");
         String next;
-        if (cur.isEmpty()) next = "0";
-        else if (cur.equals("0")) next = "90";
+        /* D53 audit: the cycle used to start with a "0" step. Nothing accepts it --
+         * nativeApplyDisplay() rejects it (so no setenv, no reload, no log line) and the
+         * runtime's own parse maps any value but 90/180/270 back to 0, which IS the auto
+         * behaviour. The first tap on «Поворот» therefore did nothing while the row
+         * already read "0°": last_run_err-11.txt jumps straight from (auto) to 90. A
+         * state the engine cannot distinguish from Авто is not a state to offer. */
+        if (cur.isEmpty() || cur.equals("0")) next = "90";
         else if (cur.equals("90")) next = "270";
         else if (cur.equals("270")) next = "180";
         else next = "";
@@ -408,6 +425,8 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
         }));
         rows.add(new Row("Пресет: " + presetName(), () -> {
             String p = presetName();
+            /* RSX_SCALE applies live; RSX_ANISO is not in nativeApplyDisplay()'s set, so
+             * it takes effect on the next launch (android_main.cpp's def() default is 2). */
             if (p.equals("Быстрая")) { applyGraphics("0.75"); iniWrite("RSX_ANISO", "2"); }
             else if (p.equals("Стандарт")) { applyGraphics("1.0"); iniWrite("RSX_ANISO", "4"); }
             else { applyGraphics("0.5"); iniWrite("RSX_ANISO", "1"); }
@@ -418,7 +437,11 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
         }));
         rows.add(new Row("Поворот: " + rotationName(), this::applyRotation));
         rows.add(new Row(true, "ЗВУК И УПРАВЛЕНИЕ"));
-        rows.add(new Row("Звук: " + iniValue("PS3_AUDIO_BUF_MS", "160") + " мс буфер", () -> {
+        /* D53 audit: these two rows write the ini only -- nativeApplyDisplay() knows
+         * RSX_SCALE, RSX_VSYNC and PS3RECOMP_VK_ROT, nothing else. So the buffer size
+         * and the verbosity take effect on the next launch, and the row now says so
+         * instead of looking like a dead button (the panel's job is to report state). */
+        rows.add(new Row("Звук: " + iniValue("PS3_AUDIO_BUF_MS", "160") + " мс (после рестарта)", () -> {
             String cur = iniValue("PS3_AUDIO_BUF_MS", "160");
             iniWrite("PS3_AUDIO_BUF_MS", cur.equals("160") ? "80" : cur.equals("80") ? "40" : "160");
             rebuildRows();
@@ -467,7 +490,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
         rows.add(new Row(fileCheckLabel(), this::startFileCheck));
         rows.add(new Row("Отправить отчёт разработчику", this::exportZip));
         rows.add(new Row("Лог текстом", this::sendLog));
-        rows.add(new Row("Подробный лог: " + verboseName(), () -> {
+        rows.add(new Row("Подробный лог: " + verboseName() + " (после рестарта)", () -> {
             iniWrite("PS3_VERBOSE", verboseName().equals("Вкл") ? "0" : "1");
             rebuildRows();
         }));
@@ -517,52 +540,120 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
      * whether the device copy matches the ISO (B-022 data-vs-code, decisive). */
     private String fileCheckLabel() {
         if (fcRun) return "Проверка файлов: " + fcDone + "/" + fcTotal
-                          + (fcCur != null ? " (" + fcCur + ")" : "");
+                          + " (" + (fcBytes >> 20) + " MB) — повторное нажатие остановит";
         return fcResult != null ? fcResult : "Проверка файлов игры";
     }
 
+    /** D53: the rewritten check.
+     *
+     * «Проверка файлов» is the row the user reports as a crash. The hashing itself was
+     * never the problem -- SHA-256 of the game tree is CPU work on one core. What killed
+     * the run is the SECOND-order effect, visible in docs/run-logs/last_run_err-11.txt:
+     *
+     *   [mem] VmHWM 1001 MB, VmRSS 963 MB   ->   [mem] VmHWM 1452 MB, VmRSS 1170 MB
+     *   [clock] iters=218 ticks=126 wait=959ms drain=663ms   (the loop stalling)
+     *   [rsx engine/vulkan] present SUBOPTIMAL ... 8581
+     *   (nothing -- the process ends between two healthy frame lines)
+     *
+     * Reading gigabytes through the page cache while a 3 GB device already has ~1 GB
+     * resident is memory pressure: the kernel reclaims the pages the emulator is using,
+     * the render loop stalls, and the low-memory killer takes the process. No engine
+     * error is printed because the engine did nothing wrong. The fix is to make the pass
+     * a good neighbour, and to make it SHOW in the log so the next run can be judged:
+     *
+     *   - background thread priority, so the guest threads keep their slices;
+     *   - POSIX_FADV_DONTNEED after every file: a file read exactly once must not stay
+     *     in the page cache, which is where the pressure came from;
+     *   - one 128 KB buffer and one MessageDigest for the whole run (was: a fresh
+     *     256 KB array per file -> gigabytes of short-lived garbage);
+     *   - a pause every 200 files, and a second tap on the row stops the check;
+     *   - nativeFileCheck() writes [filecheck] lines into last_run_err.txt next to the
+     *     [mem] thread's resident-set lines, so the correlation is measurable instead
+     *     of inferred. */
     private void startFileCheck() {
-        if (fcRun) return;
-        fcRun = true; fcDone = 0; fcTotal = 0; fcCur = null;
+        if (fcRun) { fcRun = false; return; }   /* a second tap stops it */
+        fcRun = true; fcDone = 0; fcTotal = 0; fcCur = null; fcBytes = 0;
         File ext = iniFile.getParentFile();
         final File root = new File(ext, "game/PS3_GAME/USRDIR");
         final File out = new File(ext, "filelist-sha256.txt");
         new Thread(() -> {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            final long t0 = System.currentTimeMillis();
             java.util.ArrayList<File> files = new java.util.ArrayList<>();
             collect(root, files);
             java.util.TreeMap<String, File> byRel = new java.util.TreeMap<>();
             for (int i = 0; i < files.size(); i++)
                 byRel.put(root.toPath().relativize(files.get(i).toPath()).toString().replace('\\', '/'), files.get(i));
             fcTotal = byRel.size();
-            try (java.io.PrintWriter pw = new java.io.PrintWriter(
+            fileCheckLog(1, 0, fcTotal, 0, 0);
+            if (fcTotal == 0) {
+                fcRun = false;
+                fcResult = "Проверка файлов: каталог " + root.getName() + " не найден";
+                fileCheckLog(4, 0, 0, 0, 0);
+                rebuildRowsLater();
+                return;
+            }
+            long bytes = 0;
+            java.security.MessageDigest md;
+            try { md = java.security.MessageDigest.getInstance("SHA-256"); }
+            catch (Exception x) { md = null; }
+            byte[] buf = md != null ? new byte[1 << 17] : null;   /* one buffer, 128 KB */
+            if (md != null) try (java.io.PrintWriter pw = new java.io.PrintWriter(
                     new java.io.OutputStreamWriter(
                             new java.io.BufferedOutputStream(new FileOutputStream(out), 1 << 16),
                             StandardCharsets.UTF_8), false)) {
                 for (java.util.Map.Entry<String, File> e : byRel.entrySet()) {
+                    if (!fcRun) break;          /* stopped by a second tap */
                     fcCur = e.getKey();
-                    java.security.MessageDigest md;
-                    try { md = java.security.MessageDigest.getInstance("SHA-256"); }
-                    catch (Exception x) { fcRun = false; return; }
+                    md.reset();
                     long size = 0;
                     try (FileInputStream in = new FileInputStream(e.getValue())) {
-                        byte[] buf = new byte[1 << 18];
                         int n;
-                        while ((n = in.read(buf)) > 0) { md.update(buf, 0, n); size += n; }
+                        while (fcRun && (n = in.read(buf)) > 0) { md.update(buf, 0, n); size += n; }
+                        /* The file is read exactly once: give its cache pages back
+                         * instead of letting them push the emulator out of RAM. */
+                        try { android.system.Os.posix_fadvise(in.getFD(), 0, 0,
+                                android.system.OsConstants.POSIX_FADV_DONTNEED); }
+                        catch (Throwable ignored) { }   /* advisory; older kernels may refuse */
                     } catch (Exception x) {
-                        continue;   // unreadable file: skip, the size 0 will show it
+                        continue;   // unreadable file: skipped, and the count shows it
                     }
+                    bytes += size; fcBytes = bytes;
                     StringBuilder hex = new StringBuilder(64);
                     for (byte b : md.digest())
                         hex.append("0123456789abcdef".charAt((b >> 4) & 15)).append("0123456789abcdef".charAt(b & 15));
                     pw.print(hex + "  " + size + "  " + e.getKey() + "\n");
                     fcDone++;
+                    if ((fcDone % 200) == 0) {
+                        fileCheckLog(2, fcDone, fcTotal, bytes, (int)((System.currentTimeMillis() - t0) / 1000));
+                        try { Thread.sleep(40); } catch (InterruptedException x) { break; }
+                    }
                 }
             } catch (Exception ignored) { }
+            final boolean stopped = !fcRun;
+            final long doneBytes = bytes;
             fcCur = null; fcRun = false;
-            fcResult = "Проверка файлов: готово (" + fcDone + "/" + fcTotal + ") — отправьте отчёт";
+            fcResult = "Проверка файлов: " + (stopped ? "остановлена (" : "готово (")
+                      + fcDone + "/" + fcTotal + ") — отправьте отчёт";
+            fileCheckLog(stopped ? 4 : 3, fcDone, fcTotal, doneBytes,
+                         (int)((System.currentTimeMillis() - t0) / 1000));
             rebuildRowsLater();
         }, "file-check").start();
         rebuildRows();
+    }
+
+    /** The [filecheck] marker into the engine log; silent if the native side is not
+     * loaded yet (the panel can be opened before the first boot finishes). */
+    private void fileCheckLog(int phase, int done, int total, long bytes, int secs) {
+        String[] names = {"", "start", "running", "done", "stopped"};
+        /* the current file name goes to logcat only -- the panel row stays single-line */
+        if (fcCur != null && phase == 2)
+            android.util.Log.i("IA3", "[filecheck] current " + fcCur);
+        try { nativeFileCheck(phase, done, total, bytes, secs); }
+        catch (UnsatisfiedLinkError notLoadedYet) {
+            android.util.Log.i("IA3", "[filecheck] " + names[phase] + " " + done + "/" + total
+                    + " " + (bytes >> 20) + " MB " + secs + "s");
+        }
     }
 
     private void collect(File dir, java.util.ArrayList<File> out) {
@@ -662,11 +753,14 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
         try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
             long len = r.length();
             byte[] buf = new byte[200000];
-            int n;
-            if (head) { r.seek(0); n = r.read(buf); }
-            else { r.seek(Math.max(0, len - 200000)); n = r.read(buf); }
+            if (head) r.seek(0); else r.seek(Math.max(0, len - buf.length));
+            // the same short-read rule as sendLog(): one read() need not fill the buffer,
+            // and for a tail the missing part is exactly the end of the log -- the part
+            // that shows how the run died.
+            int got = 0, n;
+            while (got < buf.length && (n = r.read(buf, got, buf.length - got)) > 0) got += n;
             z.putNextEntry(new java.util.zip.ZipEntry(name));
-            z.write(buf, 0, Math.max(0, n));
+            z.write(buf, 0, got);
             z.closeEntry();
         } catch (Exception ignored) { }
     }
@@ -681,9 +775,12 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
                 long len = r.length();
                 r.seek(Math.max(0, len - 12000));
                 byte[] buf = new byte[12000];
-                int n = r.read(buf);
+                // read() is allowed to return short; the tail must arrive whole, or the
+                // line that matters -- the last one before the process died -- is missing.
+                int got = 0, n;
+                while (got < buf.length && (n = r.read(buf, got, buf.length - got)) > 0) got += n;
                 b.append("=== ").append(name).append(" ===\n")
-                 .append(new String(buf, 0, Math.max(0, n), StandardCharsets.UTF_8)).append("\n");
+                 .append(new String(buf, 0, got, StandardCharsets.UTF_8)).append("\n");
             } catch (Exception ignored) { }
         }
         panelOpen = false;

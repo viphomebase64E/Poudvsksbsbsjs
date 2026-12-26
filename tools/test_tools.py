@@ -2611,3 +2611,27 @@ def test_boot_gate_reads_the_committed_device_logs():
                               capture_output=True, text=True)
     assert crashing.returncode == 1
     assert "enomem=2" in crashing.stdout and "edatrefused=0" in crashing.stdout, crashing.stdout
+
+
+def test_d52_freed_guest_memory_is_returned_to_the_os():
+    """D52: sys_memory must give freed ranges back to the operating system.
+
+    The behavioural half of the fix for the crash the user reported on «Проверка
+    файлов» (docs/menu-audit.md): run 26c10990b8 booted at 144 fps and then died
+    with a climbing resident set and no error line at all -- freed guest memory
+    stayed committed. The script compiles the real overlaid sys_memory.c, faults
+    150 MB in, frees it, and measures RSS; it also runs the A/B
+    (SYS_MEM_FREE_DONTNEED=0), which has to fail the drop, so the result is
+    attributable to this overlay and not to a lucky container.
+
+    Skips when the fork sources are not in the tree (the same condition the
+    overlay chain itself needs), so it stays runnable from a bare checkout.
+    """
+    script = Path(__file__).parent / "test_d52_free_returns_memory.py"
+    assert script.is_file()
+    r = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=900)
+    out = r.stdout + r.stderr
+    assert r.returncode == 0, out
+    assert "PASS" in out or "SKIP" in out, out
+    if "SKIP" not in out:
+        assert "reuse after reap ok" in out, out        # the reuse path still works

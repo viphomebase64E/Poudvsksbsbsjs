@@ -4136,6 +4136,34 @@ FAILCLOSED14_FILE_OVERLAYS = (
     ),
 )
 
+
+# D52 (verify-files crash): freed guest memory goes back to the operating system.
+# Chains on FAILCLOSED14's sys_memory.c (base = its patched hash 62a0b4d6...);
+# behavioural test tools/test_d52_free_returns_memory.py, evidence in DECISIONS.md.
+D52_MEMORY_FILE_OVERLAYS = (
+    FileOverlay(
+        path="runtime/syscalls/sys_memory.c",
+        base_sha256="62a0b4d6339108db9d3e70fb6abbef2a740cc080202914d7b5d7e7b7c8396eac",
+        patched_sha256="71894665c62616c3a9a7b593eaacb74bf5b0b7918d16cac31c804ded7eb0e87c",
+        replacements=(
+            ('#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>',
+             '#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#ifndef _WIN32\n#include <sys/mman.h>   /* D52: madvise(MADV_DONTNEED) on freed guest memory */\n#endif',
+            ),
+            ('static uint32_t s_total_allocated = 0;',
+             "static uint32_t s_total_allocated = 0;\n/* D52: megabytes of guest memory handed back to the operating system by\n * sys_mem_dontneed(). The free() line reports it, so a device log shows how much\n * of the title's arena was idle but still committed. 0 on Windows. */\nstatic uint32_t s_reaped_mb = 0;",
+            ),
+            ('static void bump_unlock(void) { pthread_mutex_unlock(&s_bump_mtx); }\n#endif',
+             'static void bump_unlock(void) { pthread_mutex_unlock(&s_bump_mtx); }\n#endif\n\n/* D52: give the pages of a freed range back to the operating system.\n *\n * The reuse list is what lets a title that churns its allocations survive -- but a\n * range sitting on it stays COMMITTED, and on a phone committed pages the title is\n * not using are pages the low-memory killer counts against the process. Contrast\n * (UE3) is the case. With the reservation from the fix above in place, the game\n * boots and the log\'s own memory thread then walks\n *\n *   [mem] VmHWM 743 -> 933 -> 975 -> 1001 -> 1001 -> 1452 MB (VmRSS 1170)\n *\n * (docs/run-logs/last_run_err-11.txt) on a 3 GB device (config/contrast.json\n * target_device.ram_gb), next to\n *\n *   [sys_memory] free(0x4E200000) size=0x440000 (live=226 MB, free 4 MB in 1 blocks)\n *   [sys_memory] allocate -> 0x4E200000 (reused; live=1508 MB, free 2 MB in 1 blocks)\n *\n * -- a 4 MB free reported beside 1508 MB live. The run ends at 65 s with\n * [frametime]/[flipword]/[vk-stats] lines still healthy: no OOM print, no\n * sys_process_exit, no teardown. That is an external SIGKILL, not the game\'s own\n * out-of-memory path, and it is the crash the user now sees. The build before D48\n * died at the allocation itself, so this climb was never reached.\n *\n * Dropping the pages costs the emulation nothing: the reuse path already clears the\n * range before handing it out ("the pages are already committed, so only the\n * contents need clearing"), and anonymous memory faults back in as zeroes. This is\n * the same pair the fork uses to return committed memory in\n * runtime/platform/win32_compat.c\'s VirtualAlloc(MEM_DECOMMIT) -- mprotect is\n * deliberately NOT applied, since the reuse path writes the range immediately.\n *\n * Only ranges of SYS_MEM_FREE_DONTNEED_KB or larger are reaped: smaller ones are\n * cheaper to keep than to fault back in. SYS_MEM_FREE_DONTNEED=0 turns it off,\n * which is the A/B that settles whether this was what killed the run. */\n#define SYS_MEM_FREE_DONTNEED_KB_DEFAULT 4096   /* 4 MB */\n\nstatic int sys_mem_dontneed_on(void)\n{\n    static int on = -1;\n    if (on < 0) { const char* e = getenv("SYS_MEM_FREE_DONTNEED");\n                  on = !(e && *e == \'0\'); }\n    return on;\n}\n\nstatic uint32_t sys_mem_dontneed_min(void)\n{\n    static uint32_t min = 0;\n    if (!min) { const char* e = getenv("SYS_MEM_FREE_DONTNEED_KB");\n                uint32_t kb = e ? (uint32_t)strtoul(e, 0, 10) : SYS_MEM_FREE_DONTNEED_KB_DEFAULT;\n                min = (uint32_t)((uint64_t)(kb ? kb : 1) * 1024ull); }\n    return min;\n}\n\nstatic void sys_mem_dontneed(uint32_t addr, uint32_t size)\n{\n#ifdef _WIN32\n    (void)addr; (void)size;      /* Windows/console builds: the pages stay */\n#else\n    if (!sys_mem_dontneed_on() || size < sys_mem_dontneed_min()) return;\n    /* Advisory only: a failed madvise must never fail the free. */\n    if (madvise(vm_to_host(addr), VM_ALIGN_UP(size, VM_PAGE_SIZE), MADV_DONTNEED) != 0) return;\n    s_reaped_mb += size >> 20;\n#endif\n}\n\n/* What the host has given back in total, in MB: the panel\'s diagnostics row\n * shows it, so the player can see the reaper working without a log. */\nuint32_t sys_memory_reaped_mb(void)\n{\n    return s_reaped_mb;\n}\n\n/* Reap every range idle on the free list right now. The host\'s memory-pressure\n * watch (android/android_main.cpp) calls this when RSS crosses its limit, so a\n * committed-but-unused arena returns without waiting for the title to allocate\n * over it. Returns the bytes dropped. */\nuint64_t sys_memory_reap_freed(void)\n{\n    uint64_t done = 0;\n    if (!sys_mem_dontneed_on()) return 0;\n    bump_lock();\n    for (int i = 0; i < s_free_n; i++) {\n        if (s_free[i].size < sys_mem_dontneed_min()) continue;\n        if (madvise(vm_to_host(s_free[i].addr),\n                    VM_ALIGN_UP(s_free[i].size, VM_PAGE_SIZE), MADV_DONTNEED) == 0)\n            done += s_free[i].size;\n    }\n    bump_unlock();\n    s_reaped_mb += (uint32_t)(done >> 20);\n    return done;\n}',
+            ),
+            ('            g_sys_mem_allocs[i].active = 0;\n            sys_mem_release(addr, size);\n            bump_unlock();',
+             '            g_sys_mem_allocs[i].active = 0;\n            sys_mem_release(addr, size);\n            bump_unlock();\n            sys_mem_dontneed(addr, size);   /* D52: the range is idle, hand it back */',
+            ),
+            ('                fprintf(stderr, "[sys_memory] free(0x%08X) size=0x%X (live=%u MB, free %u MB in %d blocks)\\n",\n                        addr, size, s_total_allocated >> 20, s_free_bytes >> 20, s_free_n); }',
+             '                fprintf(stderr, "[sys_memory] free(0x%08X) size=0x%X (live=%u MB, free %u MB in %d blocks, reaped %u MB)\\n",\n                        addr, size, s_total_allocated >> 20, s_free_bytes >> 20, s_free_n, s_reaped_mb); }',
+            ),
+        ),
+    ),
+)
 # Exported for tools/test_tools.py.  Resolved lazily by NAME because some of
 # these groups are defined further down this file, and the D48 base hash is only
 # meaningful if no other group writes the same path (the chain is one-way).
@@ -4884,6 +4912,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED12_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED13_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED14_FILE_OVERLAYS)
+    _apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4923,7 +4952,8 @@ def main() -> int:
                             *FAILCLOSED11_FILE_OVERLAYS,
                             *FAILCLOSED12_FILE_OVERLAYS,
                             *FAILCLOSED13_FILE_OVERLAYS,
-                            *FAILCLOSED14_FILE_OVERLAYS):
+                            *FAILCLOSED14_FILE_OVERLAYS,
+                            *D52_MEMORY_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a
