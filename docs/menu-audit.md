@@ -93,4 +93,4 @@ device_fps memory samples=6 hwm=743->1452 peak=1452 grew=709 MB reaped=0 MB pres
 
 **Shell-тен тыс ескерту:** `drm_checks=0 decrypted=0` (EDAT жолы құрылғыда әлі
 жалпы іске қосылған жоқ) және D48b Mali `no memory type with properties 0xe` —
-бұлар菜单-ге қатысы жоқ, ашық күйде.
+бұлармәзірге қатысы жоқ, ашық күйде.
