@@ -386,8 +386,37 @@ jobs:
       - name: Получение SELF-ключей во временный каталог runner
         run: |
           umask 077
+          # D54: run 51937113327 lost the build HERE (exit 1) with steps 1-13 green and
+          # nothing in the annotation but "Process completed with exit code 1". Cause:
+          # deps/demons-souls-recomp/tools/fetch_keys.py downloads key_vault.cpp and
+          # key_vault.h by itself, through urllib, and its download() turns ANY
+          # URLError/OSError into a fatal FetchError -- there is no retry in it. One
+          # transient raw.githubusercontent error therefore costs a whole build; this is
+          # the same host that already cost run 51858646804 (D51c).
+          #
+          # The files are pinned by commit and checked by SHA-256 -- by the script (which
+          # keeps checking: --source/--source-h are "still checked by their SHA-256") and
+          # here -- so fetching them with the retrying curl the other fetches use changes
+          # no trust boundary, and after it the step performs no network call of its own.
+          R=https://raw.githubusercontent.com/RPCS3/rpcs3/b8ca6d953f734900c23f2cfbe79a36e598171553/rpcs3/Crypto
+          get() {  # get <file> <sha256> <min-bytes>
+            curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors --retry-connrefused \
+              -o "$RUNNER_TEMP/$1" "$R/$1" \
+              || { echo "::error::$1: fetch failed after 6 retries -- $R/$1"; return 1; }
+            local n h
+            n=$(wc -c < "$RUNNER_TEMP/$1")
+            h=$(sha256sum "$RUNNER_TEMP/$1" | cut -d' ' -f1)
+            if [ "$n" -lt "$3" ] || [ "$h" != "$2" ]; then
+              echo "::error::$1: $n bytes, sha256 $h -- expected $2"; return 1
+            fi
+            echo "::notice::$1 fetched, sha256 verified ($n bytes)"
+          }
+          get key_vault.cpp a2947ff6b681258c198552ec6344e16685e2df649018206daa3f41a0a1aadbd7 20000
+          get key_vault.h   d5d0cede74c7900bb23ca8d60066194648ed4b976eaee60315c0bcbed7dc2aaf 10000
           python deps/demons-souls-recomp/tools/fetch_keys.py \
-            --out "$RUNNER_TEMP/contrast-self-keys.txt"
+            --out "$RUNNER_TEMP/contrast-self-keys.txt" \
+            --source "$RUNNER_TEMP/key_vault.cpp" --source-h "$RUNNER_TEMP/key_vault.h" \
+            || { echo "::error::fetch_keys.py не собрал ключи из проверенных файлов"; return 1; }
           chmod 600 "$RUNNER_TEMP/contrast-self-keys.txt"
 
       - name: Лифтинг PPU/SPU (Этап 2)
