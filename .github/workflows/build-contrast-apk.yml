@@ -949,20 +949,41 @@ jobs:
       - name: Beta GitHub Release с подписанным APK
         if: ${{ inputs.release == true || github.event_name == 'push' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          # D55b: an optional repo secret can publish the release when the runner's own
+          # GITHUB_TOKEN cannot (run 51951514824: POST /repos/.../releases -> HTTP 403
+          # "Resource not accessible by integration", three attempts, while steps 21-30
+          # were green and the signed APK had already been uploaded as an artifact).
+          # Unset secret -> empty string -> resolves to github.token, so behaviour here
+          # is unchanged until someone adds the token.
+          GH_TOKEN: ${{ secrets.CONTRAST_RELEASE_TOKEN != '' && secrets.CONTRAST_RELEASE_TOKEN || github.token }}
         run: |
           TAG="contrast-beta-${GITHUB_SHA::10}"
           ok=0
+          last=""
           for i in 1 2 3; do
             if gh release view "$TAG" >/dev/null 2>&1; then ok=1; break; fi
             out=$(gh release create "$TAG" \
               --target "$GITHUB_SHA" \
               --title "Contrast recomp beta ($TAG)" \
               --notes "Beta-сборка Android-порта Contrast (Stage 3). Строгий Stage 2 гейт пройден; APK содержит только рекомпилированный код и рантайм — PKG/SELF/PRX/файлы игры не входят (D4). Свой PKG (NPUB31364) ставится на устройстве через SELECT GAME (D14: без RAP/RIF и обхода активации). Подпись: ephemeral release-keystore этой сборки, если secret IA3_KEYSTORE не задан." 2>&1) && ok=1 && break
+            last="$out"
             echo "::error title=release attempt $i::${out:0:300}"
             sleep 25
           done
-          [ "$ok" = 1 ] || { echo "::error::gh release create failed after 3 attempts"; exit 1; }
+          [ "$ok" = 1 ] || {
+            # Name the remedy instead of burying it in a retried log: a 403 here is an
+            # Actions-permission policy, not a build problem -- the APK exists.
+            case "$last" in
+              *"not accessible by integration"*|*"HTTP 403"*|*"403"*)
+                echo "::error title=release token is read-only::APK built and uploaded (artifact contrast-apk-$GITHUB_RUN_ID, signed, installable). Two ways to publish it: (1) repo Settings -> Actions -> General -> Workflow permissions -> Read and write permissions; (2) add repo secret CONTRAST_RELEASE_TOKEN = fine-grained PAT with Contents: Read and write, which this step picks up automatically. Otherwise unzip the artifact and install app-release.apk by hand."
+                ;;
+              *)
+                echo "::error title=release create::${last:0:300}"
+                ;;
+            esac
+            echo "::error::gh release create failed after 3 attempts"
+            exit 1
+          }
           arc=0
           for i in 1 2 3; do
             out=$(gh release upload "$TAG" android-contrast/app/build/outputs/apk/release/app-release.apk --clobber 2>&1) && arc=1 && break
