@@ -4551,6 +4551,36 @@ SPU_LIFTER_FILE_OVERLAYS = (
 )
 
 
+
+# D55 (black screen): the FIFO orphan-marker recovery pinned the drain once its
+# 32-entry table filled. Evidence and analysis in docs/black-screen.md.
+D55_FEA_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/video/cellGcmSys.c",
+        base_sha256="8b90ee9b3fe80bf318424cf1982a511e6631aba7948f56e659b617a642a4aa14",
+        patched_sha256="c8a8d97ed264d71824059a228a281418c5f1e0d3585798ca251aa4928e68863f",
+        compile=False,   # cellGcmSys.c includes SDL2; the compile gate is the Android build
+        replacements=(
+            ('static u32 s_fea_seen[32], s_fea_seen_i;',
+             '/* D55: 256 entries, not 32. The ring is a record of "this marker\'s flip already\n * happened"; with 32 slots a long run evicted its own history, and an evicted\n * offset reads as never-seen, which re-arms the orphan recovery for a marker that\n * was already walked. Contrast\'s boot alone orphaned 32 distinct io offsets. */\n#define FEA_SEEN_N 256\nstatic u32 s_fea_seen[FEA_SEEN_N], s_fea_seen_i;',
+            ),
+            ('          for (u32 k = 0; k < 32; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }',
+             '          for (u32 k = 0; k < FEA_SEEN_N; k++)\n              if (s_fea_seen[k] == off) { seen = 1; break; }',
+            ),
+            ('        { static u32 dead[32]; static u32 tri_off[32]; static u8 tri_cnt[32];\n          int state = 0;   /* 0 = may rewind, 1 = already dead, 2 = dying now */\n          u32 free_slot = 32;\n          for (u32 k = 0; k < 32; k++) {\n              if (dead[k] == off + 1u) { state = 1; break; }\n              if (tri_off[k] == off + 1u) {\n                  if (++tri_cnt[k] >= 2) { dead[k] = off + 1u; state = 2; }\n                  break;\n              }\n              if (tri_off[k] == 0 && free_slot == 32) free_slot = k;\n          }\n          if (state == 1) continue;\n          if (state == 0 && free_slot < 32) {\n              tri_off[free_slot] = off + 1u; tri_cnt[free_slot] = 1;\n          }\n          if (state == 2) {',
+             '        { static u32 dead[32]; static u32 tri_off[32]; static u8 tri_cnt[32];\n          int state = 0;   /* 0 = may rewind, 1 = already dead, 2 = dying now */\n          int slot = -1;\n          for (u32 k = 0; k < 32; k++) {\n              if (dead[k] == off + 1u) { state = 1; break; }\n              if (tri_off[k] == off + 1u) { slot = (int)k; break; }\n          }\n          if (state == 1) continue;\n          if (slot < 0) {\n              for (u32 k = 0; k < 32; k++)\n                  if (tri_off[k] == 0) { tri_off[k] = off + 1u; tri_cnt[k] = 1; slot = (int)k; break; }\n          } else if (++tri_cnt[slot] >= 2) {\n              dead[slot] = off + 1u; state = 2;\n          }\n          /* D55: an UNTRACKED marker must never be rewound to. The old code kept a\n           * single free_slot scan and, once the 32-entry table was full, fell through\n           * to the rewind with nothing recorded -- so the budget did not apply at all\n           * and the walker rewound to the same offset forever. Measured in\n           * docs/run-logs/last_run_err-11.txt: exactly 32 markers were accounted\n           * (io 0x1C4, 0x32C, 0x4A4 ... 0x2D6C, step 0x168 -- each with 2 rewinds and\n           * 1 give-up line), and the 33rd, io 0x00002ED4, then rewound 232 times while\n           * get stayed frozen at 0x5DD8 ([flip] hb tail: get=00002ED4 put=00005F44\n           * drained=40005DD8). The ring therefore never drained, the title blocked in\n           * its producer, and every one of that run\'s 146 vk-stats frames reported\n           * "0.0 draws" -- a black screen at 172 fps. The give-up path below performs\n           * the marker\'s flip here instead of rewinding, which is what the D40\n           * out-of-band case already does, and the drain keeps moving. */\n          if (slot < 0) state = 2;\n          if (state == 2) {',
+            ),
+            ('s_fea_seen[s_fea_seen_i++ & 31] = off;',
+             's_fea_seen[s_fea_seen_i++ & (FEA_SEEN_N - 1)] = off;',
+            ),
+            ("s_fea_seen[s_fea_seen_i++ & 31] = s_fifo_getoff - 4u;  /* the marker's offset: getoff is already past it */",
+             "s_fea_seen[s_fea_seen_i++ & (FEA_SEEN_N - 1)] = s_fifo_getoff - 4u;  /* the marker's offset: getoff is already past it */",
+            ),
+        ),
+    ),
+)
+
+
 def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     """Apply every audited overlay and return its verified NID set."""
     root = Path(ps3recomp_root).resolve()
@@ -4913,6 +4943,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED13_FILE_OVERLAYS)
     _apply_file_overlays(root, FAILCLOSED14_FILE_OVERLAYS)
     _apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)
+    _apply_file_overlays(root, D55_FEA_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4953,7 +4984,8 @@ def main() -> int:
                             *FAILCLOSED12_FILE_OVERLAYS,
                             *FAILCLOSED13_FILE_OVERLAYS,
                             *FAILCLOSED14_FILE_OVERLAYS,
-                            *D52_MEMORY_FILE_OVERLAYS):
+                            *D52_MEMORY_FILE_OVERLAYS,
+                            *D55_FEA_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a

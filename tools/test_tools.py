@@ -2718,6 +2718,33 @@ def test_device_fps_memory_problems_are_measured_not_assumed(tmp_path):
     assert "reaper never fired" in out, out
 
 
+def test_d55_fifo_wakeup_simulator_agrees_with_the_overlay():
+    import hle_overlays
+
+    repo = Path(__file__).resolve().parents[1]
+    subprocess.run(
+        [sys.executable, str(repo / "tools" / "test_d55_fifo_wakeup.py")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    src = Path(hle_overlays.__file__).read_text(encoding="utf-8")
+    d55 = hle_overlays.D55_FEA_FILE_OVERLAYS[0]
+    assert d55.path == "libs/video/cellGcmSys.c"
+    # measured, not asserted: replaying RUNTIME -> ... -> FAILCLOSED12 on the pinned fork
+    # source yields exactly this hash (tools/test_d55_fifo_wakeup.py does it when the tree
+    # is extracted, and the full apply_runtime_sdk_overlays() chain lands on patched).
+    assert d55.base_sha256 == "8b90ee9b3fe80bf318424cf1982a511e6631aba7948f56e659b617a642a4aa14"
+    assert d55.patched_sha256 == "c8a8d97ed264d71824059a228a281418c5f1e0d3585798ca251aa4928e68863f"
+    prev = [o for o in hle_overlays.FAILCLOSED12_FILE_OVERLAYS if o.path.endswith("cellGcmSys.c")][0]
+    assert d55.base_sha256 == prev.patched_sha256, "D55 must chain on the shipped FC12 state"
+    assert len(d55.replacements) == 5
+    # registered where it must be: the overlay installer AND the post-patch state chain
+    assert src.count("_apply_file_overlays(root, D55_FEA_FILE_OVERLAYS)") == 1
+    assert src.count("*D55_FEA_FILE_OVERLAYS)") == 1
+
+
 def test_d52_overlay_group_is_registered_and_chains_on_d48():
     """The hash chain alone must prove D52 ships, even where no C toolchain exists.
 
@@ -2750,4 +2777,4 @@ def test_d52_overlay_group_is_registered_and_chains_on_d48():
     # and the group is really applied, not just defined
     src = (Path(__file__).parent / "hle_overlays.py").read_text()
     assert src.count("_apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)") == 1
-    assert "*D52_MEMORY_FILE_OVERLAYS)" in src                   # the final-state chain
+    assert "*D52_MEMORY_FILE_OVERLAYS" in src                   # the final-state chain

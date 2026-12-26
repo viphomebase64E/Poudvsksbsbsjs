@@ -318,3 +318,30 @@ commit-ленген күйде қалады (`vm_commit` = тек mprotect, `MAD
 `python3 tools/device_fps.py <err> --gate-memory` — `pressure>=1`, `dropped>0` немесе
 `grew` < 400 MB, `[filecheck] done`, ал `lifetime` 65 с-тен асуы керек. FPS барыры
 бұрынғыдай: 10+ терезе, median ЖӘНЕ last ≥ 30, fatal сигнатуралар 0.
+
+## D55 (2026-12-26): қара экран
+
+Жаңа шағым: ойын 144–214 FPS-те, бірақ **экран қара**. Өлшенді
+(`docs/black-screen.md`): err-11-де 146/146 `vk-stats` жолы `0.0 draws`;
+`gcm_fea_orphan_check()`-тің 32 ұяшықты бюджет кестесі толған соң жаңа io
+есептелмей rewind-ке құлайды — `io 0x00002ED4` 232 рет «rewinding the walker»,
+`[flip] hb` `put=00005F44` қозғалмайды, ring толады, ойын draw жібере алмайды.
+
+**Түзету:** `D55_FEA_FILE_OVERLAYS` (`libs/video/cellGcmSys.c`,
+`8b90ee9b3fe8 → c8a8d97ed264`, 5 pair): есептелмеген маркер out-of-band
+орындалады (rewind жоқ), `s_fea_seen` 32 → 256, екі `& 31` жазу нүктесі
+жаңартылды. Дәлел: `tools/test_d55_fifo_wakeup.py` (модель + чейн replay +
+gcc -Werror) және `pytest tools/test_tools.py -q` → 117 passed.
+
+**APK статусы (өзгерді):** run **51951514824** (`838f960`, D52+D53+D54) —
+21→30 қадамдар **жасыл**, APK артефактісі `contrast-apk-51951514824`
+(75,865,930 B) жүктелген; **тек 31-қадам** (`gh release create`)
+**HTTP 403 «Resource not accessible by integration»** — runner `GITHUB_TOKEN`
+ұйым саясатымен read-only. Шешім: Settings → Actions → General → **Workflow
+permissions → Read and write permissions**; болмаса релиз әкім-токенмен
+сырттан жасалады (тег жасау песокта сәтті өтті).
+
+**Келесі acceptance (D55 бар лог):** `[vk-stats] … draws > 0` (міндетті),
+`[fifo] orphan` жолдары маркер басына ≤1–2, `[flip] hb` `get`/`put` жылжуы,
+плюс D52 осі: `--gate-memory` бойынша `pressure>=1`/`dropped>0` немесе
+`grew` < 400 MB, `[filecheck] done`, `lifetime` > 65 с.
