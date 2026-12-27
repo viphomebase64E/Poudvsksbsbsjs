@@ -248,3 +248,23 @@ boot-і run 122-де сол санды `drawprobe beginmax=` аннотация�
 күтіп тұрғаны (CI disassembler-мен атайды), ал `queue 5 FULL / evrecv q=5=1`
 жұбы — кім осы кезекті оқымайтынын көрсетеді.
 
+## err-12 жады: reaper 0 MB түсірді (түзету)
+
+```
+[sys_memory] free(0x4E200000) size=0x440000 (live=226 MB, free 4 MB in 1 blocks, reaped 4 MB)
+[mem] VmHWM 971 MB, VmRSS 971 MB
+[mem] pressure: VmRSS 971 MB >= 929 MB (device 2788 MB), reaper dropped 0 MB idle, now 971 MB
+[mem] VmHWM 993 MB, VmRSS 761 MB
+[mem] VmHWM 993 MB, VmRSS 703 MB
+```
+
+`971 → 703` — reaper емес (ол `dropped 0 MB` деп хабарлады); қысым шегінен кейін
+RSS гость босатуымен түсті. D52 reaper дәлелі err-11-де (`dropped 300 MB`).
+
+## err-12 device gate (D61, `tools/device_fps.py --gate-memory --gate-draws`)
+
+`windows=9 median=29.7 last=29.7 best=30.0 frames=1343` + `note: ... IS the 30 fps
+vsync cadence` + `memory samples=5 grew=307 MB reaped=4 MB pressure=1 dropped=0` →
+**бір PROBLEM: `all 23 [vk-stats] frames report 0.0 draws`**. Яғни құрылғы логы
+бойынша жалғыз кедергі — геометрияның жіберілмеуі (жоғарыдағы 0x1808 кестесі).
+

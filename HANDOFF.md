@@ -385,7 +385,13 @@ geometry-ні жоғалтқан жоқпыз: ойын оны жібермей�
 Жойылған гипотезалар: `[null-call]` (45 с-та 2 рет қана), `PPU_OPD_RECOVER`
 (`opd[0]=0x00000000` — слот нақты нөл), `0xe` memory type (query-ге ғана тиесілі).
 
-## ⏳ D57/D58 — run 122 (237aa6d) жүріп тұр: Linux boot жауабы аннотацияда
+## ⏳ run 123 (52161878786, aa5c256) жүріп тұр — Linux boot census жауабы
+Run 122 (52151400737) мен қате өшірдім (ERROR #52: boot қадамы 92 мин — қалыпты;
+жасыл run 119 өлшемі). Күтілетін: boot қадамы ~92 мин (қалыпты!), job ~21:55Z. **Өшірме** — DECISIONS.md D60.
+Қосымша (D61): `tools/device_fps.py ... --gate-memory --gate-draws` енді err-12-де
+бір ғана нақты PROBLEM береді: `all 23 [vk-stats] frames report 0.0 draws`.
+Оқитын екі нәрсе: `::notice::drawprobe ... beginmax=.. census=begin=N end=M`
+(22-қадам "D46 diag") және `gate attempt=..` (21-қадам).
 
 Келесі қадам (D60) `DECISIONS.md`-де жазылған: `PPU_WWATCH=0x010E5180` +
 `PPU_WVAL=1` — ойын не күтіп тұрған event-flag-ке кім жазатынын (немесе ешкім жазбайтынын)

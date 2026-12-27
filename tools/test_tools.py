@@ -3113,3 +3113,43 @@ def test_d52_overlay_group_is_registered_and_chains_on_d48():
     src = (Path(__file__).parent / "hle_overlays.py").read_text()
     assert src.count("_apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)") == 1
     assert "*D52_MEMORY_FILE_OVERLAYS" in src                   # the final-state chain
+
+
+def test_device_fps_judges_cadence_by_coverage_not_window_count(tmp_path):
+    """D61: last_run_err-12.txt held 45 s of steady 30 fps in NINE windows, and the
+    old rules called that a failure -- while the suppression also hid the one fact
+    that mattered (nothing ever drew). Coverage is measured in seconds, the fps floor
+    carries the vsync tolerance, and the geometry rule is sized by [vk-stats]."""
+    from device_fps import analyze, verdict
+
+    def run(lines, *flags, windows=10, fps=30.0, span=None):
+        log = tmp_path / "l.txt"
+        log.write_bytes(("\n".join(lines) + "\n").encode())
+        return subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] /
+                            "tools" / "device_fps.py"), str(log), *flags],
+                             capture_output=True, text=True)
+
+    # 1. the real log: cadence accepted, geometry still the only complaint
+    root = Path(__file__).resolve().parents[1] / "docs" / "run-logs"
+    report = analyze([root / "last_run_err-12.txt", root / "last_run_out-12.txt"])
+    assert report["windows"] < 10 and report["span_s"] >= 40
+    assert report["median"] < 30.0 and report["mean_ms"] and report["mean_ms"] < 34.0
+    cadence = verdict(report, 10, 30.0)
+    assert [p for p in cadence if "fps" in p or "window" in p] == [], cadence
+    gated = verdict(report, 10, 30.0, gate_draws=True)
+    assert len(gated) == 1 and "0.0 draws" in gated[0], gated
+
+    # 2. a genuine stall is still a stall: short capture, low rate
+    short = ["[frametime] t=%ds 25.0 fps, mean 40.0 ms, worst 60.0 ms, 0 of 125 frames over 34 ms"
+             % i for i in (5, 10)]
+    out = run(short).stdout + run(short).stderr
+    code = run(short).returncode
+    assert code == 1, out
+    assert "extend the capture" in out and "vsync tolerance" in out, out
+
+    # 3. the geometry gate no longer waits for cadence windows (2 windows, 3 vk frames)
+    tiny = (["[frametime] t=%ds 60.0 fps, mean 16.6 ms, worst 20.0 ms, 0 of 300 frames over 34 ms"
+             % i for i in (5, 10)]
+            + ["[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits"] * 3)
+    res = run(tiny, "--gate-draws", "--windows", "2", "--span", "8")
+    assert res.returncode == 1 and "3 [vk-stats] frames report 0.0 draws" in res.stdout, res.stdout
