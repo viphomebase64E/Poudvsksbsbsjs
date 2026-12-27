@@ -2536,7 +2536,9 @@ def test_boot_gate_bars_fatal_signatures_not_host_fps(tmp_path):
     repo = Path(__file__).resolve().parents[1]
     data = yaml.safe_load((repo / ".github" / "workflows" / "build-contrast-apk.yml")
                           .read_text(encoding="utf-8"))
-    step = [s for s in data["jobs"]["apk"]["steps"] if "boot_gate.sh" in str(s.get("run", ""))]
+    # the step that JUDGES the boot, not one that merely mentions the gate
+    step = [s for s in data["jobs"]["apk"]["steps"]
+            if "boot_gate.sh" in str(s.get("run", "")) and "for ATT in" in str(s.get("run", ""))]
     assert len(step) == 1, "exactly one step judges the boot"
     run = step[0]["run"]
     seq = re.search(r"for ATT in ([\d ]+); do", run)
@@ -2548,10 +2550,13 @@ def test_boot_gate_bars_fatal_signatures_not_host_fps(tmp_path):
     assert f'"$ATT" = "{attempts[-1]}"' in run, "the retry bound must match the attempt list"
     assert re.search(r"refused all \d+ boots", run), "the retry is bounded and still able to fail"
     assert "acceptance needs 30 (frames=" not in run
-    # HARD platform limit, measured at dispatch time (run 9232281 was refused):
-    # `gh workflow run` -> HTTP 422 "Exceeded max expression length 21000", and the whole
-    # file then fails to parse, so a long body costs every later run, not just its step.
-    assert len(run) < 21000, f"boot step body is {len(run)} chars -- move evidence to an if: always() step"
+    # HARD platform limit, measured, not guessed: `gh workflow run` on 9232281 answered
+    # HTTP 422 "failed to parse workflow: (Line: 516, Col: 14): Exceeded max expression
+    # length 21000" -- and since the FILE then does not parse, every later run is broken,
+    # not just that step. Calibrated on this step: 20,080 chars (51167a3) dispatched,
+    # 20,810 (8fa69b2) was refused, so 21000 is NOT a safe ceiling. Evidence blocks live
+    # in a separate `if: always()` step now; this one stays well below.
+    assert len(run) < 16000, f"boot step body grew to {len(run)} chars -- move evidence out"
 
     gate = repo / "tools" / "boot_gate.sh"
     assert gate.is_file()

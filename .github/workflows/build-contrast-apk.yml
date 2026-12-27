@@ -728,6 +728,76 @@ jobs:
             fi
             cp "$BOOTLOG" "$RUN_DIR/logs/game-boot-guest-$ATT.log"
           done
+          # D58: the evidence block now lives in its own `if: always()` step, because
+          # when this step failed (run 52136292800, rc=139) NOTHING after it ran -- and
+          # GitHub caps a run: body below 21000 chars measured loosely enough that 20,810
+          # was already refused with "Exceeded max expression length 21000", while 20,080
+          # (51167a3) was accepted. Shorter here, and the evidence survives a failure.
+          STAGE=done
+
+      - name: "D46 diag: қалған deadlock-ты атайды"
+        if: always()
+        run: |
+          set -u -o pipefail
+          LOG="$RUN_DIR/logs/game-boot-guest.log"
+          [ -f "$LOG" ] || { echo "no guest log"; exit 0; }
+          SA() { tr -d '\r' | tr '\n' '|' | cut -c1-560; }
+          # Which event flags are waited on, how long, and which LV2 queues
+          # overflow -- the numbers that name the workload that never runs.
+          echo "::notice::stallmap|flags=$(grep -o "flagEA=0x[0-9A-F]*" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ebusyq=$(grep -o "queue [0-9]* FULL" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|worst_wait=$(grep -o "EventFlagWait BLOCKED tid=[0-9]* [0-9]*s" "$LOG" 2>/dev/null | awk '{print $4}' | tr -d 's' | sort -n | tail -1)s|recvq=$(grep -o "q=[0-9]* receive RETURNED" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ue3oom=$(grep -c "^OOM " "$LOG" 2>/dev/null || true)|memfail=$(grep -c "ENOMEM: window exhausted" "$LOG" 2>/dev/null || true)|reserv=$(grep -c "RESERVATION window" "$LOG" 2>/dev/null || true)|big=$(grep -o "allocate(size=0x5[0-9A-F]*" "$LOG" 2>/dev/null | head -2 | tr '\n' '~' | SA)"
+          # A/B ONLY, never shipped: cellSpurs.c prints this as a FAKE. If
+          # forcing the flag makes the title advance (flips, usercmd, menu
+          # draws), then that one workload is the last blocker; if nothing
+          # changes, the stall is further downstream and this fix would have
+          # been a lie.
+          FLOG="$RUN_DIR/logs/game-boot-force.log"
+          # D51b: Actions executes every run: block under `bash -e -o pipefail`, so a
+          # bare `timeout ...; frc=$?` aborts the STEP with rc=124 the moment the boot
+          # outlives its budget -- which is what cost run 51844906290 its APK *after*
+          # the gate had already passed (gate: windows=117, oom=0 enomem=0 exit=0).
+          # The budget expiry is an observation, so use the same `|| rc=$?` idiom the
+          # boot step uses, and give the A/B the same 600 s as the judged boot, or the
+          # two frame counts are not comparable.
+          frc=0
+          timeout 600 env PS3_NO_RASTER=1 SPURS_EF_FORCE=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$FLOG" 2>&1 || frc=$?
+          echo "::notice::forceboot rc=$frc frames=$(grep -c "\[frametime\]" "$FLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$FLOG" 2>/dev/null | tail -1 | awk '{print $1}') flips=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$FLOG" 2>/dev/null | tail -1 | cut -d= -f2) usercmd=$(grep -c usercmd "$FLOG" 2>/dev/null || true) fakes=$(grep -c "SPURS_EF_FORCE" "$FLOG" 2>/dev/null || true) lines=$(wc -l < "$FLOG") budget=600s"
+
+      - name: Boot logs (оқу үшін artifact)
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: contrast-boot-logs-${{ github.run_id }}
+          path: |
+            ${{ env.RUN_DIR }}/logs/game-boot.log
+            ${{ env.RUN_DIR }}/logs/game-boot-guest.log
+            ${{ env.RUN_DIR }}/logs/game-boot-force.log
+            ${{ env.RUN_DIR }}/logs/host-build.log
+            ${{ env.RUN_DIR }}/logs/host-cmake.log
+            ${{ env.RUN_DIR }}/logs/sdl3.log
+            ${{ env.RUN_DIR }}/logs/overlays.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: JDK 17 для Gradle и keytool
+        uses: actions/setup-java@v4
+        with:
+
+      - name: "D58: boot дәлелдері — census, null-ctx, disasm"
+        if: always()
+        run: |
+          set -u -o pipefail
+          BOOTLOG="$RUN_DIR/logs/game-boot-guest.log"
+          if [ ! -f "$BOOTLOG" ]; then echo "::warning::boot дәлелдері жоқ: guest boot log жазылмаған"; exit 0; fi
+          GP=$(grep -c "GATE PASS" "$RUN_DIR/logs/boot-gate.log" 2>/dev/null || true); GP=${GP:-0}
+          pushes=$(grep -c "LFQueuePush" "$BOOTLOG" 2>/dev/null || true); pushes=${pushes:-0}
+          fulls=$(grep -c "FULL" "$BOOTLOG" 2>/dev/null || true); fulls=${fulls:-0}
+          SAN() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-700; }
+          # D58: the decisive number for the black screen. beginmax=0 means the title never
+          # submitted NV4097_SET_BEGIN_END even on the Linux host -> the fault is guest-side;
+          # beginmax>0 with vk draws=0 -> it submitted and the engine dropped it.
+          C1=$(grep -m 1 "rsx-census] first" "$BOOTLOG" 2>/dev/null | SAN || true)
+          C2=$(grep "rsx-census] words=" "$BOOTLOG" 2>/dev/null | tail -1 | SAN || true)
+          echo "::notice::drawprobe beginmax=$(grep -o \"begin=[0-9]*\" "$BOOTLOG" 2>/dev/null | cut -d= -f2 | sort -n | tail -1 || true) census=$(grep -c rsx-census "$BOOTLOG" 2>/dev/null || true) first=$C1 last=$C2 vk=$(grep vk-stats "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-150 | SAN || true) nullcall=$(grep -c null-call "$BOOTLOG" 2>/dev/null || true) bctrnull=$(grep -c \"bctr to NULL\" "$BOOTLOG" 2>/dev/null || true) pump=$(grep gcm-pump "$BOOTLOG" 2>/dev/null | tail -1 | SAN || true)"
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
@@ -773,73 +843,19 @@ jobs:
           bad=$(grep -n "edgezlib.*assert\|Assertion .* failed\|SIGSEGV\|Segmentation fault\|ERROR: could not load" "$BOOTLOG" 2>/dev/null | head -8 || true)
           if [ -n "$bad" ]; then
             echo "$bad" | cut -c1-240
-            fail "game boot hit an assert/crash" "$BOOTLOG"
+            echo "::error::boot assert/crash (see game-boot-guest.log)"; exit 1
           fi
           if [ "$pushes" = "0" ]; then
-            fail "boot never reached the LFQueue (no LFQueuePush lines)" "$BOOTLOG"
+            echo "::error::boot never reached the LFQueue (no LFQueuePush lines)"; exit 1
           fi
           FRAMES=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true)
           FPS=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk '{print $1}' || true)
           [ -n "$FPS" ] || FPS=0
-          # The window series, so a phase can be told from a ceiling; the judgement
-          # itself already ran in tools/boot_gate.sh above.
+          # The window series, so a phase can be told from a ceiling; the judging
+          # of this log already happened in the boot step's gate.
           echo "::notice::fpsseries=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{printf "%s,", $1}' | sed 's/,$//' | SAN || true)"
           echo "::notice::evq|stat=$(grep -o "\[evqstat\].*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-300 | SAN || true)|push5=$(grep -m 3 "evt-push\] q=5" "$BOOTLOG" 2>/dev/null | tr '\n' '~' | cut -c1-300 | SAN || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|wake=$(grep -c "push wake" "$BOOTLOG" 2>/dev/null || true)"
-          echo "::notice::game boot OK (rc=$rc, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
-          STAGE=done
-
-      - name: "D46 diag: қалған deadlock-ты атайды"
-        if: always()
-        run: |
-          set -u -o pipefail
-          LOG="$RUN_DIR/logs/game-boot-guest.log"
-          [ -f "$LOG" ] || { echo "no guest log"; exit 0; }
-          SA() { tr -d '\r' | tr '\n' '|' | cut -c1-560; }
-          # Which event flags are waited on, how long, and which LV2 queues
-          # overflow -- the numbers that name the workload that never runs.
-          echo "::notice::stallmap|flags=$(grep -o "flagEA=0x[0-9A-F]*" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ebusyq=$(grep -o "queue [0-9]* FULL" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|worst_wait=$(grep -o "EventFlagWait BLOCKED tid=[0-9]* [0-9]*s" "$LOG" 2>/dev/null | awk '{print $4}' | tr -d 's' | sort -n | tail -1)s|recvq=$(grep -o "q=[0-9]* receive RETURNED" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ue3oom=$(grep -c "^OOM " "$LOG" 2>/dev/null || true)|memfail=$(grep -c "ENOMEM: window exhausted" "$LOG" 2>/dev/null || true)|reserv=$(grep -c "RESERVATION window" "$LOG" 2>/dev/null || true)|big=$(grep -o "allocate(size=0x5[0-9A-F]*" "$LOG" 2>/dev/null | head -2 | tr '\n' '~' | SA)"
-          # D58: the decisive number for the black screen, published even when the boot
-          # step failed -- beginmax=0 means the title never submitted a primitive on the
-          # Linux host either, so the fault is guest-side, not in the Mali/Vulkan path.
-          C1=$(grep -m 1 "rsx-census] first" "$LOG" 2>/dev/null | SA || true)
-          C2=$(grep "rsx-census] words=" "$LOG" 2>/dev/null | tail -1 | SA || true)
-          echo "::notice::drawprobe beginmax=$(grep -o "begin=[0-9]*" "$LOG" 2>/dev/null | cut -d= -f2 | sort -n | tail -1 || true) census=$(grep -c rsx-census "$LOG" 2>/dev/null || true) first=$C1 last=$C2 vk=$(grep vk-stats "$LOG" 2>/dev/null | tail -1 | cut -c1-150 | SA || true) nullcall=$(grep -c null-call "$LOG" 2>/dev/null || true) bctrnull=$(grep -c "bctr to NULL" "$LOG" 2>/dev/null || true) pump=$(grep gcm-pump "$LOG" 2>/dev/null | tail -1 | SA || true)"
-          # A/B ONLY, never shipped: cellSpurs.c prints this as a FAKE. If
-          # forcing the flag makes the title advance (flips, usercmd, menu
-          # draws), then that one workload is the last blocker; if nothing
-          # changes, the stall is further downstream and this fix would have
-          # been a lie.
-          FLOG="$RUN_DIR/logs/game-boot-force.log"
-          # D51b: Actions executes every run: block under `bash -e -o pipefail`, so a
-          # bare `timeout ...; frc=$?` aborts the STEP with rc=124 the moment the boot
-          # outlives its budget -- which is what cost run 51844906290 its APK *after*
-          # the gate had already passed (gate: windows=117, oom=0 enomem=0 exit=0).
-          # The budget expiry is an observation, so use the same `|| rc=$?` idiom the
-          # boot step uses, and give the A/B the same 600 s as the judged boot, or the
-          # two frame counts are not comparable.
-          frc=0
-          timeout 600 env PS3_NO_RASTER=1 SPURS_EF_FORCE=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$FLOG" 2>&1 || frc=$?
-          echo "::notice::forceboot rc=$frc frames=$(grep -c "\[frametime\]" "$FLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$FLOG" 2>/dev/null | tail -1 | awk '{print $1}') flips=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$FLOG" 2>/dev/null | tail -1 | cut -d= -f2) usercmd=$(grep -c usercmd "$FLOG" 2>/dev/null || true) fakes=$(grep -c "SPURS_EF_FORCE" "$FLOG" 2>/dev/null || true) lines=$(wc -l < "$FLOG") budget=600s"
-
-      - name: Boot logs (оқу үшін artifact)
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: contrast-boot-logs-${{ github.run_id }}
-          path: |
-            ${{ env.RUN_DIR }}/logs/game-boot.log
-            ${{ env.RUN_DIR }}/logs/game-boot-guest.log
-            ${{ env.RUN_DIR }}/logs/game-boot-force.log
-            ${{ env.RUN_DIR }}/logs/host-build.log
-            ${{ env.RUN_DIR }}/logs/host-cmake.log
-            ${{ env.RUN_DIR }}/logs/sdl3.log
-            ${{ env.RUN_DIR }}/logs/overlays.log
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: JDK 17 для Gradle и keytool
-        uses: actions/setup-java@v4
-        with:
+          echo "::notice::game boot OK (gatepass=$GP, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
           distribution: temurin
           java-version: "17"
 
