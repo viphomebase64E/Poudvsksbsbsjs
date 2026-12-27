@@ -765,6 +765,44 @@ jobs:
           timeout 600 env PS3_NO_RASTER=1 SPURS_EF_FORCE=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$FLOG" 2>&1 || frc=$?
           echo "::notice::forceboot rc=$frc frames=$(grep -c "\[frametime\]" "$FLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$FLOG" 2>/dev/null | tail -1 | awk '{print $1}') flips=$(grep -o "delivered vb/flip=[0-9]*/[0-9]*" "$FLOG" 2>/dev/null | tail -1 | cut -d= -f2) usercmd=$(grep -c usercmd "$FLOG" 2>/dev/null || true) fakes=$(grep -c "SPURS_EF_FORCE" "$FLOG" 2>/dev/null || true) lines=$(wc -l < "$FLOG") budget=600s"
 
+      - name: "D62 A/B: резервация таразы — thread census"
+        if: always()
+        run: |
+          set -u -o pipefail
+          BASE="$RUN_DIR/logs/game-boot-guest.log"
+          AB="$RUN_DIR/logs/game-boot-reserve-ab.log"
+          if [ ! -x "$RUN_DIR/build_host/main" ] || [ ! -f "${EBOOT_ELF:-/nonexistent}" ]; then
+            echo "::warning::D62 A/B: host binary немесе EBOOT жоқ — өткізіп жіберем"
+            exit 0
+          fi
+          # err-12 (пайдаланушы логы): тақырып БІР sys_memory сұранысында
+          # 0x50000000 = 1280 MB сұрайды, D48 резерв терезесі оны толық береді де
+          # `free 2 MB`-ға түседі; сол boot RenderingThread-ті жасамады, ал Linux
+          # host boot жасайды (run 123 census). Нақты FW 1280 MB бере алмайды
+          # (256+256 MB), сондықтан тақырып ENOMEM тармағына жазылған.
+          # SYS_MEM_RESERVE_END — overlay-дағы A/B knob-ы; тек диагностика,
+          # APK мінез-құлқы өзгермейді.
+          rc=0
+          timeout 420 env PS3_NO_RASTER=1 PS3_EVT_RECV=all EVT_PUSHLOG=5 PS3_EVQSTAT=400 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 GCM_PUMP_DBG=1 SPU_DUMP_MISS="$RUN_DIR/spudump" SYS_MEM_RESERVE_END=0x81000000 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$AB" 2>&1 || rc=$?
+          echo "AB boot rc=$rc bytes=$(wc -c < "$AB")"
+          for f in "$BASE" "$AB"; do
+            [ -s "$f" ] || { echo "no log: $f"; continue; }
+            echo "--- $(basename "$f")"
+            python3 "$GITHUB_WORKSPACE/tools/guest_threads.py" "$f" 2>/dev/null | head -20
+            grep -h "sys_memory] allocate" "$f" 2>/dev/null | tail -2 | cut -c1-160
+            grep -h "rsx-census] words=" "$f" 2>/dev/null | tail -1 | cut -c1-120
+            grep -h "evqstat" "$f" 2>/dev/null | tail -1 | cut -c1-200
+          done
+          bt=$(grep -c sys_ppu_thread_create "$BASE" 2>/dev/null || true)
+          at=$(grep -c sys_ppu_thread_create "$AB" 2>/dev/null || true)
+          bs=$(grep -c RenderingThread "$BASE" 2>/dev/null || true)
+          as=$(grep -c RenderingThread "$AB" 2>/dev/null || true)
+          bp=$(grep -h "\[evqstat\]" "$BASE" 2>/dev/null | tail -1 | cut -c1-90 | tr -d '\r\000-\010\013\014\016-\037' | tr '|' '~' || true)
+          ap=$(grep -h "\[evqstat\]" "$AB" 2>/dev/null | tail -1 | cut -c1-90 | tr -d '\r\000-\010\013\014\016-\037' | tr '|' '~' || true)
+          am=$(grep -h "in the RESERVATION window" "$AB" 2>/dev/null | tail -1 | cut -c1-90 | tr -d '\r\000-\010\013\014\016-\037' | tr '|' '~' || true)
+          echo "::notice::reserveAB base_threads=${bt:-0} ab_threads=${at:-0} base_render=${bs:-0} ab_render=${as:-0} ab_rc=$rc ab_reserve=${am:-none} ab_pending=${ap:-none} base_pending=${bp:-none}"
+          exit 0
+
       - name: Boot logs (оқу үшін artifact)
         if: always()
         uses: actions/upload-artifact@v7
@@ -840,7 +878,8 @@ jobs:
               echo "::notice::disasm-$LR|$(python3 deps/ps3recomp/tools/ppu_disasm.py --va $VAX --length 360 "$EBOOT_ELF" 2>/dev/null | tr '\n' '|' | cut -c1-2400)"
             fi
           fi
-          SHUT=$(grep -n "UnregisterCallback\|DestroyHandle\|UnloadModule" "$BOOTLOG" | head -1 | cut -d: -f1)
+          SHUT=$(grep -n "UnregisterCallback\|DestroyHandle\|UnloadModule" "$BOOTLOG" | head -1 | cut -d: -f1 || true)
+
           if [ -n "$SHUT" ]; then
             A=$(( SHUT > 14 ? SHUT - 14 : 1 ))
             echo "::notice::pre-shutdown|$(sed -n "${A},${SHUT}p" "$BOOTLOG" | tr '\n' '|' | cut -c1-1600)"
@@ -861,8 +900,12 @@ jobs:
           echo "::notice::fpsseries=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | awk '{printf "%s,", $1}' | sed 's/,$//' | SAN || true)"
           echo "::notice::evq|stat=$(grep -o "\[evqstat\].*" "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-300 | SAN || true)|push5=$(grep -m 3 "evt-push\] q=5" "$BOOTLOG" 2>/dev/null | tr '\n' '~' | cut -c1-300 | SAN || true)|efset=$(grep -c "EventFlagSet#" "$BOOTLOG" 2>/dev/null || true)|wake=$(grep -c "push wake" "$BOOTLOG" 2>/dev/null || true)"
           echo "::notice::game boot OK (gatepass=$GP, fps=$FPS, frames=$FRAMES, LFQueuePush lines=$pushes, FULL=$fulls)"
-          distribution: temurin
-          java-version: "17"
+          # D63: the named thread census of the HOST boot -- the same table
+          # tools/guest_threads.py prints for a DEVICE log, so the two are directly
+          # comparable (err-12 had 10 threads and NO RenderingThread).
+          TC=$(python3 "$GITHUB_WORKSPACE/tools/guest_threads.py" "$BOOTLOG" 2>/dev/null | head -18 || true)
+          echo "host thread census:"; printf '%s\n' "$TC"
+          echo "::notice::hostthreads total=$(printf '%s\n' "$TC" | grep -cE '^ *[0-9]+ ') rendering=$(printf '%s\n' "$TC" | grep -c RenderingThread) sched=$(printf '%s\n' "$TC" | grep -c 'fios scheduler') names=$(printf '%s\n' "$TC" | awk 'NR>1 {printf "%s,", $2}' | sed 's/,$//' | cut -c1-160)"
 
       - name: Проверка Android SDK/NDK runner'а
         run: |
@@ -1062,7 +1105,7 @@ jobs:
             [ -f "$f" ] || continue
             m=$({ grep -E "error:|FAILED:|FAILURE:|CMake Error|ninja: build stopped|exit=|What went wrong|\* What" "$f" | tail -n 25 | cut -c1-160;
                   echo "--- last lines ---";
-                  tail -n 10 "$f" | cut -c1-160; } | tr '\n' '|' | cut -c1-3800)
+                  tail -n 10 "$f" | cut -c1-160; } | tr '\n' '|' | cut -c1-3800 || true)
             if [ -n "$m" ]; then
               printf '::error title=%s::%s\n' "$(basename "$f")" "$m"
             fi

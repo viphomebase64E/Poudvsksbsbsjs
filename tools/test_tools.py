@@ -2454,11 +2454,22 @@ def test_no_raster_is_diagnostic_only_and_default_off():
 
     wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text()
     boots = [l for l in wf.splitlines() if "xvfb-run -a" in l and "build_host/main" in l]
-    assert len(boots) == 4, f"2 raster boots + judged guest boot + A/B, got {len(boots)}"
+    # 2 raster-ON boots (walker/regression signal) + the judged guest boot + the
+    # SPURS_EF_FORCE probe + the D62 reservation A/B.
+    assert len(boots) == 5, f"2 raster boots + judged boot + 2 A/B probes, got {len(boots)}"
     skip = [l for l in boots if "PS3_NO_RASTER=1" in l]
-    assert len(skip) == 2, "only the guest-side measurement boots may skip the raster"
-    judged = [l for l in skip if "SPURS_EF_FORCE" not in l]
-    assert len(judged) == 1, "the judged boot must be the raster-skipped one that forces nothing"
+    assert len(skip) == 3, "only guest-side measurement boots may skip the raster"
+    # The judged boot is the one whose log the gates read, and it forces nothing;
+    # every A/B probe writes its own file so it can never be mistaken for it.
+    # the judged boot redirects to "$BOOTLOG", which the step sets to
+    # game-boot-guest.log a few lines above (asserted below); an A/B probe must write
+    # its OWN file, so a probe can never be mistaken for the judged sample.
+    judged = [l for l in skip if '"$BOOTLOG"' in l]
+    assert len(judged) == 1, f"exactly one boot may write the judged log: {len(judged)}"
+    assert not any("SPURS_EF_FORCE" in l for l in judged), "the judged boot forces nothing"
+    for probe in [l for l in skip if l is not judged[0]]:
+        assert ("$FLOG" in probe or "$AB" in probe), \
+            "an A/B raster-skip boot must write its own log"
     assert 'BOOTLOG="$RUN_DIR/logs/game-boot-guest.log"' in wf, \
         "the judged boot's log must be the guest-side one the gates read"
     forced = [l for l in skip if "SPURS_EF_FORCE" in l]
@@ -3197,3 +3208,119 @@ def test_guest_threads_names_the_parked_title_threads(tmp_path):
     empty = tmp_path / "empty.txt"
     empty.write_bytes(b"nothing here\n")
     assert census(read_lines([empty]))["threads"] == {}
+
+
+def test_no_yaml_keys_are_inside_a_run_body(tmp_path):
+    """ERROR #48 came back as ERROR #55, and this time it cost a passing boot.
+
+    When the D58 evidence block was moved into its own step, the two child keys of the
+    JDK step's `with:` block were left inside the new step's SHELL body.  PyYAML was
+    happy (they are just text), `bash -n` was happy (`distribution: temurin` parses as
+    a command word), and GitHub ran it: `distribution: command not found`, exit 127,
+    step 25 red, APK steps skipped -- after a GATE PASS with 117 frame windows.
+
+    So the shape test has to look at what a run body CONTAINS, not only at the step
+    list: no mapping key may appear at the start of a shell line.
+    """
+    wf = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "build-contrast-apk.yml"
+    doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+    keys = ("distribution", "java-version", "uses", "with", "timeout-minutes",
+            "runs-on", "if", "env", "name", "steps", "jobs")
+    offenders = []
+    for step in doc["jobs"]["apk"]["steps"]:
+        body = step.get("run")
+        if not isinstance(body, str):
+            continue
+        for line in body.split("\n"):
+            if re.match(rf"^\s*({'|'.join(keys)})\s*:\s*$", line) or \
+               re.match(rf"^\s*({'|'.join(keys)})\s*:\s+\S", line):
+                offenders.append((step.get("name"), line.strip()[:60]))
+    assert not offenders, f"YAML keys inside a run: run body: {offenders[:4]}"
+
+
+def _has_bare_pipe(text: str) -> bool:
+    """True when `text` pipes between commands -- ignoring `|` inside quotes, which
+    grep -E patterns are full of."""
+    inq = ""
+    for ch in text:
+        if inq:
+            if ch == inq:
+                inq = ""
+        elif ch in "\"'":
+            inq = ch
+        elif ch == "|":
+            return True
+    return False
+
+
+def _substitution_statements(body: str) -> list[tuple[str, str]]:
+    """Yield (assignment-name, full-substitution-text) for every `NAME=$(...)` in a
+    run: body, following quotes and nested parentheses so a statement that spans
+    several physical lines is judged as one statement."""
+    out: list[tuple[str, str]] = []
+    i, n = 0, len(body)
+    pat = re.compile(r"(?m)^[ \t]*([A-Za-z_][A-Za-z0-9_]*)=\$\(")
+    while i < n:
+        # Only an assignment that STARTS a statement can abort the step: inside
+        # `echo "x=$(pipeline)"` the substitution's status is discarded by echo, and a
+        # whole diagnostic line is built that way (the stallmap notice).
+        m = pat.search(body, i)
+        if not m:
+            break
+        j = m.end()
+        depth, inq = 1, ""
+        while j < n and depth:
+            ch = body[j]
+            if inq:
+                if ch == inq:
+                    inq = ""
+                elif ch == "\\" and inq == '"':
+                    j += 1
+            elif ch in "\"'":
+                inq = ch
+            elif body.startswith("$(", j):
+                depth += 1
+                j += 1
+            elif ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+            j += 1
+        out.append((m.group(1), body[m.end():j - 1]))
+        i = m.start() + 1
+    return out
+
+
+def test_standalone_command_substitutions_cannot_abort_a_step():
+    """Actions runs every run: block with `bash -e -o pipefail` (ERROR #11), so a
+    bare `X=$(grep ... | head -1)` aborts the whole step the moment grep finds
+    nothing (rc=1) or head closes the pipe (rc=141) -- that is what killed run 122's
+    evidence block too. Every assignment-from-substitution must swallow its status."""
+    wf = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "build-contrast-apk.yml"
+    doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+    loose = []
+    for step in doc["jobs"]["apk"]["steps"]:
+        body = step.get("run")
+        if not isinstance(body, str):
+            continue
+        # Only the steps that exist to report regardless of what happened before them
+        # (`if: always()` / `if: failure()`) may not abort: a build-critical step is
+        # ALLOWED to fail closed, e.g. CONTRAST_RAP_HEX=$(od ... | tr ...) must stop the
+        # boot step rather than continue without the user's key.
+        guard = str(step.get("if") or "")
+        if "always()" not in guard and "failure()" not in guard:
+            continue
+        # A substitution WITHOUT a pipe is allowed to fail closed on purpose (e.g.
+        # RIFKEY=$(python3 tools/rap2rifkey.py ...)); the class that bit runs 121/122
+        # is a PIPED one, because Actions runs the block with `bash -e -o pipefail`:
+        # grep with no match (rc=1) or closed by head (rc=141) aborts the step.
+        for _name, text in _substitution_statements(body):
+            if text.lstrip().startswith("("):      # $(( arithmetic
+                continue
+            if not _has_bare_pipe(text):
+                continue
+            swallowed = any(t in text for t in ("|| true", "|| :", "|| echo", "|| printf"))
+            swallowed = swallowed or re.search(r"\|\|\s*[A-Za-z_][A-Za-z0-9_]*=\$\?", text)
+            if not swallowed:
+                loose.append((step.get("name"), _name + "=" + text.strip()[:70]))
+    assert not loose, f"unguarded substitutions: {loose[:5]}"
