@@ -2548,11 +2548,10 @@ def test_boot_gate_bars_fatal_signatures_not_host_fps(tmp_path):
     assert f'"$ATT" = "{attempts[-1]}"' in run, "the retry bound must match the attempt list"
     assert re.search(r"refused all \d+ boots", run), "the retry is bounded and still able to fail"
     assert "acceptance needs 30 (frames=" not in run
-    # D58: the boot step grew to ~21.9 kB. There is no documented per-step cap on a
-    # `run:` body (the limit that once bit us was 800 chars inside a ${{ }} expression,
-    # and the file cap is 1 MB); 21.3 kB of this step shipped and ran in 52079306703, so
-    # the bar here is a guard against runaway growth, not a hard platform edge.
-    assert len(run) < 23000
+    # HARD platform limit, measured at dispatch time (run 9232281 was refused):
+    # `gh workflow run` -> HTTP 422 "Exceeded max expression length 21000", and the whole
+    # file then fails to parse, so a long body costs every later run, not just its step.
+    assert len(run) < 21000, f"boot step body is {len(run)} chars -- move evidence to an if: always() step"
 
     gate = repo / "tools" / "boot_gate.sh"
     assert gate.is_file()
@@ -2803,10 +2802,16 @@ def test_d58_boot_step_reports_the_census_and_survives_a_crash():
     # a signal exit no longer aborts the step, it is reported
     assert "guest-side boot exited" not in body
     assert 'died rc=$rcg' in body
-    # the decisive number travels as an annotation, per attempt
-    assert body.count("::notice::drawprobe") == 1
+    # the decisive number travels as an annotation (see the census step below)
+    # D58 fix: the notice cannot live in the boot step -- the file then will not even
+    # parse (HTTP 422 "Exceeded max expression length 21000"). It must sit in a step that
+    # still runs when the boot step fails.
+    census_steps = [x for x in steps if "::notice::drawprobe" in (x.get("run") or "")]
+    assert len(census_steps) == 1, "exactly one step publishes the census"
+    assert "always()" in str(census_steps[0].get("if", "")), census_steps[0].get("if")
+    assert "game-boot-guest.log" in census_steps[0]["run"]
     for key in ("beginmax=", "rsx-census", "nullcall=", "bctrnull="):
-        assert key in body, key
+        assert key in census_steps[0]["run"], key
     # read-only diagnostics so the next log names the caller and the pump
     assert "PS3_NULL_READ_STACK=1" in body and "GCM_PUMP_DBG=1" in body
 

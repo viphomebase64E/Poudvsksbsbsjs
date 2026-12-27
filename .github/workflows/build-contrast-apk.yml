@@ -701,26 +701,15 @@ jobs:
             rcg=0
             timeout 600 env PS3_NO_RASTER=1 PS3_EVT_RECV=all EVT_PUSHLOG=5 PS3_EVQSTAT=400 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" PS3_NULL_READ_STACK=1 GCM_PUMP_DBG=1 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
             echo "::notice::guestboot attempt=$ATT rc=$rcg lines=$(wc -l < "$BOOTLOG") mode=$(grep -c "PS3_NO_RASTER=1: presents skip" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk "{print \$1}")"
-            # D58: the census must be visible even when the gate refuses this boot.
-            # "0.0 draws" in every device log has two candidate causes (the title never
-            # submits NV4097_SET_BEGIN_END vs. we drop it) and only [rsx-census] separates
-            # them, so print it per attempt instead of only in the verdict block.
-            # beginmax is the decisive number: beginmax=0 means the title never drew a
-            # single primitive on the Linux host either -> the fault is guest-side.
-            SANX() { tr -d '\r\000-\010\013\014\016-\037' | tr '\n' '|' | cut -c1-520; }
-            C1=$(grep -m 1 "rsx-census] first" "$BOOTLOG" 2>/dev/null | SANX || true)
-            C2=$(grep "rsx-census] words=" "$BOOTLOG" 2>/dev/null | tail -1 | SANX || true)
-            VK=$(grep vk-stats "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-150 | SANX || true)
-            BM=$(grep -o "begin=[0-9]*" "$BOOTLOG" 2>/dev/null | cut -d= -f2 | sort -n | tail -1 || true)
-            echo "::notice::drawprobe attempt=$ATT rc=$rcg beginmax=$BM census=$(grep -c rsx-census "$BOOTLOG" 2>/dev/null || true) first=$C1 last=$C2 vk=$VK nullcall=$(grep -c null-call "$BOOTLOG" 2>/dev/null || true) bctrnull=$(grep -c "bctr to NULL" "$BOOTLOG" 2>/dev/null || true)"
+            # D58: the [rsx-census] reading of this boot lives in the "D46 diag"
+            # step, which is if: always() -- a refused or crashed boot still prints it,
+            # and this step's body must stay under GitHub's 21000-char run: cap.
             if [ "${rcg:-1}" != "0" ] && [ "${rcg:-1}" != "124" ]; then
-              # D58: a signal exit used to abort the whole STEP here, so run 52136292800
-              # (51167a3) died on attempt 1 with rc=139 and built no APK -- while the very
-              # same rc=139 shows up as boot2rc in the SUCCESSFUL run 52079306703, i.e. the
-              # crash is intermittent and says nothing about the gate. Collect it instead:
-              # boot_gate.sh still refuses a boot with too few frames, and attempt 5 fails
-              # the step if every sample died. No gdb backtrace: CI never leaves a core
-              # here (both earlier attempts reported "no core"), the log tail is what helps.
+              # D58: rc=139 here used to abort the STEP (run 52136292800 died on attempt 1
+              # and built no APK), yet the same rc=139 shows up as boot2rc in the SUCCESSFUL
+              # 52079306703 -- intermittent, and not the gate's business. Collect it; the gate
+              # still refuses frame-poor boots and attempt 5 fails if all samples died. No
+              # gdb: CI leaves no core ("no core" twice), the log tail is what helps.
               echo "::warning::guestboot attempt=$ATT died rc=$rcg tail=$(tail -3 "$BOOTLOG" 2>/dev/null | tr -d '\r' | tr '\n' '~' | cut -c1-300 || true)"
             fi
             # D54b: run 51939117800 died here, after ONE attempt, without ever printing a
@@ -809,6 +798,12 @@ jobs:
           # Which event flags are waited on, how long, and which LV2 queues
           # overflow -- the numbers that name the workload that never runs.
           echo "::notice::stallmap|flags=$(grep -o "flagEA=0x[0-9A-F]*" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ebusyq=$(grep -o "queue [0-9]* FULL" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|worst_wait=$(grep -o "EventFlagWait BLOCKED tid=[0-9]* [0-9]*s" "$LOG" 2>/dev/null | awk '{print $4}' | tr -d 's' | sort -n | tail -1)s|recvq=$(grep -o "q=[0-9]* receive RETURNED" "$LOG" 2>/dev/null | sort | uniq -c | sort -rn | head -3 | tr -s ' ' | SA)|ue3oom=$(grep -c "^OOM " "$LOG" 2>/dev/null || true)|memfail=$(grep -c "ENOMEM: window exhausted" "$LOG" 2>/dev/null || true)|reserv=$(grep -c "RESERVATION window" "$LOG" 2>/dev/null || true)|big=$(grep -o "allocate(size=0x5[0-9A-F]*" "$LOG" 2>/dev/null | head -2 | tr '\n' '~' | SA)"
+          # D58: the decisive number for the black screen, published even when the boot
+          # step failed -- beginmax=0 means the title never submitted a primitive on the
+          # Linux host either, so the fault is guest-side, not in the Mali/Vulkan path.
+          C1=$(grep -m 1 "rsx-census] first" "$LOG" 2>/dev/null | SA || true)
+          C2=$(grep "rsx-census] words=" "$LOG" 2>/dev/null | tail -1 | SA || true)
+          echo "::notice::drawprobe beginmax=$(grep -o "begin=[0-9]*" "$LOG" 2>/dev/null | cut -d= -f2 | sort -n | tail -1 || true) census=$(grep -c rsx-census "$LOG" 2>/dev/null || true) first=$C1 last=$C2 vk=$(grep vk-stats "$LOG" 2>/dev/null | tail -1 | cut -c1-150 | SA || true) nullcall=$(grep -c null-call "$LOG" 2>/dev/null || true) bctrnull=$(grep -c "bctr to NULL" "$LOG" 2>/dev/null || true) pump=$(grep gcm-pump "$LOG" 2>/dev/null | tail -1 | SA || true)"
           # A/B ONLY, never shipped: cellSpurs.c prints this as a FAKE. If
           # forcing the flag makes the title advance (flips, usercmd, menu
           # draws), then that one workload is the last blocker; if nothing
