@@ -1236,3 +1236,34 @@ run 51975386293 (d5809f2, D55) APK бермеді: 3 boot та **2 терезе*
 walker сол 600 с-те **көбірек** команда жеген (`hit=115724` vs `86353`) және
 `queue 5 FULL` **азайған** (27 vs 528). Бар өзгермеді, тек үлгі саны 3 → 5.
 
+## D56b (2026-12-27): релиз 403 — build-ді қызыл қылмай, APK-ды көрсетеді
+
+Өзің істегенді сұрадың. Істеме нәрсе бар екенін алдымен тексердім:
+
+- **CI-дің `GITHUB_TOKEN`-і: релиз жазуға 403** (есеп Settings → Actions →
+  Workflow permissions Read-only тұр). Менің sandbox-токенім `contents: write`
+  (тег жасау сәтті өтті), бірақ сол есеп-баптауын ауыстыруға **рұқсаты жоқ**
+  (`PUT /repos/…/actions/permissions/workflow` → 403 «not accessible by
+  integration») — яғни бір ауыстыру менен істелмейді;
+- **APK-дың өзін песокқа түсіру мүмкін емес**: artifact redirect
+  `*.blob.core.windows.net`-ке кетеді, ал бұл sandbox тек github.com /
+  api.github.com / codeload / pypi / npm-ге шыға алады (range-REQ: SSL_ERROR_SYSCALL).
+  Сондықтан «мен өзім релиз жасаймын» жолы bytes-сіз тұрып қалады.
+
+Не істелді (кодта, бірде-бір сенің басуыңды күтпей):
+- 31-қадам **403 саясатында жасыл** шығады, `::warning title=Релиз жасалмады
+  (policy 403) — APK артефактіде::` береді және **artifact аты мен бет сілтемесін**
+  жазады (`contrast-apk-<run>` → `.../actions/runs/<run>`). Бұрын ол `exit 1`
+  еді — яғни APK дайын тұрса да бүкіл build қызыл болып, «нәрсе жоқ» көрінетін;
+- қайталау жолдары `::error`-дан `::notice`-қа көшірілді (жасыл қадамның
+  үстінде қызыл әлі де 3 жол болмауы үшін);
+- **нағыз** сәтсіздік (желі, DNS, белгісіз қате) бұрынғыдай `exit 1`;
+- дәлел: `test_release_step_survives_a_read_only_token` — workflow-тан нақты
+  block-ты оқып, `gh`-ты алдамдап (fake) екі жолды да жүргізеді: 403 → rc 0 +
+  warning + artifact аты; «could not resolve host» → rc != 0 + error.
+  `pytest tools/test_tools.py -q` → **119 passed**.
+
+Сенің бір ғана ісің (істемесең де жүреді): **Settings → Actions → General →
+Workflow permissions → Read and write** — қосылған күні CI өзі релиз жағад
+(файлды қайта өзгерту керек емес, қадам соны іздеп тұр).
+

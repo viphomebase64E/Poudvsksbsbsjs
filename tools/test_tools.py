@@ -2724,6 +2724,55 @@ def test_device_fps_memory_problems_are_measured_not_assumed(tmp_path):
     assert "reaper never fired" in out, out
 
 
+def test_release_step_survives_a_read_only_token(tmp_path):
+    """D56b: a 403 from the releases API is an account policy, not a build failure.
+
+    The signed APK is produced two steps earlier and uploaded as an artifact; when the
+    account keeps Actions at Read-only, CI cannot write a release at all. The step used
+    to exit 1 there, so every build looked broken although the deliverable existed. This
+    executes the real step body against a stub gh and checks both verdicts.
+    """
+    import os
+
+    repo = Path(__file__).resolve().parents[1]
+    data = yaml.safe_load((repo / ".github" / "workflows" / "build-contrast-apk.yml")
+                          .read_text(encoding="utf-8"))
+    steps = [x for x in data["jobs"]["apk"]["steps"]
+             if "Release" in str(x.get("name", "")) and "APK" in str(x.get("name", ""))]
+    assert len(steps) == 1, "exactly one step publishes the release"
+    script = tmp_path / "step.sh"
+    script.write_text(steps[0]["run"], encoding="utf-8")
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name in ("sleep",):
+        f = bindir / name
+        f.write_text("#!/bin/bash\nexit 0\n")
+        f.chmod(0o755)
+    gh = bindir / "gh"
+    env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+           "GITHUB_RUN_ID": "123", "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "a" * 40}
+
+    def run_stub(code):
+        gh.write_text(code)
+        gh.chmod(0o755)
+        return subprocess.run(["bash", "-e", "-o", "pipefail", str(script)],
+                              capture_output=True, text=True, env=env, cwd=str(tmp_path))
+
+    blocked = run_stub('#!/bin/bash\ncase "$1 $2" in\n "release view") exit 1;;\n'
+                       ' "release create") echo "HTTP 403: Resource not accessible by integration" >&2; exit 1;;\n'
+                       ' "release upload") echo "upload without a release" >&2; exit 1;;\nesac\nexit 0\n')
+    assert blocked.returncode == 0, blocked.stdout + blocked.stderr
+    assert "::warning title=" in blocked.stdout, blocked.stdout
+    assert "contrast-apk-123" in blocked.stdout and "actions/runs/123" in blocked.stdout, blocked.stdout
+    assert "::error" not in blocked.stdout, blocked.stdout
+
+    other = run_stub('#!/bin/bash\ncase "$1 $2" in\n "release view") exit 1;;\n'
+                     ' "release create") echo "gh: could not resolve host" >&2; exit 1;;\nesac\nexit 0\n')
+    assert other.returncode != 0, other.stdout
+    assert "gh release create failed after 3 attempts" in other.stdout, other.stdout
+
+
 def test_device_fps_can_fail_a_black_screen(tmp_path):
     """D55: "0.0 draws" in every frame has to be a verdict, not a footnote.
 

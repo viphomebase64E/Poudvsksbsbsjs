@@ -974,23 +974,32 @@ jobs:
               --title "Contrast recomp beta ($TAG)" \
               --notes "Beta-сборка Android-порта Contrast (Stage 3). Строгий Stage 2 гейт пройден; APK содержит только рекомпилированный код и рантайм — PKG/SELF/PRX/файлы игры не входят (D4). Свой PKG (NPUB31364) ставится на устройстве через SELECT GAME (D14: без RAP/RIF и обхода активации). Подпись: ephemeral release-keystore этой сборки, если secret IA3_KEYSTORE не задан." 2>&1) && ok=1 && break
             last="$out"
-            echo "::error title=release attempt $i::${out:0:300}"
+            # D56b: a notice, not an error -- only the FINAL verdict may be red, three
+            # red attempt lines over a green step would read as a broken build
+            echo "::notice title=release attempt $i::${out:0:300}"
             sleep 25
           done
-          [ "$ok" = 1 ] || {
-            # Name the remedy instead of burying it in a retried log: a 403 here is an
-            # Actions-permission policy, not a build problem -- the APK exists.
+          if [ "$ok" != 1 ]; then
             case "$last" in
               *"not accessible by integration"*|*"HTTP 403"*|*"403"*)
-                echo "::error title=release token is read-only::APK built and uploaded (artifact contrast-apk-$GITHUB_RUN_ID, signed, installable). Two ways to publish it: (1) repo Settings -> Actions -> General -> Workflow permissions -> Read and write permissions; (2) add repo secret CONTRAST_RELEASE_TOKEN = fine-grained PAT with Contents: Read and write, which this step picks up automatically. Otherwise unzip the artifact and install app-release.apk by hand."
-                ;;
-              *)
-                echo "::error title=release create::${last:0:300}"
+                # D56b: the account keeps Actions at Read-only, so this job's own
+                # GITHUB_TOKEN cannot write a release -- and that is NOT a build
+                # failure: the previous step already produced and uploaded the signed
+                # APK. Failing the job for a permission the build cannot ever satisfy
+                # buries the deliverable under a red cross, so this says where the APK
+                # is and returns green. The release -- with its direct install link --
+                # reappears on its own as soon as Settings -> Actions -> General ->
+                # Workflow permissions is set to Read and write, or the secret
+                # CONTRAST_RELEASE_TOKEN is added (see the env block above): both are
+                # picked up without editing this file again.
+                echo "::warning title=Релиз жасалмады (policy 403) — APK артефактіде::APK дайын: name=contrast-apk-$GITHUB_RUN_ID — ашу беті https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID → сол жерден artifact-ті жүктеп, zip-тен app-release.apk-ты шығарып орнатыңыз. Қадам жасыл: өнім бар, жай ғана CI-ға GitHub-қа релиз жазуға рұқсат жоқ (Settings → Actions → General → Workflow permissions → Read and write)."
+                exit 0
                 ;;
             esac
+            echo "::error title=release create::${last:0:300}"
             echo "::error::gh release create failed after 3 attempts"
             exit 1
-          }
+          fi
           arc=0
           for i in 1 2 3; do
             out=$(gh release upload "$TAG" android-contrast/app/build/outputs/apk/release/app-release.apk --clobber 2>&1) && arc=1 && break
