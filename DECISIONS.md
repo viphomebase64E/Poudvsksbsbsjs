@@ -1351,3 +1351,28 @@ upstream `RAP_KEY_SHA256`-мен сәйкес; `tools/rap2rifkey.py` беріл�
 күтілетін RIF кілтін шығарды. Тест: `test_ci_fetch_walks_three_routes_and_validates_before_writing`
 (оқшауланған: транспортты monkeypatch арқылы бұғаттайды) — `pytest` → **123 passed**.
 
+## D60 (жоспар, әлі код емес): ойын не күтіп тұрғанын атайын
+
+err-12 + CI: геометрия жіберілмейді, ал `0x1D94 CLEAR_SURFACE` жіберіледі. Демек
+кенеп — тақырыптың render-күйіне кірмеуі. Қолда бар іздер:
+
+- CI `stallmap`: `flagEA=0x010E5180` (59 күту), `flagEA=0x01053E80` (41), ал
+  `efset=0` — **ешбір EventFlagSet жоқ**; `ebusyq= queue 5 FULL (492)` бірақ
+  `q=5 receive RETURNED` **1 рет** — яғни 5-кезекті ешкім оқымайды;
+- err-12 parked стектері: `func_008AD00C+0xF8 → func_008B93FC+0x30` (6×),
+  `func_008B0958+0x1F8`, `func_008B07F4+0x100`;
+- SDK-да дайын инструменттер (`.scratch/rt/docs/DIAGNOSTICS.md`,
+  `ppu_loader.cpp:1136..1253`, `1730`, `1865`): `PPU_WWATCH=<EA>` —
+  мекенжайға жазуды ұстайды (қарапайым store), `PPU_WWATCH_LEN/_MAX`,
+  `PPU_WW_GUARD`, ал атомар `stwcx.` жазбалары үшін `PPU_WVAL`
+  (`g_ppu_vm_slow_stores`-ты `GCM_PARK_WRITE_LOG`/`PPU_WVAL`/`PPU_WWATCH` қосады).
+
+Келесі build-ке арналған нақты әрекет: boot env-ке
+`PPU_WWATCH=0x010E5180 PPU_WWATCH_LEN=8 PPU_WVAL=1` қосу (CI ғана — құрылғыға
+жазыу көлемі үшін емес, әрі бұл read-only диагностика) және 5-кезектің
+иесін атайтын `[evt]`/`[evq]` аннотациясын қосу. Егер жазуші **табылмаса** —
+flags-ты set ету біздің SPURS/`sys_sre_command` done-counter жолында тұр
+(fix — HLE жағында); табылса — сол жазудан кейін не болмайтынын қараймыз.
+
+Бұл D59-мен бірге кетпейді: бір өзгеріс = бір атрибуция (`мен бұрынғы ереже`).
+

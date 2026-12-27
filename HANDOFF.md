@@ -387,6 +387,10 @@ geometry-ні жоғалтқан жоқпыз: ойын оны жібермей�
 
 ## ⏳ D57/D58 — run 122 (237aa6d) жүріп тұр: Linux boot жауабы аннотацияда
 
+Келесі қадам (D60) `DECISIONS.md`-де жазылған: `PPU_WWATCH=0x010E5180` +
+`PPU_WVAL=1` — ойын не күтіп тұрған event-flag-ке кім жазатынын (немесе ешкім жазбайтынын)
+көрсетеді; ал `queue 5 FULL` иесін анықтаймыз.
+
 
 `D57_CENSUS_FILE_OVERLAYS` `libs/video/rsx_dispatch.c`-ке
 `[rsx-census] words=/begin=/end=` санағын қосады (чейн таза деректе қайта
