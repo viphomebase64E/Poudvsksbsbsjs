@@ -100,9 +100,14 @@ auto GitHub Release `contrast-beta-<sha>` with `app-release.apk`).
 Known flake: Gradle dependency fetch from Maven Central can return HTTP 429 —
 just re-dispatch the same run (that is not a code failure).
 
-Latest release: **`contrast-beta-7b65ad5db5`** (D32) — contains D31 UI layer +
-D32 engine fixes. Log-download from Actions is blocked in some sandboxes
-(Azure blob); use the check-run **annotations** API instead for failures.
+Latest release: **`contrast-beta-2319218641`** (2026-12-27, commit `2319218641`) —
+APK `https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-2319218641/app-release.apk`
+(244,818,420 B, signed, public link — кіру рұқсат керек емес). Құрамы: D48 + D50/D51
+gate + **D52/D52b** (жад) + **D53** (файл тексеру + 18 түйме) + **D54/D54b**
+(SELF-кілт fetch, boot loop) + **D55** (қара экран: FIFO walker livelock) +
+**D56** (пакет `kz.inurasi.contrast.recomp`). Ескі жазбалар үшін:
+Log-download from Actions is blocked in some sandboxes (Azure blob); use the
+check-run **annotations** API instead for failures.
 
 ## Where the black-screen investigation stands (D32)
 
@@ -349,3 +354,30 @@ permissions → Read and write permissions**; болмаса релиз әкім
 `[fifo] orphan` жолдары маркер басына ≤1–2, `[flip] hb` `get`/`put` жылжуы,
 плюс D52 осі: `--gate-memory` бойынша `pressure>=1`/`dropped>0` немесе
 `grew` < 400 MB, `[filecheck] done`, `lifetime` > 65 с.
+
+## D52–D56 DELIVERED (2026-12-27, run 52079306703 → release `contrast-beta-2319218641`)
+
+APK: `https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-2319218641/app-release.apk`
+— 244,818,420 B, package **`kz.inurasi.contrast.recomp`** (D56: жаңа пакет, ескісін
+бұзбайды; **ойын файлдарын қайта ішкіру керек**, себебі сақтау dir-і ауысты).
+
+Boot гейті (D55d болмаса бұл build болмас еді): attempt1 = 6 терезе FAIL,
+attempt2 = 2 FAIL, attempt3 = 2 FAIL, **attempt4 = 117 терезе → GATE PASS**.
+Ескі 3 әрекеттік loop мұны run 51975386293-та қайталап қалдырған еді (2,2,2 → APK
+жоқ). 31-қадам (релиз) биыл сәтті өтті — яғни read-only 403 мәселесі жойылған;
+D56b бәрібір бар: қайта болса, build қызыл болмай, artifact-ты атайды.
+
+**Келесі логта не өлшенеді** (мағынасы бар бір ғана сан — геометрия):
+
+```
+python3 tools/device_fps.py <err> <out> --gate-memory --gate-draws
+```
+
+1. `device_fps drawing vk_frames=N max_draws=X frames_with_geometry=K` — **K>0**
+   болса экранда сурет бар (D55-тің жалғыз шешуші дәлелі). K=0 болса — ойын
+   render-ге жетпей тұр (SPURS/wait осі), келесі нысана сол;
+2. `[fifo] orphan … rewinding` жолдары маркер басына ≤1–2, ал `io` мәні
+   қайталамауы керек (құлыпталудың тікелей белгісі);
+3. D52 осі: `reaped N MB`, `[mem] pressure:`, `[filecheck] done`, `lifetime` > 65 с;
+4. `[pad] touch -> port 0: … (N polls, M with input)` — сенсор жолының тірлігі
+   (жол жоқ = hook өлі; `M` өспесе = UI хабарлама жіберген жоқ).
