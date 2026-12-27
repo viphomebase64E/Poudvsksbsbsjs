@@ -1437,3 +1437,25 @@ cadence 60 → 30 fps. err-12-дегі `[sys_memory]` жолдары: `allocate(
  ашса — D48-дің «әрқашан резервтен бер» ережесін **шектеу керек** (fix — HLE
 жағында, шартты түрде: бір сұраныс резервтің >50%-ын алса → ENOMEM).
 
+
+### D62-қадамы (дайын мәтін; run 123 біткен соң қосылады)
+
+`SYS_MEM_RESERVE_END` — overlay-да **арнайы A/B үшін** қалдырылған env knob
+(әдепкі 0xD0000000). Жаңа step (`if: always()`, D46 diag-нан кейін):
+
+```
+          rc=0
+          timeout 420 env PS3_NO_RASTER=1 PS3_EVT_RECV=all EVT_PUSHLOG=5 PS3_EVQSTAT=400 \
+            SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 \
+            SPU_DUMP_MISS="$RUN_DIR/spudump" GCM_PUMP_DBG=1 SYS_MEM_RESERVE_END=0x81000000 \
+            xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$AB" 2>&1 || rc=$?
+          echo "::notice::reserveAB base_threads=$(grep -c sys_ppu_thread_create "$base") \
+ab_threads=$(grep -c sys_ppu_thread_create "$AB") ab_sched=$(grep -c 'fios scheduler' "$AB") \
+ab_rc=$rc ab_mem=$(grep '\[sys_memory\]' "$AB" | tail -1 | cut -c1-110 | tr '|' '~') \
+ab_pending=$(grep '\[evqstat\]' "$AB" | tail -1 | cut -c1-110 | tr '|' '~')"
+```
+
+Шешім ережесі: `ab_threads > base_threads` → D48-дің «резервтен әрқашан бер»
+ережесін шектеу керек (бір сұраныс резервтің жартысынан көбін алса → ENOMEM,
+нақты FW сияқты); тең болса → резервация емес, `sys_event_queue`/SPURS
+жағы (run 123-тің `[evqstat] pending=` саны соны айтады).
