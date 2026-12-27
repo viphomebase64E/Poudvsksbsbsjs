@@ -265,7 +265,10 @@ APK жасалмады (D51b түзетілді: Actions `bash -e`-мен жүр
 ## D51 DELIVERED (2026-12-26): APK `contrast-beta-26c10990b8`
 
 `https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-26c10990b8/app-release.apk`
-— 244,819,464 байт, package `kz.inurasi.contrastt` (ескісінің үстіне орнатылады).
+— 244,819,464 байт. ҚҰРЫЛҒЫДА package `kz.inurasi.contrastt` (қос `t`) болып көрінсе —
+ол осы репозиторийдің жинағаны ЕМЕС (D56-ға дейін `applicationId` дәл
+`kz.inurasi.contrast` еді; `contrastt` деген кодта мүлдем жоқ, 176-жолды қараңыз).
+**D56-дан бастап** жиналатын APK-дың package-і: `kz.inurasi.contrast.recomp`.
 
 Ішіндегі нақты түзетулер:
 1. **D48** — `runtime/syscalls/sys_memory.c`: 1280 MB резерв ENOMEM болмай,

@@ -630,7 +630,7 @@ public class TouchControls extends View implements InputManager.InputDeviceListe
             Intent i = new Intent(Intent.ACTION_SEND);
             i.setType("application/zip");
             i.putExtra(Intent.EXTRA_SUBJECT, "Ice Age 3 recomp diagnostics");
-            i.putExtra(Intent.EXTRA_STREAM, kz.inurasi.iceage3.DiagProvider.shareUri());
+            i.putExtra(Intent.EXTRA_STREAM, kz.inurasi.iceage3.DiagProvider.shareUri(getContext()));
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getContext().startActivity(Intent.createChooser(i, "Отправить отчёт"));
         } catch (Exception e) {

@@ -34,10 +34,19 @@ android {
     namespace 'kz.inurasi.contrast'
     compileSdk 35
     defaultConfig {
-        applicationId 'kz.inurasi.contrast'
+        // D56: the installed identity changed (the user asked for a different package).
+        // applicationId alone moved -- `namespace` stays kz.inurasi.contrast, because the
+        // R/BuildConfig package and the manifest's relative activity names (.Contrast-
+        // LauncherActivity, .ContrastActivity) resolve against it, and the JNI classes are
+        // bound to kz.inurasi.iceage3. Consequence, said out loud here because it costs
+        // the user a re-import: the app's private storage is /sdcard/Android/data/<id>/,
+        // so a renamed install starts with an empty game dir and the PKG has to be
+        // selected/imported again (the old install keeps working beside it, and the two
+        // can no longer fight over the DiagProvider authority -- see D56 in DECISIONS.md).
+        applicationId 'kz.inurasi.contrast.recomp'
         minSdk 31
         targetSdk 35
-        versionCode 2
+        versionCode 3
         versionName "0.0.2-beta+${contrastBuildId}"
         ndk { abiFilters 'arm64-v8a' }
     }

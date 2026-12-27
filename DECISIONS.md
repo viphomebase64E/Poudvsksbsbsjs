@@ -1197,3 +1197,34 @@ permissions»**. Ол өзгермегенше релиз 31-қадамда ем
   нақты err-11: әдепкі PASS, `--gate-draws` FAIL, `146 [vk-stats] frames`).
 
 `pytest tools/test_tools.py -q` → **118 passed**.
+
+## D56 (2026-12-26): орнатылған пакеттің аты өзгерді — `kz.inurasi.contrast.recomp`
+
+Пайдаланушы сұрады: «kz.inurasi.contrast-ты өзгерт басқаша». Таңдалған
+`applicationId`: **`kz.inurasi.contrast.recomp`** (versionCode 2 → 3).
+
+Не *өзгермеді* және неге:
+- **`namespace` = `kz.inurasi.contrast` күйінде** — R/BuildConfig package-і және
+  манифестегі салыстырмалы есімдер (`.ContrastLauncherActivity`,
+  `.ContrastActivity`) осыған резолвинг жасайды; JNI класстары
+  `kz.inurasi.iceage3`-ке бекітілген. `applicationId`-ді ғана ауыстыру —
+  коды бір де жолдан өзгермейтін жалғыз жол;
+- кодта data dir жолдары hardcoded емес (`getExternalFilesDir(null)`), сондықтан
+  жолдар өз-өзінен жаңа пакетке көшеді.
+
+Салдары (айтып қою керек):
+1. **Ойын файлдарын қайта ішкіру қажет** — жеке сақтау
+   `/sdcard/Android/data/<applicationId>/` пакет атына байланған, ал app-те
+   `MANAGE_EXTERNAL_STORAGE` жоқ (манифесте тек VIBRATE), сондықтан ескі
+   `.../kz.inurasi.contrast(т)` dir-ін жаңасы көшіре алмайды.
+2. Ескі APK-мен **қатар тұрады** (бір-бірін алмастырмайды): «Версия» жолындағы
+   commit-id-тен бөлек, пакет атымен де ажыратылады.
+3. **DiagProvider authority-і `${applicationId}.diag` болды.** Бұрын
+   android-contrast пен базовтық `android/app` екеуі де бір
+   `kz.inurasi.iceage3.diag` authority-ін жариялайтын (манифестерде тексерілді)
+   — екеуін бір құрылғыға қойғанда екіншісінісі иесіз қалады. `DiagProvider.shareUri()`
+   енді `getPackageName()`-нен құрылады (қатаң жол = басқа app-ке баратын).
+
+Тексерілді: `tools/check_java_syntax.py` (2 файл, 0 қате), манифест XML
+парсингі + authority мәні, build.gradle-дағы жаңа `applicationId`/`versionCode`.
+

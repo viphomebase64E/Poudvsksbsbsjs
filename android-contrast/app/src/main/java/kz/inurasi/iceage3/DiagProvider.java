@@ -24,8 +24,13 @@ public class DiagProvider extends ContentProvider {
         return new File(c.getExternalFilesDir(null), "ia3-diag.zip");
     }
 
-    static Uri shareUri() {
-        return Uri.parse("content://kz.inurasi.iceage3.diag/ia3-diag.zip");
+    /**
+     * The provider's own URI. D56: built from getPackageName(), because the authority is
+     * declared as ${applicationId}.diag in the manifest -- a hardcoded string here would
+     * silently point at another app's provider once the applicationId changed.
+     */
+    static Uri shareUri(android.content.Context c) {
+        return Uri.parse("content://" + c.getPackageName() + ".diag/ia3-diag.zip");
     }
 
     @Override

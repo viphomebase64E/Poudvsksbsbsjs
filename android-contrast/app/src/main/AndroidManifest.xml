@@ -2,7 +2,7 @@
 <!-- Contrast (PS3 NPUB31364) for Android: лаунчер (SAF PKG) + SDL-активити
      вокруг libmain.so, когда рекомпилированный рантайм игры подключён сборкой.
      Игровые данные в APK не входят: пользователь выбирает свой PKG, файлы
-     извлекаются в /sdcard/Android/data/kz.inurasi.contrast/files/game. -->
+     извлекаются в /sdcard/Android/data/kz.inurasi.contrast.recomp/files/game (D56). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     android:installLocation="internalOnly">
     <!-- Vulkan — основной графический путь; не required, чтобы бета ставилась
@@ -42,10 +42,12 @@
 
         <!-- Ice Age 3 диагностика-бөлісі (TouchControls → «Отправить отчёт»):
              files/ia3-diag.zip content:// арқылы беріледі. Class package-і
-             kz.inurasi.iceage3 (JNI атаулары солай бекітілген), authorities
-             базовтық жобадағыдай қалды. -->
+             kz.inurasi.iceage3 (JNI атаулары солай бекітілген). D56: authority енді
+             ${applicationId}-ден алынады — базовтық жоба (kz.inurasi.iceage3) дәл
+             сол `kz.inurasi.iceage3.diag` authority-ін иеленеді, екі APK бір
+             құрылғыда тұрғанда екіншісінісі жойылып кетпеуі үшін. -->
         <provider android:name="kz.inurasi.iceage3.DiagProvider"
-            android:authorities="kz.inurasi.iceage3.diag"
+            android:authorities="${applicationId}.diag"
             android:grantUriPermissions="true"
             android:exported="false" />
     </application>
