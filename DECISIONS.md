@@ -1323,3 +1323,31 @@ Boot step денесі 20,810 char — **`run:` денесіне GitHub қатт
 болса да census шығады, әрі тесттегі `< 21000` барьері орнында қалды — ол «консервативті»
 емес, платформа шегі екені осымен дәлелденді. err-12/out-12 логтары `docs/run-logs/`-та.
 
+## D59 (2026-12-27): бір CDN build өлтірмейді — pinned файлдар үш жолмен алынады
+
+Run 52150117631 (976d298) 4 минутта құлады: 12-қадам
+`deps/demons-souls-recomp/tools/rap2rifkey.py: fetch failed (curl rc=22, after 5
+retries)`. Сол минутта `api.github.com` дәл сол blob-ты берді (4312 B) — яғни
+`raw.githubusercontent.com` edge-і бұзылған, ал D51c/D54 ретрилері бір host-ты
+қайталап отырған. Бұрын да солай өлген: 51858646804, 51937113327.
+
+**`tools/ci_fetch.py`** — бір pinned commit-ті үш тәуелсіз infrastructure-тан сұрайды:
+`raw.githubusercontent` → `api.github.com/…/contents/…?ref=<sha>` (`Accept:
+application/vnd.github.raw+json`, `GH_TOKEN` болсада rate-limit жоқ) →
+`cdn.jsdelivr.net/gh/<o>/<r>@<sha>/…`. Жазудан **бұрын** тексереді: `--min`,
+`--marker`, `--sha256` (200 OK ішіндегі HTML error page кіре алмайды).
+`--fallback-file` — upstream-нің өзі жоқ болса, репозиторийдегі `tools/rap2rifkey.py`
+қойылады (ол өздігінен RAP→RIF шығарады, `--self-test` өтеді), сонда қадам
+тоқтамайды, бірақ `::warning::` шығады.
+
+Қолданылған жерлері: 12-қадам (rap2rifkey.py + key_vault.h) және 13-қадам
+(key_vault.cpp/h, sha256 pin-дері сол күйінде). Екеуіне `GH_TOKEN:
+secrets.GITHUB_TOKEN` қосылды.
+
+Дәлел (осы sandbox-та, raw блок болғанда): `route=api bytes=17618` —
+`sha256=d5d0cede74c7900bb23ca8d60066194648ed4b976eaee60315c0bcbed7dc2aaf`, бұл
+13-қадам pin еткен хешпен **бірдей**; одан алынған `RAP_KEY[0x10]`-нің sha256-і
+upstream `RAP_KEY_SHA256`-мен сәйкес; `tools/rap2rifkey.py` берілген RAP-тан
+күтілетін RIF кілтін шығарды. Тест: `test_ci_fetch_walks_three_routes_and_validates_before_writing`
+(оқшауланған: транспортты monkeypatch арқылы бұғаттайды) — `pytest` → **123 passed**.
+

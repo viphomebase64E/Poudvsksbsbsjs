@@ -2828,6 +2828,96 @@ def test_d58_boot_step_reports_the_census_and_survives_a_crash():
             assert chk.returncode == 0, (x["name"], chk.stderr[:200])
 
 
+def test_ci_fetch_walks_three_routes_and_validates_before_writing(tmp_path):
+    """D59: three builds died on one flaky CDN; the fetcher must not stop at the first.
+
+    Runs 51858646804, 51937113327 and 52150117631 all failed because
+    raw.githubusercontent.com answered >=400 for a blob other hosts serve -- so
+    tools/ci_fetch.py asks raw, then api.github.com, then jsdelivr for the SAME
+    pinned commit, and validates size / marker / sha256 before it writes anything,
+    because a 200 OK carrying an HTML error page is the other way this has broken.
+    """
+    import urllib.error
+    import ci_fetch
+
+    url = ("https://raw.githubusercontent.com/RPCS3/rpcs3/4e688e77212368e439317df"
+           "e913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h")
+    rs = ci_fetch.routes_for(url)
+    assert [n for n, _, _ in rs] == ["raw", "api", "jsdelivr"], rs
+    assert rs[0][1] == url
+    assert "contents/rpcs3/Crypto/key_vault.h?ref=4e688e77" in rs[1][1], rs[1][1]
+    assert "github.raw" in rs[1][2].get("Accept", "")
+    assert "rpcs3@4e688e77212368e439317dfe913fb58ff9a1a10e/rpcs3/Crypto/key_vault.h" in rs[2][1]
+    for bad in ("https://example.com/x", "https://raw.githubusercontent.com/o/r"):
+        try:
+            ci_fetch.routes_for(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"accepted {bad}")
+
+    good = b"static const u8 RAP_KEY[0x10] = { 0x76 };" + b"x" * 100
+    calls = []
+
+    def opener(url, headers, timeout):
+        calls.append(url)
+        if "raw.githubusercontent" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+        if "jsdelivr" in url:
+            return b"<html>404 not found</html>"          # a wrong-but-200 body
+        return good
+
+    data, route = ci_fetch.fetch(url, min_bytes=50, marker="RAP_KEY[0x10]", opener=opener)
+    assert route == "api", (route, calls)
+    assert data == good
+    # raw is tried first (and retried), api comes after it -- the order is the fix
+    assert "raw.githubusercontent" in calls[0]
+    assert any("api.github.com" in c for c in calls[1:])
+    assert "jsdelivr" not in "".join(calls), "a working api answer must not fall through"
+
+    # every route wrong -> no silent success
+    try:
+        ci_fetch.fetch(url, min_bytes=50, marker="NOPE",
+                       opener=lambda u, h, t: b"y" * 200)   # right size, wrong file
+    except RuntimeError as exc:
+        assert "marker" in str(exc), exc
+    else:
+        raise AssertionError("accepted a payload without the marker")
+    assert ci_fetch.verify(good, min_bytes=0, marker="", sha256="deadbeef") == "sha256 mismatch"
+    assert "only 5 bytes" in ci_fetch.verify(b"short", min_bytes=50, marker="", sha256="")
+
+    # the vendored substitute keeps the step alive, and still has to be sane
+    vend = tmp_path / "tools" / "rap2rifkey.py"
+    vend.parent.mkdir(parents=True)
+    vend.write_text("def rap_to_rifkey(rap):\n    return ''\n" + "#pad\n" * 200,
+                    encoding="utf-8")
+    dest = tmp_path / "deps" / "rap2rifkey.py"
+    # hermetic: the sandbox really can reach api.github.com, so block the transport
+    # instead of hoping a route is down
+    real_get = ci_fetch._get
+    ci_fetch._get = lambda u, h, t: (_ for _ in ()).throw(urllib.error.URLError("blocked"))
+    try:
+        rc = ci_fetch.main([
+        "--url", "https://raw.githubusercontent.com/SamiEnazi/infamous2-port/bb088e18"
+                 "/base/infamous2-lle/tools/rap2rifkey.py",
+        "--dest", str(dest), "--min", "100", "--marker", "RAP_KEY_SHA256",
+        "--fallback-file", str(vend), "--fallback-marker", "def rap_to_rifkey",
+            "--retries", "1"])
+    finally:
+        ci_fetch._get = real_get
+    assert rc == 0, rc
+    assert b"def rap_to_rifkey" in dest.read_bytes()
+    assert dest.parent.is_dir(), "the deps/<port>/tools/ directory must be created"
+
+    # --url must be a raw URL, and a fallback that fails its check still exits 1
+    assert ci_fetch.main(["--url", "https://example.com/a", "--dest", str(dest)]) == 2
+    (tmp_path / "empty.py").write_text("", encoding="utf-8")
+    assert ci_fetch.main([
+        "--url", "https://raw.githubusercontent.com/o/r/abc/path.py", "--dest",
+        str(tmp_path / "out.py"), "--min", "10", "--marker", "M",
+        "--fallback-file", str(tmp_path / "empty.py"), "--retries", "1"]) == 1
+
+
 def test_workflow_step_shapes_survive_editing():
     """D58: splitting the boot step chopped two lines out of the JDK step's `with:`.
 
