@@ -312,3 +312,46 @@ err-7-де **осының үстіне** `fios scheduler 4`, `fios scheduler 7`,
 сондықтан келесі build-те екінші boot-ты **тарылтылған** резервациямен жүргізіп,
 екі thread census-ті салыстырамыз (D62).
 
+# D63 — host census: GEOMETRY ШЫНЫМЕН жіберіледі (err-12 grep-і — үлгілеу артефактісі)
+
+Run 123 (`52161878786`, sha `aa5c256`), 21-қадам `gate attempt=1 rc=0 … GATE PASS`
+(windows=117). Eң маңызды аннотация:
+
+```
+drawprobe beginmax= census=573
+  first=[rsx-census] first SET_BEGIN_END(0x8) at word 39
+  last =[rsx-census] words=2342912 begin=328182 end=328181
+  vk= nullcall=0
+```
+
+Яғни D57 санағы бойынша **тармақ = `beginmax > 0`**: тақырып Linux host-те
+**328 182 рет `NV4097_SET_BEGIN_END`** жіберді (біріншісі — 39-шы сөзде), `end`
+жұбы да соңына дейін ілеседі (328181). Ал err-11/err-12-дегі `[wait] decoded:`
+кадрларында `0x1808`-дің табылмауы — **сол логтар D57-ге дейінгі build-тен** және
+үлгі тек 24-33 кадр (wait оқиғаларында) — sampling артефактісі екен. D57
+ережесі: `begin>0` + `0.0 draws` → **үзіліс `rsx_live_draw.c` decode/PSO жағында**.
+
+Қосалқанай дәлелдер (сол run):
+
+| Аннотация | Мәні |
+|---|---|
+| `guestboot attempt=1 rc=124 lines=216646 mode=1 frames=117 lastfps=4.1` | boot терең, 216k жол, кадence 4.1 fps — **нақты draw басталғанда fps түседі** (бұрын 144-217 болатын, clear-only болғандықтан) |
+| `w85|[stutter] tid 14 **RenderingThread**` | host boot-та RenderingThread бар; err-12 (құрылғы) census-інде **ЖОҚ** (10 thread) |
+| `[spurs-job] dispatch HIT … job RETURNED rc=0` | SPURS жұмыстары аяқталады |
+| `probeA|efw=[cellSpurs] EventFlagWait WAKE … got=0x0001 (waits=0)` | flag-тар оянады |
+| `stallmap … ebusyq= 528 queue 5 FULL … 1 q=5 receive RETURNED` | 5-кезек толты, оқылым 1 рет — D62 сұрағы |
+| `census … LQinit=2 LQpush=112 stallflag=43 efset=0 usercmd=14 taskexit=4 asserts=0` | жалпы фон |
+
+Build неліктен қızыл: 25-қадам `exit 127` — JDK `with:` кілттері D58 бөлінген кезде
+shell денесінде қалып қойған (`distribution: temurin` → command not found). Түзетін
+тесттер: `test_no_yaml_keys_are_inside_a_run_body`,
+`test_standalone_command_substitutions_cannot_abort_a_step`.
+
+## Енді сұрау (run 124, sha 0b7ca10)
+
+1. `hostthreads …` — host census-індегі thread саны/есімдері (device 10-мен салысу үшін).
+2. `::notice::reserveAB base_threads=… ab_threads=… base_render=… ab_render=…` —
+   `SYS_MEM_RESERVE_END=0x81000000` резервті тарылтқанда тақырып тереңіре boot
+   бола ма (D62 ережесі: `ab_threads > base_threads` → D48 «әрқашан бер» ережесін
+   шектеу керек).
+

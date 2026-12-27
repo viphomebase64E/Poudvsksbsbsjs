@@ -395,13 +395,26 @@ geometry-ні жоғалтқан жоқпыз: ойын оны жібермей�
 ENOMEM-мен қайтарар еді. Ем = резервті шектеу (ереже + дайын A/B қадамы
 DECISIONS.md D62-де; `SYS_MEM_RESERVE_END` — overlay-дағы A/B knob-ы).
 
-## ⏳ run 123 (52161878786, aa5c256) жүріп тұр — Linux boot census жауабы
-Run 122 (52151400737) мен қате өшірдім (ERROR #52: boot қадамы 92 мин — қалыпты;
-жасыл run 119 өлшемі). Күтілетін: boot қадамы ~92 мин (қалыпты!), job ~21:55Z. **Өшірме** — DECISIONS.md D60.
-Қосымша (D61): `tools/device_fps.py ... --gate-memory --gate-draws` енді err-12-де
-бір ғана нақты PROBLEM береді: `all 23 [vk-stats] frames report 0.0 draws`.
-Оқитын екі нәрсе: `::notice::drawprobe ... beginmax=.. census=begin=N end=M`
-(22-қадам "D46 diag") және `gate attempt=..` (21-қадам).
+## ✅ D63: host census — ойын SHINYMEN геометрия жібереді (begin=328182)
+
+Run 123 (52161878786): `gate attempt=1 rc=0 … windows=117 GATE PASS` және
+`drawprobe … first=[rsx-census] first SET_BEGIN_END(0x8) at word 39 |
+last=[rsx-census] words=2342912 begin=328182 end=328181 | nullcall=0`.
+Демек «0x1808 жоқ» деген err-11/12 байқауы — D57-ге дейінгі build + 24 кадрлық
+үлгі артефактісі. Qara экран нысаны енді: **`rsx_live_draw.c` decode/PSO**
+(host `PS3_NO_RASTER=1` болғандықтан draw-ды өшіреді, `vk=` бос) және
+**құрылғы boot таразы** (host-те `RenderingThread` бар, err-12-де жоқ).
+Build қızыл болды: 25-қадам `exit 127` (JDK `with:` кілттері shell денесінде
+қалған) — түзетілді + 2 жаңа тест (қайта енгізіп тексерілді), 127 passed.
+
+## ⏳ run 124 (52175035538, 0b7ca10) жүріп тұр — 21:35Z басталды
+
+Boot ~92 мин (21:29Z емес, **~23:05Z**), сосын D62 A/B (~7 мин), APK ~30 мин.
+**ӨШІРМЕ** (D60 ережесі). Оқылатын жаңа аннотациялар:
+`hostthreads total=… rendering=… names=…` және
+`reserveAB base_threads=… ab_threads=… base_render=… ab_render=… ab_reserve=…`.
+Ереже: `ab_threads > base_threads` → D48 резерв ережесін шектеу керек.
+
 
 Келесі қадам (D60) `DECISIONS.md`-де жазылған: `PPU_WWATCH=0x010E5180` +
 `PPU_WVAL=1` — ойын не күтіп тұрған event-flag-ке кім жазатынын (немесе ешкім жазбайтынын)

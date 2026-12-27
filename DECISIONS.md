@@ -1459,3 +1459,26 @@ ab_pending=$(grep '\[evqstat\]' "$AB" | tail -1 | cut -c1-110 | tr '|' '~')"
 ережесін шектеу керек (бір сұраныс резервтің жартысынан көбін алса → ENOMEM,
 нақты FW сияқты); тең болса → резервация емес, `sys_event_queue`/SPURS
 жағы (run 123-тің `[evqstat] pending=` саны соны айтады).
+
+## D63: host census `begin=328182` — қара экран енді engine decode/PSO жағында
+
+Run 123 D57-дің шешуші сұрағын жапты: **`0x1808 SET_BEGIN_END жіберіледі`**
+(біріншісі word 39, соңы `begin=328182 end=328181`, `nullcall=0`). D57 оқу
+ережесі бойынша бұл — «үзіліс `rsx_live_draw.c` decode/PSO ішінде» тармағы.
+
+Сонымен қатар run 123 build-і **gate PASS** беріп, APK-сыз қалды: 25-қадам
+`exit 127`, себебі — D58 бөлу кезінде JDK `with:` кілттері (`distribution:
+temurin`, `java-version: "17"`) жаңа step-тің **shell денесінде** қалып қойған.
+PyYAML, `bash -n` және step-shape тесті үшеуі де мұны ұстамады (жол жарамды
+команда ретінде parse болады). Ереже: (1) run денесінде YAML кілті болмайды;
+(2) `if: always()`/`failure()` қадамындағы құбырлы `X=$(...)` міндетті түрде
+статусын жұтады (`|| true`) — D54b тұзағы SHUT= жолында қайталаныпты. Екі тест
+те қайта енгізілген ақауларда шынымен құлайды (тексерілді), 127 passed.
+
+Device ↔ host айырмасы (ашық сұрақ): host census`і` `RenderingThread` (tid 14)
+көрсетеді, err-12 census-інде ол жоқ (10 thread). Екі түсіндіру: (a) Mali
+Vulkan жолында draw decode/PSO үзеді, (b) құрылғы boot-ы таразы — err-12 логы
+45 с ғана. Сондықтан run 124-те: `hostthreads` + `reserveAB` (D62) + пайдаланушыдан
+**3-5 минуттық** құрылғы логы сұралады (`RenderingThread` пайда бола ма,
+`[vk-stats]` draws > 0 бола ма).
+
