@@ -385,6 +385,16 @@ geometry-ні жоғалтқан жоқпыз: ойын оны жібермей�
 Жойылған гипотезалар: `[null-call]` (45 с-та 2 рет қана), `PPU_OPD_RECOVER`
 (`opd[0]=0x00000000` — слот нақты нөл), `0xe` memory type (query-ге ғана тиесілі).
 
+## 🔴 D62: тақырып БҰРЫН ТЕРЕНІРЕК boot болған (регрессия)
+
+`tools/guest_threads.py` (жаңа) err-7/8 ↔ err-10/11/12 census-ін атайды:
+**15-17 thread + 3 `fios scheduler` + `main` в `sys_ppu_thread_join` + 60 fps**
+(D48-ға дейін) қарсы **10 thread + 1 scheduler + main busy-poll + 30 fps**
+(қазіргі үш build). err-12-де тақырып бір-ақ `0x50000000` (1280 MB) сұрап,
+ол D48 резерв терезесінен толық беріледі → `free 2 MB`. Нақты FW мұны
+ENOMEM-мен қайтарар еді. Ем = резервті шектеу (ереже + дайын A/B қадамы
+DECISIONS.md D62-де; `SYS_MEM_RESERVE_END` — overlay-дағы A/B knob-ы).
+
 ## ⏳ run 123 (52161878786, aa5c256) жүріп тұр — Linux boot census жауабы
 Run 122 (52151400737) мен қате өшірдім (ERROR #52: boot қадамы 92 мин — қалыпты;
 жасыл run 119 өлшемі). Күтілетін: boot қадамы ~92 мин (қалыпты!), job ~21:55Z. **Өшірме** — DECISIONS.md D60.
