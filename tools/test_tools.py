@@ -1224,7 +1224,17 @@ def test_pamf_symbol_candidate_stays_unresolved_until_verified_overlay_nid_is_re
 
 def test_hle_symbol_candidate_database_has_hash_valid_names_for_all_known_imports():
     candidates = recompile_game.load_hle_symbol_candidates()
-    assert len(candidates) == 85   # 42 Ice Age + 43 Contrast (round 8)
+    # 42 Ice Age + 43 Contrast (round 8) + 6 names resolved from the user's device
+    # log itself: their sha1(name + salt) equals a nid= the runtime printed in a
+    # [GSTACK] dump (tools/guest_threads.py), so they name where a thread is parked.
+    assert len(candidates) == 91, len(candidates)
+    for nid, symbol in (("2A6D9D51", "sys_lwcond_wait"),
+                        ("0B4B62D5", "cellGcmSetPrepareFlip"),
+                        ("21AC3697", "cellGcmAddressToOffset"),
+                        ("9D98AFA0", "cellSysutilRegisterCallback")):
+        assert candidates[("sysprxforuser" if symbol.startswith("sys_")
+                           else "cellgcmsys" if "Gcm" in symbol else "cellsysutil")
+                          .casefold(), nid]["symbol"] == symbol, nid
     assert candidates[("cellgcmSys".casefold(), "15BAE46B")]["symbol"] == "_cellGcmInitBody"
     assert candidates[("celll10n".casefold(), "A298CAD2")]["symbol"] == "l10n_convert_str"
     assert candidates[("cellsail", "3A2D806C")]["symbol"] == "cellSailFutureGet"
@@ -3153,3 +3163,37 @@ def test_device_fps_judges_cadence_by_coverage_not_window_count(tmp_path):
             + ["[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits"] * 3)
     res = run(tiny, "--gate-draws", "--windows", "2", "--span", "8")
     assert res.returncode == 1 and "3 [vk-stats] frames report 0.0 draws" in res.stdout, res.stdout
+
+
+def test_guest_threads_names_the_parked_title_threads(tmp_path):
+    """tools/guest_threads.py must turn a device log into a named thread census.
+
+    Every name it prints is proven by a hash preimage: compute_ps3_nid(symbol) ==
+    the nid= the runtime printed, so a wrong candidate cannot survive the database
+    loader.  last_run_err-12.txt is the user's own log: its threads are exactly the
+    ones that showed the title is alive but never submits geometry.
+    """
+    from guest_threads import census, read_lines
+    root = Path(__file__).resolve().parents[1] / "docs" / "run-logs"
+    result = census(read_lines([root / "last_run_err-12.txt"]))
+    threads = result["threads"]
+    assert len(threads) >= 9, sorted(threads)
+    named = {info["name"]: info for info in threads.values()}
+    for expect in ("FlipPump", "PendingAsync", "PoolThread", "TrophyInfo",
+                   "_SPU_printf_server", "fios scheduler 1"):
+        assert expect in named, sorted(named)
+    # the CRI pool parks in a cond wait, the pump threads in an event queue
+    assert named["fios scheduler 1"]["parked"][0]["func"] == "sys_lwcond_wait"
+    assert named["TrophyInfo"]["parked"][0]["func"] == "sys_event_queue_receive"
+    # the dump's nid= resolves to the HLE call the thread sits inside
+    inside = {(h["symbol"] or "") for info in threads.values() for h in info["in_hle"]}
+    assert "sys_lwcond_wait" in inside and "cellGcmSetPrepareFlip" in inside, inside
+    assert result["unresolved_nids"] == [], result["unresolved_nids"]
+    # main is NOT parked in a wait: it is the loop that keeps flipping
+    main = [i for i in threads.values() if i["name"] in ("main", "tid1")][0]
+    assert main["parked"] == [] and main["calls_per_s"], main
+
+    # and the tool refuses an empty log rather than inventing a census
+    empty = tmp_path / "empty.txt"
+    empty.write_bytes(b"nothing here\n")
+    assert census(read_lines([empty]))["threads"] == {}

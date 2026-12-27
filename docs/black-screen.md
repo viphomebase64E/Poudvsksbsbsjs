@@ -268,3 +268,47 @@ vsync cadence` + `memory samples=5 grew=307 MB reaped=4 MB pressure=1 dropped=0`
 **бір PROBLEM: `all 23 [vk-stats] frames report 0.0 draws`**. Яғни құрылғы логы
 бойынша жалғыз кедергі — геометрияның жіберілмеуі (жоғарыдағы 0x1808 кестесі).
 
+## Thread census (D61-құрал: `tools/guest_threads.py`) — err-7/8 ↔ err-12
+
+`[GSTACK ... nid=0x........]` — рантайм басады; `tools/hle_nid_symbols.py`
+ол NID-ті **хеш алдын-бейнесімен** атайды (sha1(name+salt) == nid), сондықтан
+аты табылған әр функция дәлелденген.
+
+| Лог | build | медиан fps | жасалған thread | `[flip]` |
+|---|---|---|---|---|
+| err-7 | (D48-ға дейін) | **60.0** | **15** (`main` parked in `sys_ppu_thread_join`) | 44 |
+| err-8 | (D48-ға дейін) | — | **17** | 37 |
+| err-10 | `728b04f` | — | **9** | 2 |
+| err-11 | `26c1099` | 144.4 | 9 | 33 |
+| err-12 | `2319218` | **29.7** | **9** | 24 |
+
+err-12 census (толық): `1 main`(busy: 645 `sys_timer_usleep`/с) · `2 PendingAsync` ·
+`3 FlipPump` (`cellGcmSetPrepareFlip`, `sys_timer_usleep` 33.5 мс = 30 fps) ·
+`4 _SPU_printf_server` (`sys_event_queue_receive`) · `5 PoolThread`
+(`sys_event_queue_receive`) · `6-8 fios mediathread 2/3/4` (`sys_lwcond_wait`) ·
+`9 fios scheduler 1` (`sys_lwcond_wait`) · `10 TrophyInfo` (`sys_event_queue_receive`).
+
+err-7-де **осының үстіне** `fios scheduler 4`, `fios scheduler 7`,
+`fios mediathread 5/6/8/9/10` бар, ал `main` — `sys_ppu_thread_join`-де.
+Яғни ескі build тақырыпты **CRI fio-ның 3实例-іне дейін** жеткізген, ал D48-дан
+кейінгі үш build те **10 thread-те тоқтайды**. Бұл — қара экраннан бұрынғы
+регрессия белгісі.
+
+Себебі үміті (err-12 жолдары):
+
+```
+[sys_memory] primary window exhausted at 0x4E640000 -- continuing in 0x70000000..0x80000000
+[sys_memory] allocate(size=0x50000000) -> 0x80000000 in the RESERVATION window 0x80000000..0xD0000000 (both pools exhausted; live=226 MB)
+[sys_memory] allocate -> 0x4E200000 (reused; live=1508 MB, free 2 MB in 1 blocks)
+```
+
+Тақырып бір-ақ **1280 MB (0x50000000)** сұрайды — нақты PS3-те (256+256 MB)
+мұндай сұраныс **ENOMEM** қайтарар еді; біз оны D48 резервация терезесімен
+толық қандырамыз, терезе сол сұраныспен таусылады (`free 2 MB`), әрі қарай CRI
+өз кезекті fio объектсін бөте алмайды. Яғни D48 «әрқашан бер» стратегиясы
+ойынды жалған жолға салуы мүмкін.
+
+Тексеру (CI-да, құрылғысыз): `SYS_MEM_RESERVE_BASE/END` — env knob-тары бар,
+сондықтан келесі build-те екінші boot-ты **тарылтылған** резервациямен жүргізіп,
+екі thread census-ті салыстырамыз (D62).
+
