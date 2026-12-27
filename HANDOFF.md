@@ -361,6 +361,15 @@ APK: `https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contras
 — 244,818,420 B, package **`kz.inurasi.contrast.recomp`** (D56: жаңа пакет, ескісін
 бұзбайды; **ойын файлдарын қайта ішкіру керек**, себебі сақтау dir-і ауысты).
 
+## ⏳ D57 (диагностика) — 51167a3, run 116 жүріп тұр
+
+`D57_CENSUS_FILE_OVERLAYS` `libs/video/rsx_dispatch.c`-ке
+`[rsx-census] words=/begin=/end=` санағын қосады (чейн таза деректе қайта
+ойнатылды: D55-тің `c8a8d97e` күйі бұзылған жоқ; `pytest` → **120 passed**).
+Run 116 релиз шығарса, **соны** орнатыңыз — D55+D56 + осы санақ. Ол мына сұраққа
+жауап береді: ойын `SET_BEGIN_END` жіберді ме, әлде жібермеді ме (оқу ережесі —
+`docs/black-screen.md` кестесі).
+
 Boot гейті (D55d болмаса бұл build болмас еді): attempt1 = 6 терезе FAIL,
 attempt2 = 2 FAIL, attempt3 = 2 FAIL, **attempt4 = 117 терезе → GATE PASS**.
 Ескі 3 әрекеттік loop мұны run 51975386293-та қайталап қалдырған еді (2,2,2 → APK
