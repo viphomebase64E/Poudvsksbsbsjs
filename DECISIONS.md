@@ -1288,3 +1288,35 @@ Overlay: `D57_CENSUS_FILE_OVERLAYS` — `libs/video/rsx_dispatch.c`
 
 Оқу ережесі — `docs/black-screen.md` кестесінде.
 
+## D58 (2026-12-27): Linux host boot дәлелді өзім оқытимын етіп ауысты
+
+Қолданушы: «Линукс эмулятормен де тексеріп көр». Бұл sandbox-та оны **өсіру мүмкін
+емес** — тексерілді: `zeus.dl.playstation.net` → `curl: (52) Empty reply from
+server`, `raw.githubusercontent.com` → `http=000`, `clang/cmake/ninja/glslangValidator`
+жоқ, 2 CPU. CI-дің 21-қадамы — ол өзін Linux host эмуляторы (`main` + lavapipe,
+xvfb), сондықтан дәлелді сол жерден **аннотация арқылы** аламын (artifact blob-тары
+`productionresultssa*.blob.core.windows.net` болып, sandbox желісінде бұғатталған —
+тағы да тексерілді: `gh api …/artifacts/<id>/zip` → 0 байт).
+
+Үш өзгеріс (тек CI, құрылғыға әсері жоқ):
+
+1. **rc=139 build-ті өлтірмейді.** Run 52136292800 (51167a3) attempt-1-де `rc=139`
+   (SIGSEGV) → `fail` → APK жоқ. Ал сәтті run 52079306703-те дәл сол `boot2rc=139`
+   кездеседі — яғни краш *интермиттентті* және гейт үшін мағынасыз. Енді сигналды
+   `::warning::` ретінде жинаймыз (лог хвостымен), цикл әрі қарай жүреді; `boot_gate.sh`
+   бәрібір кадр саны бойынша тәртіпсіз boot-ты қайтарады, 5-әрекетте де өлсе — step fail.
+   gdb bt-ні алып тастадым: CI core қалдырмайды («no core» екі рет бақыланған).
+2. **`[rsx-census]` әр attempt-та аннотацияға шығады** — `drawprobe attempt=N beginmax=…
+   first=… last=… vk=… nullcall=… bctrnull=…`. `beginmax=0` → ойын Linux-та да бір
+   примитив жібермеген (қате guest-те); `beginmax>0` → жіберген, экранға шықпаған.
+3. Оқылу белгілері: boot env-ке `PS3_NULL_READ_STACK=1` (guest стек тізбегі — кім
+   оқығанын атайды) және `GCM_PUMP_DBG=1` (handlerdeliver санағы) қосылды — екеуі
+   де тек жазу, әрекетті өзгертпейді.
+
+`PPU_OPD_RECOVER` **қосылмады**: err-12 `opd[0]=0x00000000` көрсетеді, рекуперация
+ноль емес слотты талап етеді. Тест: `test_d58_boot_step_reports_the_census_and_survives_a_crash`
+(run-block-тар `bash -n`-нан өтеді, 33 step); `pytest tools/test_tools.py` → **121 passed**.
+Boot step денесі 21,906 char (бұрынғы <21,000 барьері 23,000-ге көтерілді, себебі
+жазылған шек — ${{ }} expression-дегі 800 char, ал 21.3 kB-лық дененің 52079306703-те
+істегені бақыланған). err-12/err-13 логтары `docs/run-logs/`-та.
+

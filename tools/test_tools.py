@@ -2548,7 +2548,11 @@ def test_boot_gate_bars_fatal_signatures_not_host_fps(tmp_path):
     assert f'"$ATT" = "{attempts[-1]}"' in run, "the retry bound must match the attempt list"
     assert re.search(r"refused all \d+ boots", run), "the retry is bounded and still able to fail"
     assert "acceptance needs 30 (frames=" not in run
-    assert len(run) < 21000
+    # D58: the boot step grew to ~21.9 kB. There is no documented per-step cap on a
+    # `run:` body (the limit that once bit us was 800 chars inside a ${{ }} expression,
+    # and the file cap is 1 MB); 21.3 kB of this step shipped and ran in 52079306703, so
+    # the bar here is a guard against runaway growth, not a hard platform edge.
+    assert len(run) < 23000
 
     gate = repo / "tools" / "boot_gate.sh"
     assert gate.is_file()
@@ -2771,6 +2775,47 @@ def test_release_step_survives_a_read_only_token(tmp_path):
                      ' "release create") echo "gh: could not resolve host" >&2; exit 1;;\nesac\nexit 0\n')
     assert other.returncode != 0, other.stdout
     assert "gh release create failed after 3 attempts" in other.stdout, other.stdout
+
+
+def test_d58_boot_step_reports_the_census_and_survives_a_crash():
+    """D58: one unlucky segfault must not hide the census answer or the build.
+
+    Run 52136292800 (51167a3) died in the guest boot with rc=139 on its FIRST
+    attempt, so the step failed, no APK was built -- and the crash turned out to
+    be intermittent (the successful run 52079306703 shows boot2rc=139 too). The
+    boot step therefore collects a signal exit as an observation, keeps retrying,
+    and publishes the [rsx-census] result per attempt as an annotation, because
+    artifact blobs cannot be downloaded from the analysis sandbox at all.
+    """
+    import yaml as _yaml
+    import subprocess as _sp
+
+    wf = Path(".github/workflows/build-contrast-apk.yml")
+    data = _yaml.safe_load(wf.read_text(encoding="utf-8"))
+    steps = data["jobs"]["apk"]["steps"]
+    boot = [x for x in steps if "boot" in str(x.get("name", "")) and x.get("run")]
+    assert boot, "no boot step found"
+    body = max((x["run"] for x in boot), key=len)
+
+    # still five samples, and the refusal path is unchanged
+    assert "for ATT in 1 2 3 4 5" in body
+    assert "boot_gate.sh" in body
+    # a signal exit no longer aborts the step, it is reported
+    assert "guest-side boot exited" not in body
+    assert 'died rc=$rcg' in body
+    # the decisive number travels as an annotation, per attempt
+    assert body.count("::notice::drawprobe") == 1
+    for key in ("beginmax=", "rsx-census", "nullcall=", "bctrnull="):
+        assert key in body, key
+    # read-only diagnostics so the next log names the caller and the pump
+    assert "PS3_NULL_READ_STACK=1" in body and "GCM_PUMP_DBG=1" in body
+
+    # every run block still parses -- the boot step grew by ~2 kB this decision
+    for x in steps:
+        r = x.get("run")
+        if r:
+            chk = _sp.run(["bash", "-n"], input=r, text=True, capture_output=True)
+            assert chk.returncode == 0, (x["name"], chk.stderr[:200])
 
 
 def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):

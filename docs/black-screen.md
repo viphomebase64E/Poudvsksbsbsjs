@@ -179,3 +179,34 @@ D55 drain-ді босатады, бірақ `0.0 draws` ешқашан бірі�
 `gcc -std=gnu17 -Wall -Wextra -Werror` арқылы өтіп, **нақты істейді**
 (alғашқы `SET_BEGIN_END` бірден хабарланады) — `test_d57_draw_census_…`.
 
+## err-12 (build 2319218 = D55+D56): ойын істеп тұр, FIFO ағып тұр, бірақ draw жоқ
+
+Бұл — D55 орналған алғашқы құрылғы логы. Бірінші blocker **шешілген**:
+
+| Өлшем | err-11 (D55-ге дейін) | err-12 (D55) |
+|---|---|---|
+| `[fifo] orphan … rewinding` | 265 (232-сі бір `io`) | **0** |
+| `[flip] hb … put=` | `00005F44` мәнінде құлыпталған | `00000088 → 0002F268` үздіксіз |
+| `vb/flip` | — | `1128/535` өседі |
+| `[frametime]` | 144–217 fps (холдинг) | **29.6–30.0 fps**, 45 с — тұрақталған цикл |
+| `[mem]` | — | 971 MB → 703 MB (reaper істеді) |
+
+Ойын шынымен қосылған: `PARAM.SFO` → `NPUB31364`, 10 sysmodule, `cellGcmInit`,
+3 display buffer, `FlipPump`/`PendingAsync`/`fios scheduler`/`fios mediathread`
+тақырып-аттары, SPURS taskset+task, `sceNpTrophy` 21 трофей, `GET_REPORT`
+(геймпад сұрауы), `cellGcmSetPrepareFlip` 22/с.
+
+**Қалғаны — екінші blocker:** 23 `[vk-stats]` жолының бәрінде `0.0 draws`
+(`CmdClearColorImage 2.0` — тек тазарту). Демек маркерлер ағып, flip орындалады,
+бірақ примитив келмейді.
+
+Жойылған гипотезалар (err-12 дәлелімен):
+
+- `[null-call]` — 45 секундта **2 рет** қана (шегер 4/таза) → тұрақты ақау емес;
+- `PPU_OPD_RECOVER` — лог `r12(opd)=0x404600A8 opd[0]=0x00000000` дейді, яғни слот
+  **нақты нөл**; рекуперация `opd[0] != 0` талап етеді → көмектеспейді;
+- `0xe` (Mali memory type) — тек occlusion query-ге тиесілі (жоғарыда).
+
+Шешуші сұрақты D57 санағы жабады (`[rsx-census] begin=`), ал оны **менің**
+тексеруім үшін Linux host boot анықтамалыққа шығару керек еді — D58.
+
