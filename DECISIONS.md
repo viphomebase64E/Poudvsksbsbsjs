@@ -1482,3 +1482,16 @@ Vulkan жолында draw decode/PSO үзеді, (b) құрылғы boot-ы т�
 **3-5 минуттық** құрылғы логы сұралады (`RenderingThread` пайда бола ма,
 `[vk-stats]` draws > 0 бола ма).
 
+
+## D64 (дайын, ship-телген жоқ): draw-тің қай қақпада үзілетінін санайтын overlay
+
+err-12-нің толық `[vk-stats]` жолы алғаш рет оқылды: `CmdPipelineBarrier 4.0
+CmdClearColorImage 2.0 CmdResetQueryPool 1.0 QueueSubmit 1.0` (+CreateBuffer 0.2,
+CreateImage 0.1, CreateImageView 0.2) — **`CmdDraw`/`CmdDrawIndexed`/`CmdBindPipeline`
+мүлдем жоқ** (нөл емесі ғана басыллады). `rsx_vulkan_encode.inc`-де (`base sha256
+e8182f4f…`) draw саналғанға дейінгі ерте-шығу қақпалары: `if (!p.pso) return;`,
+`eng_pass_of()` сәтсіздігі (801/805/807), `if (!set) return;`,
+`if (!eng_draw_buffers(r,&b)) return;` — екеуі бірегей anchor ретінде расталды
+(`.scratch/d64chk/README.md`). D64 осыларға санағыш қосады және **тек run 124-тің
+құрылғы логы `begin>0` + `0.0 draws` көрсетсе ғана ship болады**; `begin=0` болса —
+нысана D62 (резервация таразы).
