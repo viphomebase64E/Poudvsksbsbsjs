@@ -210,3 +210,41 @@ D55 drain-ді босатады, бірақ `0.0 draws` ешқашан бірі�
 Шешуші сұрақты D57 санағы жабады (`[rsx-census] begin=`), ал оны **менің**
 тексеруім үшін Linux host boot анықтамалыққа шығару керек еді — D58.
 
+## err-12-дегі кадр ағыны: жіберілетін әдістердің тізімі (0.0 draws-тың себебі)
+
+`[wait] decoded:` жолдары FIFO-дан шынымен оқыған сөздерді басады (форматы:
+`<байт саны><әдіс>@<оффсет>`). err-11 (33 кадр) және err-12 (24 кадр) үшін қайталанатын
+әдістер:
+
+| Әдіс | Аты (`rsx_commands.h`) | err-12 жиілігі |
+|---|---|---|
+| 0x018C / 0x0194 / 0x0198 | NV4097_SET_CONTEXT_DMA_COLOR_B / COLOR_A / ZETA | 23 |
+| 0x0200 / 0x0208 / 0x0220 / 0x022C / 0x0280 | SURFACE_CLIP_HORIZONTAL / SURFACE_FORMAT / COLOR_TARGET / PITCH_Z / PITCH_C | 23 |
+| 0x0394 | SET_CLIP_MIN | 23 |
+| 0x08C0 | SET_SCISSOR_HORIZONTAL | 23 |
+| 0x0A00 / 0x0A20 | SET_VIEWPORT_HORIZONTAL / VIEWPORT_OFFSET | 23 / 46 |
+| 0x0A70 / 0x0A74 | SET_DEPTH_MASK / SET_DEPTH_TEST_ENABLE | 23 |
+| 0x1D6C / 0x1D70 / 0x1D88 | walker ұстайтын semaphore/label жолдары | 46 |
+| **0x1D94** | **NV4097_CLEAR_SURFACE** | 23 |
+| 0x1800, 0x0064/0x0068/0x006C, 0x0100, 0x01B4, 0x02B8, 0xEB00 | context DMA / user command | 23..46 |
+| **0x1808** | **NV4097_SET_BEGIN_END — бір рет те жоқ** | **0** |
+
+Яғни тақырып әр кадрда **тек тазарту (CLEAR_SURFACE) + бет/viewport/semaphore
+күйін** жібереді; `SET_BEGIN_END`, `0x1740+` (вертекс форматтары), `0x1C00+`
+(текстуралар), `0x17FC` (шейдер жүктеу) — **мүлдем жоқ**. Сондықтан
+`0.0 draws` — бізgeometry-ні түсіріп қалған жоқпыз, **ол жіберілмейді**.
+
+Бұл D57 санағының `begin=0` тармағын құрылғы логынан-ақ растайды (CI Linux
+boot-і run 122-де сол санды `drawprobe beginmax=` аннотациясымен қайталайды).
+
+Қосымша: err-12 thread census`і` — `main` (tid 1, `sys_timer_usleep` 645/с ×132 мкс),
+`PendingAsync` (tid 2), `FlipPump` (tid 3 — ойынның өз аты), `fios mediathread 2/3/4`
+және `fios scheduler 1` (tid 6-9, `sys_lwcond_wait` ~880/с ×1,1 мс — бұлар **істеп
+тұр**, өлі емес). **Рендер ешқайда жоқ**: тақырып өз геометриясын жіберетін
+күйге әлі кірген жоқ — parked стектер `func_008AD00C+0xF8 → func_008B93FC+0x30`
+(6 рет) және `func_008B0958+0x1F8`, `func_008B07F4+0x100`.
+
+Демек келесі нысана — сол `0x008AD00C`/`0x008B0958`/`0x008B07F4` нүктелері не
+күтіп тұрғаны (CI disassembler-мен атайды), ал `queue 5 FULL / evrecv q=5=1`
+жұбы — кім осы кезекті оқымайтынын көрсетеді.
+

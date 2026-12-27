@@ -361,7 +361,32 @@ APK: `https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contras
 — 244,818,420 B, package **`kz.inurasi.contrast.recomp`** (D56: жаңа пакет, ескісін
 бұзбайды; **ойын файлдарын қайта ішкіру керек**, себебі сақтау dir-і ауысты).
 
-## ⏳ D57 (диагностика) — 51167a3, run 116 жүріп тұр
+## ✅ ERR-12 = D55 ДҰРЫС ЕКЕНІН ҚҰРЫЛҒЫ ЛОГЫ ДӘЛЕЛДЕДІ (2026-12-27)
+
+`docs/run-logs/last_run_err-12.txt` + `last_run_out-12.txt` (build `2319218`,
+яғни `contrast-beta-2319218641`). Ойын **шынымен істеп тұр**: `[build] libmain.so
+from commit 2319218`, VFS `kz.inurasi.contrast.recomp/files/game` → `PARAM.SFO`
+→ `NPUB31364`, 10 sysmodule, `cellGcmInit`, 3 display buffer, SPURS taskset+task
+(аргументінде `NPUB31364` жолы бар), `sceNpTrophy` 21 трофей, `GET_REPORT`
+геймпад сұраулары, ойынның өз thread-тері (`FlipPump`, `PendingAsync`,
+`fios scheduler/mediathread`), `[frametime] 29.6–30.0 fps` **45 секунд тұрақты**,
+`[mem] 971 → 703 MB` (D52 reaper істеді).
+
+D55-тің өлшемі: `[fifo] orphan` **0** (бұрын 265), `put/get` үздіксіз
+`00000088 → 000788A0`, `vb/flip=2887/1370`, `rewinding` жоқ.
+
+**Қара экран қалды, бірақ себебі нақтыланды:** `[vk-stats]` 23 жолының бәрі
+`0.0 draws`, ал `[wait] decoded:`-тегі жіберілген әдістерде **0x1808
+(NV4097_SET_BEGIN_END) бір рет те жоқ** — тек `0x1D94 CLEAR_SURFACE` +
+бет/viewport/scissor/semaphore күйі + `0xEB00` user command. Яғни **біз
+geometry-ні жоғалтқан жоқпыз: ойын оны жібермейді** (рендер күйіне кірген жоқ).
+Толық кесте — `docs/black-screen.md`.
+
+Жойылған гипотезалар: `[null-call]` (45 с-та 2 рет қана), `PPU_OPD_RECOVER`
+(`opd[0]=0x00000000` — слот нақты нөл), `0xe` memory type (query-ге ғана тиесілі).
+
+## ⏳ D57/D58 — run 122 (237aa6d) жүріп тұр: Linux boot жауабы аннотацияда
+
 
 `D57_CENSUS_FILE_OVERLAYS` `libs/video/rsx_dispatch.c`-ке
 `[rsx-census] words=/begin=/end=` санағын қосады (чейн таза деректе қайта
