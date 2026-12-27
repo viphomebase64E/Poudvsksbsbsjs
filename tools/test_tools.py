@@ -2539,8 +2539,14 @@ def test_boot_gate_bars_fatal_signatures_not_host_fps(tmp_path):
     step = [s for s in data["jobs"]["apk"]["steps"] if "boot_gate.sh" in str(s.get("run", ""))]
     assert len(step) == 1, "exactly one step judges the boot"
     run = step[0]["run"]
-    assert "for ATT in 1 2 3" in run, "the boot must be re-attempted: its depth is nondeterministic"
-    assert "refused all 3 boots" in run, "the retry is bounded and still able to fail"
+    seq = re.search(r"for ATT in ([\d ]+); do", run)
+    assert seq, "the boot must be re-attempted: its depth is nondeterministic"
+    attempts = seq.group(1).split()
+    assert len(attempts) >= 3, f"the host boot is bimodal (2 windows or 100+), {attempts} samples is not enough"
+    # the give-up sentinel must name the loop's own last attempt, or a bounded retry
+    # becomes an infinite one that only the job timeout stops
+    assert f'"$ATT" = "{attempts[-1]}"' in run, "the retry bound must match the attempt list"
+    assert re.search(r"refused all \d+ boots", run), "the retry is bounded and still able to fail"
     assert "acceptance needs 30 (frames=" not in run
     assert len(run) < 21000
 
