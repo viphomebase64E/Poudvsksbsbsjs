@@ -2773,6 +2773,51 @@ def test_release_step_survives_a_read_only_token(tmp_path):
     assert "gh release create failed after 3 attempts" in other.stdout, other.stdout
 
 
+def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):
+    """D57: the census that answers "who never drew" has to ship and has to print.
+
+    Every device log says "0.0 draws" (docs/black-screen.md), which is two different
+    faults seen from the outside: the title never submitting NV4097_SET_BEGIN_END, or
+    the engine receiving it and dropping it. rsx_dispatch_method() is the single place
+    every FIFO word arrives, so the counters live there. This checks the overlay is
+    registered and executes the injected block for real when a compiler exists.
+    """
+    import hle_overlays
+    import shutil
+
+    src = Path(hle_overlays.__file__).read_text(encoding="utf-8")
+    d57 = hle_overlays.D57_CENSUS_FILE_OVERLAYS[0]
+    assert d57.path == "libs/video/rsx_dispatch.c"
+    # nothing else in the chain touches this file, so it starts at the pinned source
+    assert d57.base_sha256 == "18e6ac53006e1ba593f2f7452f02f280255682f7617830eec3d708a8dee3f479"
+    assert d57.patched_sha256 == "2459e7676772e0369992ae8054c78594e6967e9854bb14aa6a5e6e1c21f10d8b"
+    assert d57.compile is False
+    old, new = d57.replacements[0]
+    assert "NV4097_SET_BEGIN_END" in new and "rsx-census" in new
+    assert "0x1808u" in new, "the census must count the only method that can draw"
+    assert src.count("_apply_file_overlays(root, D57_CENSUS_FILE_OVERLAYS)") == 1
+    assert src.count("*D57_CENSUS_FILE_OVERLAYS)") == 1
+
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        return
+    block = new[new.index("/* D57: the geometry census."):new.index("const u32 idx = method >> 2;")]
+    tu = tmp_path / "census.c"
+    tu.write_text(
+        "#include <stdio.h>\ntypedef unsigned int u32;\n"
+        "static void cens(u32 method, u32 arg) {\n    method &= 0xFFFFC;\n" + block + "}\n"
+        "int main(void){ for (int i = 0; i < 4097; i++) cens(0x1808u, 3u); return 0; }\n",
+        encoding="utf-8")
+    r = subprocess.run([cc, "-std=gnu17", "-Wall", "-Wextra", "-Werror",
+                        "-o", str(tmp_path / "census"), str(tu)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    out = subprocess.run([str(tmp_path / "census")], capture_output=True, text=True).stderr
+    assert "first SET_BEGIN_END(0x3) at word 1" in out, out
+    # the print fires on the 4096th word, one call before that word is counted as a
+    # primitive -- said exactly, because a future "off by one" edit must show up here
+    assert "[rsx-census] words=4096 begin=4095 end=0" in out, out
+
+
 def test_device_fps_can_fail_a_black_screen(tmp_path):
     """D55: "0.0 draws" in every frame has to be a verdict, not a footnote.
 
@@ -2849,7 +2894,7 @@ def test_d55_fifo_wakeup_simulator_agrees_with_the_overlay():
     assert len(d55.replacements) == 5
     # registered where it must be: the overlay installer AND the post-patch state chain
     assert src.count("_apply_file_overlays(root, D55_FEA_FILE_OVERLAYS)") == 1
-    assert src.count("*D55_FEA_FILE_OVERLAYS)") == 1
+    assert src.count("*D55_FEA_FILE_OVERLAYS") == 1   # installer + final-state chain
 
 
 def test_d52_overlay_group_is_registered_and_chains_on_d48():

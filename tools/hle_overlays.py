@@ -4580,6 +4580,23 @@ D55_FEA_FILE_OVERLAYS = (
     ),
 )
 
+# D57 (black screen, the half D55 cannot answer): every device log we have says
+# "0.0 draws", and none of them says whether the title submitted no primitive or
+# the engine dropped one. Reading rule in docs/black-screen.md.
+D57_CENSUS_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/video/rsx_dispatch.c",
+        base_sha256="18e6ac53006e1ba593f2f7452f02f280255682f7617830eec3d708a8dee3f479",
+        patched_sha256="2459e7676772e0369992ae8054c78594e6967e9854bb14aa6a5e6e1c21f10d8b",
+        compile=False,   # rsx_dispatch.c needs the ps3emu headers; the Android build is the gate
+        replacements=(
+            ('void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)\n{\n    method &= 0xFFFFC;\n    const u32 idx = method >> 2;\n',
+             'void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)\n{\n    method &= 0xFFFFC;\n    /* D57: the geometry census. Every device log we have -- last_run_err-7.txt\n     * (90 frames), -10.txt (3) and -11.txt (146) -- reads "0.0 draws" in\n     * [vk-stats], i.e. the screen is black at 144-217 fps (docs/black-screen.md),\n     * and nothing in those logs can say WHICH side never happened: the title\n     * submitting no primitive at all (it is stalled before its renderer -- the\n     * [waitprof]/efset=0 family) or the engine receiving one and dropping it.\n     * Every FIFO word arrives here, and NV4097_SET_BEGIN_END (0x1808, arg =\n     * primitive, 0 = end) is the only method that can ever produce a draw, so\n     * counting it settles the question in the next log without symbols:\n     *   begin=0 with words>65536 -> the title never drew: fix the guest stall;\n     *   begin>0 while vk-stats draws=0 -> we drop it: fix the engine.\n     * Count-based cadence on purpose: no clock call per method, and the line\n     * still lands in a short headless boot. */\n    {\n        static u32 s_words, s_begin, s_end, s_block;\n        if (++s_words % 4096u == 0u) {\n            s_block += 4096u;\n            fprintf(stderr, "[rsx-census] words=%u begin=%u end=%u\\n",\n                    (unsigned)s_block, (unsigned)s_begin, (unsigned)s_end);\n        }\n        if (method == 0x1808u) {\n            if (arg) { if (!s_begin) fprintf(stderr, "[rsx-census] first SET_BEGIN_END(0x%X) at word %u\\n",\n                                             (unsigned)arg, (unsigned)s_words);\n                       s_begin++; }\n            else s_end++;\n        }\n    }\n    const u32 idx = method >> 2;\n',
+            ),
+        ),
+    ),
+)
+
 
 def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:
     """Apply every audited overlay and return its verified NID set."""
@@ -4944,6 +4961,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, FAILCLOSED14_FILE_OVERLAYS)
     _apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)
     _apply_file_overlays(root, D55_FEA_FILE_OVERLAYS)
+    _apply_file_overlays(root, D57_CENSUS_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -4985,7 +5003,8 @@ def main() -> int:
                             *FAILCLOSED13_FILE_OVERLAYS,
                             *FAILCLOSED14_FILE_OVERLAYS,
                             *D52_MEMORY_FILE_OVERLAYS,
-                            *D55_FEA_FILE_OVERLAYS):
+                            *D55_FEA_FILE_OVERLAYS,
+                            *D57_CENSUS_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a
