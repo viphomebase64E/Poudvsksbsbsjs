@@ -2828,6 +2828,44 @@ def test_d58_boot_step_reports_the_census_and_survives_a_crash():
             assert chk.returncode == 0, (x["name"], chk.stderr[:200])
 
 
+def test_workflow_step_shapes_survive_editing():
+    """D58: splitting the boot step chopped two lines out of the JDK step's `with:`.
+
+    A python patch that deletes a line RANGE by marker search can straddle a step
+    boundary, and GitHub then rejects the whole file with "Unexpected value ''" --
+    or, worse, accepts a job whose setup-java step silently lost its version. Check
+    the structural shape of every step instead of trusting that an edit stayed put.
+    """
+    import yaml as _yaml
+
+    repo = Path(__file__).resolve().parents[1]
+    data = _yaml.safe_load(
+        (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text(encoding="utf-8"))
+    steps = data["jobs"]["apk"]["steps"]
+    assert len(steps) >= 33
+
+    uses = [x for x in steps if x.get("uses")]
+    assert uses, "the job is expected to use actions"
+    for x in uses:
+        w = x.get("with") or {}
+        if x["uses"].startswith("actions/checkout@") and len(steps) and x is steps[0]:
+            continue                                  # the bare self-checkout
+        assert w, f"{x.get('name')} ({x['uses']}) lost its with:"
+    java = [x for x in uses if str(x["uses"]).startswith("actions/setup-java")]
+    assert java and java[0]["with"].get("java-version") == "17", java
+    assert java[0]["with"].get("distribution") == "temurin"
+    for x in uses:
+        if str(x["uses"]).startswith("actions/upload-artifact"):
+            assert x["with"].get("name") and x["with"].get("path"), x.get("name")
+
+    # a run: body must not be empty, and none may approach GitHub's refusal point
+    for x in steps:
+        if x.get("run") is not None:
+            assert x["run"].strip(), x.get("name")
+        assert not (x.get("run") and len(x["run"]) >= 16000 and "boot_gate.sh" in x["run"]), \
+            "the judging boot step must stay small"
+
+
 def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):
     """D57: the census that answers "who never drew" has to ship and has to print.
 

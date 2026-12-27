@@ -781,6 +781,8 @@ jobs:
       - name: JDK 17 для Gradle и keytool
         uses: actions/setup-java@v4
         with:
+          distribution: temurin
+          java-version: "17"
 
       - name: "D58: boot дәлелдері — census, null-ctx, disasm"
         if: always()
