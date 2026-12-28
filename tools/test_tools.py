@@ -3000,7 +3000,9 @@ def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):
     assert "NV4097_SET_BEGIN_END" in new and "rsx-census" in new
     assert "0x1808u" in new, "the census must count the only method that can draw"
     assert src.count("_apply_file_overlays(root, D57_CENSUS_FILE_OVERLAYS)") == 1
-    assert src.count("*D57_CENSUS_FILE_OVERLAYS)") == 1
+    # D67 appended its own group to the same final_states tuple, so match the
+    # registration itself rather than the closing parenthesis.
+    assert src.count("*D57_CENSUS_FILE_OVERLAYS") == 1
 
     cc = shutil.which("cc") or shutil.which("gcc")
     if cc is None:
@@ -3412,3 +3414,52 @@ def test_device_fps_blames_the_engine_when_the_title_submitted(tmp_path):
                                                   "words=2240512 begin=313806 end=313805"))
     assert "never submitted SET_BEGIN_END" not in out
     assert "the engine drops what the title submits" in out
+
+
+# D67: the device consumed the FIFO (get=000496E0 == put) while the D57 census stayed at
+# words=4096, so the methods are eaten between the walker and the dispatcher. The fix is a
+# measurement, not a guess -- and a measurement only helps if the build that ships carries
+# it, because the phone is the only place the bug reproduces and its log is the only
+# evidence that arrives. Pin all three parts of that.
+def test_d67_ingress_overlay_is_hash_gated_and_registered():
+    repo = Path(__file__).resolve().parents[1]
+    src = (repo / "tools" / "hle_overlays.py").read_text(encoding="utf-8")
+    assert "D67_INGRESS_FILE_OVERLAYS" in src
+    block = src[src.index("D67_INGRESS_FILE_OVERLAYS"):]
+    path_m = re.search(r'path="libs/video/rsx_live_draw\.c"', block)
+    assert path_m, "the ingress counter must sit on the walker's funnel"
+    for label in ("base_sha256", "patched_sha256"):
+        assert re.search(label + r'="[0-9a-f]{64}"', block), f"{label} missing"
+    # registered twice: in the apply chain AND in the post-patch state check of main()
+    assert "_apply_file_overlays(root, D67_INGRESS_FILE_OVERLAYS)" in src
+    assert "*D67_INGRESS_FILE_OVERLAYS)" in src, "main() must re-check the post-patch hash"
+    # and it must not sit behind the census it interprets
+    assert src.index("D57_CENSUS_FILE_OVERLAYS)") < src.index(
+        "_apply_file_overlays(root, D67_INGRESS_FILE_OVERLAYS)")
+
+
+def test_android_ships_the_wait_probes():
+    repo = Path(__file__).resolve().parents[1]
+    src = (repo / "android" / "android_main.cpp").read_text(encoding="utf-8")
+    assert 'def("PS3_POLLTOP", "6");' in src, "the usleep poll histogram must ship (D67)"
+    assert 'def("GCM_PUMP_DBG", "1");' in src, "handler delivery must be countable (D67)"
+    # PS3_WAIT_OBJ faults on an unbounded register deref, so it must stay opt-in --
+    # and the reason has to survive in the source, not only in DECISIONS.md.
+    assert "PS3_WAIT_OBJ" in src and "opt-in" in src
+    assert src.count('def("PS3_POLLTOP"') == 1 and src.count('def("GCM_PUMP_DBG"') == 1
+
+
+def test_pkg_download_retries_and_annotates_its_reason(tmp_path):
+    """A transient CDN throttle may not cost a 2.5-hour run silently (run 52289475684)."""
+    repo = Path(__file__).resolve().parents[1]
+    wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text(encoding="utf-8")
+    import yaml as _yaml
+    steps = _yaml.safe_load(wf)["jobs"]["apk"]["steps"]
+    body = [x["run"] for x in steps
+            if x.get("run") and "CONTRAST_PKG_URL" in x["run"] and "contrast.pkg" in x["run"]]
+    assert body, "the PKG download step disappeared"
+    b = body[0]
+    assert "for try in 1 2 3" in b, "the download must retry"
+    assert "pkg-download.log" in b, "the tool's own stderr has to reach the logs artifact"
+    assert "::error::PKG" in b and "tail -c" in b, "the reason must be in an annotation"
+    assert "::warning::pkg download attempt=" in b, "each attempt is counted where it is readable"

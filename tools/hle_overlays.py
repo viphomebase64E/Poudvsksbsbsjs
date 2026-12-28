@@ -4916,6 +4916,73 @@ def _verify_overlay_guest_behavior(root: Path, spec: OverlaySpec,
             print(run.stdout.rstrip())
 
 
+# ---------------------------------------------------------------------------
+# D67 (docs/black-screen.md, DECISIONS.md): the device census froze at words=4096 while
+# the [flip] heartbeat showed the FIFO consumed to get=000496E0 -- ~73k words read out of
+# the push buffer and never dispatched. rsx_live_draw_method() is the single funnel from
+# the walker into rsx_dispatch_method(), and it has early returns that drop every method
+# they meet. Count ingress and drops there, and print the first dropped word: one device
+# log then says whether this layer suppressed the stream or the walker stopped feeding it.
+# Every literal below is the verified pair (sha256 of the pinned fork file, gcc
+# -Wall -Wextra -fsyntax-only clean on the added statements).
+# ---------------------------------------------------------------------------
+
+D67_INGRESS_FILE_OVERLAYS = (
+    FileOverlay(
+        path="libs/video/rsx_live_draw.c",
+        base_sha256="8744480c05f3fd67727c4f2c2482b22c6cf50a751ba6fd8eab637d3482baae0f",
+        patched_sha256="24afaf4972b1016dda27b28e1cb1b3d241eff84697911d46116b91e557abd7f8",
+        replacements=(
+            ("""void rsx_live_draw_method(u32 method, u32 arg)
+{
+""",
+             """void rsx_live_draw_method(u32 method, u32 arg)
+{
+    /* D67: the live-draw layer's own ingress counter. The device census (D57) counts the
+     * words that REACH rsx_dispatch_method, while the [flip] heartbeat shows the guest's
+     * FIFO put and get advancing in lockstep -- err head-4 consumed 0x496E0 bytes (~73k
+     * words) with the census frozen at words=4096 and begin=0. So the stream is being
+     * eaten between the walker and the dispatcher, and every path here that returns
+     * without dispatching is a suspect. Count the ingress at the single funnel and name
+     * the first word that was dropped: that separates "this layer suppressed it" (in
+     * grows, drops grow, census frozen) from "the walker never called us" (in stops too)
+     * in one boot, with no symbols and no second build. */
+    static u32 s_in, s_drop, s_drop_shown, s_first_m, s_first_a;
+    s_in++;
+    if (s_in == 1u || (s_in & 0x3FFFu) == 0u) {
+        fprintf(stderr, "[ld-ingress] in=%u drops=%u ready=%d last=0x%04X/0x%08X\\n",
+                (unsigned)s_in, (unsigned)s_drop, (int)g.ready,
+                (unsigned)method, (unsigned)arg);
+        fflush(stderr);
+    }
+"""),
+            ("""    if (!g.ready) return;
+    if (g_ld_movie_mode) {
+""",
+             """    if (!g.ready) {
+        /* D67: this is the gate that can eat the whole stream in silence. */
+        s_drop++;
+        if (!s_first_m) { s_first_m = method; s_first_a = arg;
+            fprintf(stderr, "[ld-ingress] FIRST DROP method=0x%04X arg=0x%08X in=%u\\n",
+                    (unsigned)method, (unsigned)arg, (unsigned)s_in);
+            fflush(stderr); }
+        if (s_drop - s_drop_shown >= 4096u) {
+            s_drop_shown = s_drop;
+            fprintf(stderr, "[ld-ingress] DROPPED %u words with g.ready=0 (in=%u, first "
+                            "0x%04X/0x%08X) -- the title pushed, we consumed, we drew "
+                            "nothing\\n",
+                    (unsigned)s_drop, (unsigned)s_in,
+                    (unsigned)s_first_m, (unsigned)s_first_a);
+            fflush(stderr);
+        }
+        return;
+    }
+    if (g_ld_movie_mode) {
+"""),
+        ),
+    ),
+)
+
 def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     """Apply the Android runtime SDK's overlays (fail-closed, fork hashes).
 
@@ -4962,6 +5029,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, D52_MEMORY_FILE_OVERLAYS)
     _apply_file_overlays(root, D55_FEA_FILE_OVERLAYS)
     _apply_file_overlays(root, D57_CENSUS_FILE_OVERLAYS)
+    _apply_file_overlays(root, D67_INGRESS_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -5004,7 +5072,8 @@ def main() -> int:
                             *FAILCLOSED14_FILE_OVERLAYS,
                             *D52_MEMORY_FILE_OVERLAYS,
                             *D55_FEA_FILE_OVERLAYS,
-                            *D57_CENSUS_FILE_OVERLAYS):
+                            *D57_CENSUS_FILE_OVERLAYS,
+                            *D67_INGRESS_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a

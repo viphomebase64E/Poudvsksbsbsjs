@@ -1578,3 +1578,58 @@ PendingAsync healthy саналады. Тесттер:
 r31/r3 тіркелгілерін және олардың нүктесіндегі 4 сөзді (+ `*(r30+0x50)`) басады, яғни
 **не күтіп тұрғанын** атайды. Оларды қосқан log бізге қажетті сұрақты жабады:
 қай объект ешқашан release болмайды.
+
+
+## D67: D66 қорытындысы түзетілді — census dispatch-ті санайды, ал FIFO толық тұтылады; `[flip] hb`-нің толық жолы бәрінен бұрын айқын
+
+D66-де «title hiç primitive жібермеді» деп жаздым. Ол **аспаптың тілін шатастыру** еді:
+log-дағы `[flip] hb` жолын мен қылып кесіп оқығанмын (`cut -c1-165`), ал оның жалғасы
+бар екен — D27 heartbeat-і `get/put/drained`-ді де басады (`cellGcmSys.c`):
+
+```
+[flip] hb status=1 tick=835 req=835 … delivered vb/flip=1757/834 fifo q/r/c=0/0/0
+        get=000496E0 put=000496E0 drained=400496E0
+```
+
+Яғни құрылғыда:
+
+* guest put 0x88 → 0x496E0 өсті (≈300 KB ≈ 73 000 метод) — **title жіберді**;
+* `get == put` — **біздің walker бәрін тұтты**, orphan/skip емес;
+* ал D57 census `words=4096`-да қатып қалды (бір ғана жол) — `rsx_dispatch_method`-ке
+  4–8 мың сөзден артық жеткен жоқ.
+
+Демек әдіс `walker → rsx_dispatch_method` арасында жейді. Бір ғана мұндай тар болып
+`rsx_live_draw_method()` қалады (`libs/video/rsx_live_draw.c:8396`): оның ішінде
+`if (!g.ready) return;`, movie-mode және `serialized` тармақтарының `return`-лары бар —
+бәрі де үнсіз тастайды. err-12-де де дәл сол `tick/get` өсуі бар, сондықтан бұл D66-дегі
+«резерв/ host-tenant» желісінен де ауытқиды.
+
+**Не істелді (өлшеу, болжам емес):**
+* `D67_INGRESS_FILE_OVERLAYS` — `rsx_live_draw_method()`-ке ingress+drop санағышы:
+  `[ld-ingress] in=N drops=K ready=S` (әр 16k сөзде) және `FIRST DROP method=… arg=…`
+  + `DROPPED N words with g.ready=0 …`. Екі жай-күй анық ажыратылады:
+  **in өседі де drops өседі** → осы қабат бөгеп тұр; **in да 4096-да тоқтайды** →
+  walker шақырмайды (онда іздеу gcm pump-қа кетеді).
+  Тертеу — локальді дәлелденді: `soyjxck/ps3recomp@7c346c0a` (CI-дің на pin-і)fresh
+  clone-ге бүкіл overlay тізбегі қолданылып, exit 0; `libs/video/rsx_live_draw.c`
+  post-hash `24afaf49…`; қайта қосу idempotent («already at post-patch state»);
+  қоса берген код `gcc -Wall -Wextra -fsyntax-only` таза.
+* APK енді探针-дерді өзі әкеледі (пайдаланушыдан ештеңе сұрамаймыз):
+  `def("PS3_POLLTOP","6")` (sys_timer.c — барлық usleep poll-ін lr+tid бойынша
+  гистограммадайды) және `def("GCM_PUMP_DBG","1")` (әр 20k delivery-де бір жол).
+  `PS3_WAIT_OBJ` **қалдырылмады**: fork оның ішінде r28..r31-ді тек төменгі шекпен
+  дереференциялайды — 4 GB-тан асқан мекенжай өлшеп отырған run-ды құлатады; ол
+  contrast.ini арқылы ғана қосылады.
+* `Загрузка PKG пользователя` — 3 әрекет + backoff + себебті аннотацияға шығару
+  (run 126 дәл осы қадамда 1 секунтта, себебі жазба күйде өлді). Локальді harness:
+  curl-ді 429-ға қойып тексерді — `::warning::pkg download attempt=1..3` және
+  `::error::PKG жүктелмеді (rc=22): … 429 Too Many Requests` аннотацияға шығады,
+  step үзілмейді.
+* Тесттер: `test_d67_ingress_overlay_is_hash_gated_and_registered`,
+  `test_android_ships_the_wait_probes`,
+  `test_pkg_download_retries_and_annotates_its_reason` — **133 passed**.
+
+**D66-ге сілтеме:** D66-нің «begin=0 ⇒ guest үнсіз» жорамалы қазір census-тің не
+санайтынын дұрыс оқумен алмасылды: census — dispatch, submission емес. D64 (encode
+жағындағы draw-drop) бұл жағдайда да керек емес: draw-қа жеткен әдіс жоқ, себебі әдіс
+dispatcher-ге жетпейді.

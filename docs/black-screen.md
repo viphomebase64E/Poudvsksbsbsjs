@@ -388,3 +388,22 @@ title render thread-ін жасамайды (10 thread, RenderingThread жоқ) 
 `PS3_WAIT_OBJ=8D82B8` қосу → `[wait-obj] lr=0x008D82B8 r28=…[..] r29=…[..]
 *(r30+0x50)=… -> … (r29 target=…)` — poll етілетін объект, яғни кім release
 етпейді.
+
+## D67: әдіс қайда жоғалады — `walker → rsx_dispatch_method` аралығы
+
+Дұрыс оқылған `[flip] hb` (D27) құрылғыда мынаны көрсетеді:
+
+| өлшем | мәні (head-4, tick 835) | мағынасы |
+|---|---|---|
+| `put` | 0x496E0 | title ~300 KB FIFO жазды |
+| `get` | 0x496E0 | walker бәрін оқыды (қалдық жоқ) |
+| `drained` | 400496E0 | HLE-дің өз айнасы дәл сол |
+| `[rsx-census] words` | 4096 (бір жол) | dispatcher-ге тек ~4–8k сөз жетті |
+| `[vk-stats]` | 0.0 draws, 14 кадр | ештеңе растерленбеді |
+
+Сондықтан қара экранның үш мүмкін жауабының біреуі ғана қалды:
+`rsx_live_draw_method()` ерте `return` жасайды (`g.ready == 0`, movie-mode,
+`serialized`) немесе walker оны шақырмайды. Өлшеу: `[ld-ingress]` санағышы
+(D67 overlay) — `in` өссе де `drops` өссе — осы қабат; `in` 4096-да тоқтаса — walker.
+
+`begin=0` енді «title үнсіз» дегенді **білдірмейді**: census dispatch-ті санайды.

@@ -407,35 +407,26 @@ last=[rsx-census] words=2342912 begin=328182 end=328181 | nullcall=0`.
 Build қızыл болды: 25-қадам `exit 127` (JDK `with:` кілттері shell денесінде
 қалған) — түзетілді + 2 жаңа тест (қайта енгізіп тексерілді), 127 passed.
 
-## ✅ run 125 — APK орнатылды, алғашқы құрылғы census-і келді: `begin=0` (D66)
+## 🔧 D67 — D66 қорытындысы түзетілді: әдістер FIFO-дан шығады, бірақ dispatcher-ге жетпейді
 
-Жарияланған: `contrast-beta-8c99a26b31` → `app-release.apk` (244 824 236 B),
-https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-8c99a26b31/app-release.apk
-Пайдаланушы оны TECNO KL4-ге орнатты және `[build] libmain.so from commit 8c99a26`
-деген log жіберді (`docs/run-logs/last_run_err_head-4.txt`).
+`[flip] hb`-нің толық жолы (мен оны қылып кесіп оқығанмын) құрылғыда `get=000496E0
+put=000496E0` — title ≈73k метод жіберді, walker бәрін тұтты, ал D57 census
+`words=4096`-да қатып қалды. Іздеу енді: `walker → rsx_dispatch_method` арасы, яғни
+`rsx_live_draw_method()`-тің үнсіз `return`-лары (`g.ready`, movie-mode).
 
-Не шықты (толығырақ DECISIONS.md D66):
-- **`[rsx-census] words=4096 begin=0 end=0`** — құрылғыда title SET_BEGIN_END-ті
-  бір рет те жібермеді; host сол ағашта `begin=246108`. Демек қара экран — encode
-  жағындағы жоғалту емес; **D64 ship-телмейді**.
-- 10 guest thread, **RenderingThread жоқ**; `tid 1 main` parked емес —
-  `sys_timer_usleep site 008D8280 274/s @141 µs` busy-poll (дәл сол site err-12-де де
-  бар, яғни regression емес).
-- `device_fps --gate-memory --gate-draws` cadence-ті дұрыс дейді (`median=29.7`,
-  `frames=748`), FAIL тек coverage (25 s < 40 s) — D61 бойынша harness артефактісі.
-- `tools/device_fps.py` енді census + `[waitprof]` spin оқиды (кім үндемейді + не
-  күтіп тұр) — 129 pytest.
+Бұл build-ке не кірді:
+* `D67_INGRESS_FILE_OVERLAYS` — `[ld-ingress] in=… drops=… ready=…` + `FIRST DROP`.
+  Локальді тексерілді: pin-дегі fresh clone-де бүкіл overlay тізбегі exit 0,
+  post-hash `24afaf49…`, idempotent, `gcc -Wall -Wextra` таза.
+* APK探针-дерді өзі әкеледі: `PS3_POLLTOP=6`, `GCM_PUMP_DBG=1` (android_main.cpp).
+  `PS3_WAIT_OBJ` — ini-ге ғана (deref шегі жоқ, run-ды құлатады).
+* PKG жүктеу: 3 әрекет + себебі аннотацияда (run 126 осында 1 с-та өлді).
+* 133 pytest.
 
-**Келесі сұраныс (қайта құрастыру СІЗБЕЙДІ — сол APK жеткілікті):** `files/contrast.ini`
-(қазір ішінде `PS3_VERBOSE=1` ғана) екі жол қосу:
+**Пайдаланушыдан не керек:** тек осы build-дің APK-сін орнатып 30–40 с ойнау және
+`last_run_err.txt` жіберу. Сұралатын басқа ештеңе жоқ (ini де өңдеудің қажеті жоқ).
 
-```
-PS3_POLLTOP=5
-PS3_WAIT_OBJ=8D82B8
-```
-
-көзі: `apply_ini` (android_main.cpp:459) кез келген KEY=VALUE-ді env етеді, ал
-`sys_timer.c`-де осы екі кілт бар. Күтілетін жолдар: `--- usleep poll sites ---`
-(lr+tid гистограммасы) және `[wait-obj] lr=0x008D82B8 … r28=…[4 сөз] …` — sol
-log «main thread нені күтіп тұр» деген сұрақты жабады.
+Run 126 (`52289475684`) — **step 11 «Загрузка PKG пользователя», 1 с, себебі белгісіз**
+(артефактілер/лог оқылмайды). Сондықтан жүктеу қадамы retry+annotation алды; келесі
+run — осы D67 ағашы.
 

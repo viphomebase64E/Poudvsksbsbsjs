@@ -606,6 +606,27 @@ extern "C" int SDL_main(int argc, char** argv)
     // Per-second [RSX FPS] lines in last_run_err.txt (device QA asked for the
     // FPS counter; the overlay also shows one, this backs it in the log).
     def("PS3RECOMP_VK_FPS", "1");
+    /* D67: the bug only reproduces on this phone and the log is the only evidence that
+     * reaches us (CI artifacts sit on blob hosts this workspace cannot read), so the
+     * shipping build carries the probes instead of asking the user to edit a file.
+     * Both knobs already exist in the runtime:
+     *   PS3_POLLTOP=<seconds>  runtime/syscalls/sys_timer.c histograms EVERY usleep
+     *        caller with its guest lr and tid. The run-125 device log showed tid=1 main
+     *        busy-polling sys_timer_usleep at site 008D8280 (lr=0x008D82B8) 274 calls/s
+     *        at 141 us -- the same site err-12 already had at 645/s -- so the title is
+     *        not parked, it is waiting for an answer that never comes, and this names
+     *        every such wait for the whole session.
+     *   GCM_PUMP_DBG=1         cellGcmSys.c prints one [gcm-pump] line per 20k handler
+     *        deliveries (bounded, negligible): vblank/flip delivery beside the [flip]
+     *        heartbeat's get/put, which is the pair that shows the FIFO advancing while
+     *        nothing is drawn.
+     * PS3_WAIT_OBJ=<lr-hex> would additionally name the OBJECT the wait polls, but the
+     * fork's dump dereferences r28..r31 with only a LOWER bound (a value past the 4 GB
+     * guest window faults the run it is instrumenting), so it stays opt-in: put it in
+     * files/contrast.ini to try it. def() is setenv(overwrite=0) and apply_ini runs
+     * first, so any key here can be changed or switched off from the ini, no rebuild. */
+    def("PS3_POLLTOP", "6");
+    def("GCM_PUMP_DBG", "1");
     // Performance defaults for the phone build; iceage3.ini (the launcher's
     // fields) overrides each. RSX_SCALE 0.75 renders at 960x540 and the
     // present upscales -- the same GPU-fill lever the other recomp ports'

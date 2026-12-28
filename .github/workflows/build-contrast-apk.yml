@@ -183,17 +183,35 @@ jobs:
         run: |
           umask 077
           mkdir -p "$RUN_DIR/game" "$RUN_DIR/tmp" "$RUN_DIR/logs"
-          case "$CONTRAST_PKG_URL" in
-            *mega.nz*|*mega.co.nz*)
-              TMPDIR="$RUN_DIR/tmp" "$RUNNER_TEMP/mega-venv/bin/python" tools/mega_download.py \
-                --url "$CONTRAST_PKG_URL" --out "$RUN_DIR/game" --filename "contrast.pkg"
-              ;;
-            *)
-              echo "прямая загрузка https (curl, без вывода URL)"
-              curl -fL --retry 3 --retry-delay 5 --silent --show-error \
-                -o "$RUN_DIR/game/contrast.pkg" "$CONTRAST_PKG_URL"
-              ;;
-          esac
+          # D67: run 52289475684 died HERE, one second in, and the reason was unreadable
+          # (step stdout is unreachable from this workspace; only annotations arrive). A
+          # rate-limited CDN or a momentary MEGA throttle therefore costs a whole
+          # 2.5-hour run with no clue. Retry three times with backoff, keep the tool's own
+          # stderr in the logs artifact, and annotate the last error plus the byte count --
+          # the size is what distinguishes "no file" from "truncated file".
+          drc=1
+          for try in 1 2 3; do
+            case "$CONTRAST_PKG_URL" in
+              *mega.nz*|*mega.co.nz*)
+                TMPDIR="$RUN_DIR/tmp" "$RUNNER_TEMP/mega-venv/bin/python" tools/mega_download.py \
+                  --url "$CONTRAST_PKG_URL" --out "$RUN_DIR/game" --filename "contrast.pkg" \
+                  >> "$RUN_DIR/logs/pkg-download.log" 2>&1 && drc=0 && break
+                ;;
+              *)
+                echo "прямая загрузка https (curl, без вывода URL) attempt=$try" \
+                  >> "$RUN_DIR/logs/pkg-download.log" 2>&1
+                curl -fL --retry 3 --retry-delay 5 --silent --show-error \
+                  -o "$RUN_DIR/game/contrast.pkg" "$CONTRAST_PKG_URL" \
+                  >> "$RUN_DIR/logs/pkg-download.log" 2>&1 && drc=0 && break
+                ;;
+            esac
+            drc=$?
+            echo "::warning::pkg download attempt=$try rc=$drc bytes=$(stat -c %s "$RUN_DIR/game/contrast.pkg" 2>/dev/null || echo 0)"
+            [ "$try" != "3" ] && sleep $((try * 90))
+          done
+          if [ "$drc" != "0" ]; then
+            echo "::error::PKG жүктелмеді (rc=$drc): $(tail -c 420 "$RUN_DIR/logs/pkg-download.log" 2>/dev/null | tr '\n' '~' | cut -c1-400)"
+          fi
           PKG_FILES=("$RUN_DIR"/game/*.pkg)
           if [ "${#PKG_FILES[@]}" -ne 1 ] || [ ! -s "${PKG_FILES[0]}" ]; then
             echo "::error::PKG не загрузился (файл отсутствует или пуст)."
