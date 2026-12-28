@@ -704,6 +704,22 @@ jobs:
             rcg=0
             timeout 600 env PS3_NO_RASTER=1 PS3_EVT_RECV=all EVT_PUSHLOG=5 PS3_EVQSTAT=400 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" PS3_NULL_READ_STACK=1 GCM_PUMP_DBG=1 xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$BOOTLOG" 2>&1 || rcg=$?
             echo "::notice::guestboot attempt=$ATT rc=$rcg lines=$(wc -l < "$BOOTLOG") mode=$(grep -c "PS3_NO_RASTER=1: presents skip" "$BOOTLOG" 2>/dev/null || true) frames=$(grep -c "\[frametime\]" "$BOOTLOG" 2>/dev/null || true) lastfps=$(grep -o "[0-9][0-9.]* fps" "$BOOTLOG" 2>/dev/null | tail -1 | awk "{print \$1}")"
+            # D66: the device's main thread busy-polls one libgem site (guest
+            # lr=0x008D82B8, waitprof site 008D8280) at 274-645 calls/s and never gets
+            # to its render thread, while the host boot of the same EBOOT reaches
+            # begin=246108. PS3_POLLTOP (sys_timer.c, counts usleep callers per lr+tid)
+            # is pure bookkeeping, so the host histogram costs nothing extra and answers
+            # the fork question directly: does the host poll the SAME lr and then get
+            # released -- then we only need what releases it -- or does it never appear,
+            # meaning the two sides diverged before this wait at all. PS3_WAIT_OBJ is
+            # deliberately NOT set here: it dereferences r28..r31 with only a lower
+            # bound checked, so an out-of-range guest pointer would fault the boot.
+            # D66: on the device the title's main thread busy-polls one libgem site
+            # (site 008D8280 = sys_timer_usleep(30) from lr=0x008D82B8, 274/s @141 us, the
+            # same lr as err-12) and never builds a frame; the host boot of the same EBOOT
+            # reaches begin=246108. sys_timer.c already logs the first 60 usleeps, so the
+            # lr histogram needs no new boot and no timing-perturbing env.
+            echo "::notice::waitsites attempt=$ATT lrs=$(grep -o 'lr=0x[0-9A-F]*' <(grep 'WAIT.*timer_usleep' \"$BOOTLOG\" 2>/dev/null) 2>/dev/null | sort | uniq -c | sort -rn | head -4 | tr -s ' \n' ' ~' | cut -c1-460 || true) dev8D82B8=$(grep -c 'lr=0x008D82B8' \"$BOOTLOG\" 2>/dev/null || true)"
             # D58: the [rsx-census] reading of this boot lives in the "D46 diag"
             # step, which is if: always() -- a refused or crashed boot still prints it,
             # and this step's body must stay under GitHub's 21000-char run: cap.
