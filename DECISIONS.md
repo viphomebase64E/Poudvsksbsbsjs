@@ -1495,3 +1495,29 @@ e8182f4f…`) draw саналғанға дейінгі ерте-шығу қақ�
 (`.scratch/d64chk/README.md`). D64 осыларға санағыш қосады және **тек run 124-тің
 құрылғы логы `begin>0` + `0.0 draws` көрсетсе ғана ship болады**; `begin=0` болса —
 нысана D62 (резервация таразы).
+
+## D65: run 124 — host census қайталанды (begin=313806), бірақ APK-сіз
+
+Run 124 (`52175035538`, sha `0b7ca10`):
+
+```
+gate attempt=1 rc=1 gate windows=3  median=22.65 last=9.8 ~GATE FAIL: only 3 windows~
+gate attempt=2 rc=0 gate windows=117 median=4.00 last=3.5 ~GATE PASS~
+drawprobe census=548 first=[rsx-census] first SET_BEGIN_END(0x8) at word 39
+                 last=[rsx-census] words=2240512 begin=313806 end=313805 nullcall=0
+stallmap ... ebusyq= 528 queue 5 FULL ... 1 q=5 receive RETURNED ... reserv=0
+```
+
+D58-тің 5-attempt циклі дәлелденді: бірінші sample тар (3 окно) → екіншісі PASS.
+Host census тұрақты: **SET_BEGIN_END жіберіледі** (313 806; run 123-те 328 182).
+`reserv=0` — **Linux host D48 резерв терезесіне мүлдем кірмейді**, ал err-12
+құрылғысында кірген (`allocate(size=0x50000000) ... RESERVATION window`). Демек
+D62 A/B host-те `ab_reserve=none` беруі заңды — резерв мәселесі құрылғыға тиесілі.
+
+**ERROR #56 (менің қатем, түзелді):** 23-қадам (`D62 A/B`, `if: always()`) `exit 1`
+беріп, 26-33 (NDK → APK → Release) қадамдарын өшіртті: ішіндегі `grep -h ... | tail |
+cut` жолдары сәйкес келмесе rc=1 қайтарады, ал Actions `bash -e -o pipefail` жүргізеді.
+Түзету: дәлел қадамдары `set +e` жүреді +
+`test_always_steps_cannot_end_the_job` (ақауды қайта енгізсек тест дәл сол үш жолды
+атайды). 128 passed.
+

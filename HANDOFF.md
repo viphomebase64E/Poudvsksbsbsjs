@@ -407,13 +407,19 @@ last=[rsx-census] words=2342912 begin=328182 end=328181 | nullcall=0`.
 Build қızыл болды: 25-қадам `exit 127` (JDK `with:` кілттері shell денесінде
 қалған) — түзетілді + 2 жаңа тест (қайта енгізіп тексерілді), 127 passed.
 
-## ⏳ run 124 (52175035538, 0b7ca10) жүріп тұр — 21:35Z басталды
+## ⏳ run 125 — APK-і бар алғашқы census build
 
-Boot ~92 мин (21:29Z емес, **~23:05Z**), сосын D62 A/B (~7 мин), APK ~30 мин.
-**ӨШІРМЕ** (D60 ережесі). Оқылатын жаңа аннотациялар:
-`hostthreads total=… rendering=… names=…` және
-`reserveAB base_threads=… ab_threads=… base_render=… ab_render=… ab_reserve=…`.
-Ереже: `ab_threads > base_threads` → D48 резерв ережесін шектеу керек.
+Run 124 **APK бермеді**: 23-қадам (`D62 A/B`, `if: always()`) `exit 1` → 26-33 skip
+(ERROR #56; түзетілді: дәлел қадамдарына `set +e` + `test_always_steps_cannot_end_the_job`,
+128 pytest). Host census қайтланды: `begin=313806 end=313805`,
+`gate attempt=2 rc=0 windows=117 GATE PASS` (attempt 1 тар — 3 окно; 5-attempt цикл
+дәлелденді). `reserv=0` — host D48 резервіне кірмейді, яғни D62 A/B host-те
+`ab_reserve=none` беруі заңды (резерв — құрылғы құбылысы).
+
+**Әзірге жалғыз орнатылатын APK:** `contrast-beta-2319218641`
+`https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-2319218641/app-release.apk`
+(244 818 420 B) — D57 census-і **жоқ** build (қара экранда не жіберілетінін ол көрсетпейді).
+
 
 
 Келесі қадам (D60) `DECISIONS.md`-де жазылған: `PPU_WWATCH=0x010E5180` +

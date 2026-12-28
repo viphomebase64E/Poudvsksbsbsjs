@@ -3324,3 +3324,37 @@ def test_standalone_command_substitutions_cannot_abort_a_step():
             if not swallowed:
                 loose.append((step.get("name"), _name + "=" + text.strip()[:70]))
     assert not loose, f"unguarded substitutions: {loose[:5]}"
+
+
+def test_always_steps_cannot_end_the_job(tmp_path):
+    """ERROR #56: run 124 lost its APK because the D62 A/B step -- `if: always()`,
+    pure evidence -- hit `bash -e` on a command that legitimately returns 1 (a grep
+    with no match, guest_threads.py exiting 1 on an empty census).
+
+    The rule now: a step that runs `if: always()` or `if: failure()` either turns
+    errexit off (`set +e`, so it reports whatever it found) or guards every bare
+    pipeline whose first command can fail. Evidence steps must not be able to end a
+    build -- the steps that decide are the gated ones.
+    """
+    wf = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "build-contrast-apk.yml"
+    doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+    fragile = []
+    for step in doc["jobs"]["apk"]["steps"]:
+        body = step.get("run")
+        if not isinstance(body, str):
+            continue
+        guard = str(step.get("if") or "")
+        if "always()" not in guard and "failure()" not in guard:
+            continue
+        if re.search(r"^\s*set \+e\s*$", body, re.M):
+            continue
+        for line in body.split("\n"):
+            text = line.strip()
+            if not text or text.startswith(("#", "if", "else", "fi", "for", "done", "while")):
+                continue
+            if text.startswith("echo") or re.match(r"^\S*=", text):
+                continue
+            if re.match(r"^(grep|python3|awk|sed|tail|head)\b", text) and "|" in text:
+                if "|| true" not in text and "|| rc" not in text and "|| frc" not in text:
+                    fragile.append((step.get("name"), text[:78]))
+    assert not fragile, f"`if: always()` steps that can still abort: {fragile[:4]}"

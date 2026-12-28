@@ -768,6 +768,14 @@ jobs:
       - name: "D62 A/B: резервация таразы — thread census"
         if: always()
         run: |
+          # ERROR #56: this step cost run 124 its APK. It is pure evidence, so it must
+          # not be able to end the job: Actions runs every block as
+          # `bash -e -o pipefail`, and inside the comparison loop a `grep` with no match
+          # (or guest_threads.py exiting 1 on an empty census) returned rc=1 and aborted
+          # the step -> all Android steps were skipped, although the boot gate had
+          # already PASSED with 117 windows. The decision happens in the boot step;
+          # nothing here decides anything, so errexit is off.
+          set +e
           set -u -o pipefail
           BASE="$RUN_DIR/logs/game-boot-guest.log"
           AB="$RUN_DIR/logs/game-boot-reserve-ab.log"
@@ -788,7 +796,7 @@ jobs:
           for f in "$BASE" "$AB"; do
             [ -s "$f" ] || { echo "no log: $f"; continue; }
             echo "--- $(basename "$f")"
-            python3 "$GITHUB_WORKSPACE/tools/guest_threads.py" "$f" 2>/dev/null | head -20
+            python3 "$GITHUB_WORKSPACE/tools/guest_threads.py" "$f" 2>/dev/null | head -20 || true
             grep -h "sys_memory] allocate" "$f" 2>/dev/null | tail -2 | cut -c1-160
             grep -h "rsx-census] words=" "$f" 2>/dev/null | tail -1 | cut -c1-120
             grep -h "evqstat" "$f" 2>/dev/null | tail -1 | cut -c1-200
