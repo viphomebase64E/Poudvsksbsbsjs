@@ -1,0 +1,991 @@
+[build] libmain.so from commit 8c99a26
+[D21] RIF key loaded for the EDAT layer: /storage/emulated/0/Android/data/kz.inurasi.contrast.recomp/files/exdata/UP4133-NPUB31364_00-CONTRASTGAME0001.rifkey
+[android] files /storage/emulated/0/Android/data/kz.inurasi.contrast.recomp/files
+[ppu] PT_TLS template vaddr=0x00FB4DC8 filesz=0x26C memsz=0x26C
+[ppu] primary thread priority 2000
+[ppu] loaded 2 PT_LOAD segments, entry OPD 0x00FB2498
+[stdio] stdout/stderr buffered (64 KB each), flushed every 50 ms (PS3_STDIO_UNBUFFERED=1: unbuffered)
+[ppu] TLS image 0x10F00000 (r13/TP=0x10F07000)
+[ppu] argv[0] @0x0FEFFFC0 = "/dev_bdvd/PS3_GAME/USRDIR/EBOOT.BIN"
+[ppu] argc=1 argv=0x0FEFFFA0
+[ppu] run: code 0x00892A90, toc 0x00FBB4A0, sp 0x0FEFFF20
+[GSTACK:hle#0 tid=1 nid=0x744680A2] sp=0x0FEFFE10 cia=0x00000000 lr=0x00892BF0 r3=0x00000001 r4=0x00FB4DC8 r5=0x0000026C r28=0x0FEFFFA0 r29=0x00100000 r31=0x00000001 r30=0x00000000 r13=0x10F07000 tid=1
+      r0 : 00892AB0 0FEFFE10 00FBB4A0 00000001 00FB4DC8 0000026C 0000026C 00000001
+      r8 : 00FB4DC8 0000026C 0000026C 00FD3B38 00100000 10F07000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 0FEFFFB0 0FEFFFA0 0FEFFFA0 00100000 00000000 00000001
+      rawstk: 00000000 0FEFFEB0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=1 nid=0x744680A2] chain: func_00892AAC+0x4
+[GSTACK:hle#0 tid=1 nid=0x744680A2] sp=0x0FEFFE10: func_00892AAC+0x4
+[crt] sys_initialize_tls: block 0x0E000000, r13=0x0E007000 (seg 0xFB4DC8+620, mem 620)
+[rsx engine/vulkan] device: Mali-G57 (Vulkan 1.3.225)
+[rsx engine/vulkan] no BC texture compression: BC1-3 textures decoded to RGBA8
+[rsx engine/vulkan] pipeline cache: /storage/emulated/0/Android/data/kz.inurasi.contrast.recomp/files/cache/spirv/vkpipelines.5045-2425421840-171966464.bin (0 bytes seed)
+[rsx engine/vulkan] shared memory: vertex buffers in the PC's memory, staging in the PC's memory
+[rsx engine/vulkan] no memory type with properties 0xe among types 0x3; the device has: 0:0x7(heap 0) 1:0xb(heap 0) 2:0x11(heap 0)
+[SYS] sys_ppu_thread_create tid=2 name="PendingAsync" entry=0x00FB0998 arg=0x0 stack=0x10000 prio=1000 flags=0x1
+[THREAD 2] host thread started, entry=0x00FB0998 hosttid=29544
+[GSTACK:hle#0 tid=2 nid=0x9D98AFA0] sp=0xD0010F60 cia=0x00FB0998 lr=0x00841F48 r3=0x00000000 r4=0x00FB05E8 r5=0x00000000 r28=0x00000000 r29=0x00000000 r31=0x00000000 r30=0x00000000 r13=0x10F08000 tid=2
+      r0 : 00000000 D0010F60 00FBB4A0 00000000 00FB05E8 00000000 00000000 00000000
+      r8 : 00000000 00000000 00000000 00000000 00000000 10F08000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      rawstk: 00000000 D0010FD0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=2 nid=0x9D98AFA0] chain:
+[GSTACK:hle#0 tid=2 nid=0x9D98AFA0] sp=0xD0010F60:
+[WAIT] t=2879002119575us timer_usleep(15000 us) lr=0x00841F5C cia=0x00FB0998
+[WAIT] t=2879002134799us timer_usleep(15000 us) lr=0x00841F7C cia=0x00FB0998
+[HLE] _cellGcmInitBody(ctx_out=0x010C43E8, cmdSize=0x2FF000, ioSize=0x300000, ioAddr=0x40000000)
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[cellGcmSys] GetLabelAddress(0xFE) -> 0x20010FE0
+[cellGcmSys] GetLabelAddress(0xFF) -> 0x20010FF0
+[cellGcmSys] GetLabelAddress(0xFC) -> 0x20010FC0
+[WAIT] t=2879002149958us timer_usleep(15000 us) lr=0x00841F5C cia=0x00FB0998
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[WAIT] t=2879002157963us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002158424us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002158556us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002158667us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002158781us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002158920us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159217us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159394us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159518us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159642us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159755us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159867us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002159984us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160097us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160209us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160324us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160436us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160553us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160664us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160776us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002160891us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161003us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161115us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161271us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161424us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161589us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161710us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161826us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002161941us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162054us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162165us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162275us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162386us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162502us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162614us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162724us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162834us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002162943us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163053us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163167us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163277us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163393us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163508us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163619us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163729us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163839us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002163948us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164059us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164173us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164283us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164399us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164513us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164624us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164764us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002164893us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002165030us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000
+[WAIT] t=2879002165097us timer_usleep(15000 us) lr=0x00841F7C cia=0x00FB0998
+[rsx engine/vulkan] swap chain 1528x672, pre-rot 0 (surface transform 2) -- the compositor rotates
+[rsx engine] register-file draw engine up (1280x720)
+[rsx engine] guest rebuild: no /storage/emulated/0/Android/data/kz.inurasi.contrast.recomp/files/cache/guest/guest_programs.bin
+[RSX vulkan] windowed (1280x720), register-file draw engine, vsync 1, internal resolution x0.50 (640x360)
+[rsx] Vulkan backend init OK -- window open
+[flip] hb status=0 tick=0 req=0 direct=0 prepared=-1 delivered vb/flip=0/0 fifo q/r/c=0/0/0 get=00000000 put=00000088 drained=00000000
+[wait] ctrl put/get/ref=00000088/00000000/00000000 ctx=00000000 beg/end/cur=00000000/00000000/00000000 a2o@E70000=00680069 win1AC=00000000/00000000/00000000/00000000
+[wait] win: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[wait] tail: 00040050 00000000 00041D6C 00000FF0 00041D70 00040000 00040064 00000FF0 00040068 00000004 00040050 00000001
+[wait] refq h/t=0/0 pub=0 ref=00000000
+[wait] decoded:
+[RSX] first back-end release @off 0xFF0 val 0x00000001
+[RSX] label write @0x20010FF0 = 0x00000001 (sync fence, raw 0x00010000)
+[RSX] label write @0x20010FF0 = 0x00000002 (sync fence, raw 0x00020000)
+[RSX] label write @0x20010FF0 = 0x00000003 (sync fence, raw 0x00030000)
+[refq] drained fence 0x0 at getoff=00000058
+[RSX] label write @0x20010FF0 = 0x00000004 (sync fence, raw 0x00040000)
+[refq] drained fence 0x1 at getoff=00000080
+[refpub] #1 wrote 0x00000000 -> readback 0x00000000
+[refpub] #2 wrote 0x00000001 -> readback 0x00000001
+[cellGcmSys] GetTiledPitchSize(0x1400) -> 0x1400
+[rsx engine] surface 0:0x00000000 1280x720 fmt 3
+[rsx engine/vulkan] pipeline cache saved (8012 bytes, 4 new)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (1 so far)
+[RSX] label write @0x20010FF0 = 0x00000005 (sync fence, raw 0x00050000)
+[refq] drained fence 0x2 at getoff=000000A8
+[refpub] #3 wrote 0x00000002 -> readback 0x00000002
+[SYS] sys_ppu_thread_create tid=3 name="FlipPump" entry=0x00FB02F8 arg=0x0 stack=0x4000 prio=1000 flags=0x1
+[THREAD 3] host thread started, entry=0x00FB02F8 hosttid=29545
+[GSTACK:hle#0 tid=3 nid=0x0B4B62D5] sp=0xD0015EA0 cia=0x00FB02F8 lr=0x00828544 r3=0x0F800000 r4=0x00000000 r5=0x40351F10 r28=0x00840000 r29=0x004A0000 r31=0x403AFCE0 r30=0x00000000 r13=0x10F09000 tid=3
+      r0 : 00828414 D0015EA0 00FBB4A0 0F800000 00000000 40351F10 40351EC0 400001B4
+      r8 : 400001AC 00041800 400001BC 400001C4 00000000 10F09000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 010C0000 00840000 004A0000 00000000 403AFCE0
+      rawstk: 00000000 D0015F50 00000000 00000000 00000000 00828414 00000000 00000000 00000000 00000000 00000000 00000000 00000000 D0015F50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=3 nid=0x0B4B62D5] chain: func_008286E0+0x48
+[GSTACK:hle#0 tid=3 nid=0x0B4B62D5] sp=0xD0015EA0: func_00828374+0xA0 func_008286E0+0x48
+[rsx engine] surface 0:0x004A0000 1280x720 fmt 3
+[flipword] 1 FIFO flip words decoded
+[rsx engine] host presents ignored from now on: this title flips through its FIFO
+[sys_rsx] gcm ISR queue id=1 published at driver_info+0x12D0
+[usercmd] #1 arg=0x00000000 handlers=0x86 qid=1
+[RSX] label write @0x20010FF0 = 0x00000006 (sync fence, raw 0x00060000)
+[SEMA-REL] get=0x000001F8 off=0xFE0 val=0x000000FF
+[RSX] label write @0x20010FF0 = 0x00000007 (sync fence, raw 0x00070000)
+[gcm-user] cmd=0x00000000 delivered to handler (#0)
+[SPU] initialize(nspu=6, nrawspu=0)
+[evt] queue_create -> id=2 key=0x0 size=127
+[evt] port_create -> id=1 type=1 name=0xFFFFFFFF0000DEAD
+[evt] port_connect(port=1 -> queue=2)
+[evt] port_connect_local(port=1 -> q=2)
+[SYS] sys_ppu_thread_create tid=4 name="_SPU_printf_server" entry=0x00FB3338 arg=0x0 stack=0x4000 prio=1999 flags=0x1
+[THREAD 4] host thread started, entry=0x00FB3338 hosttid=29546
+[argdump] arg[0]=0x403AED00 -> 00000000 00000000 00000000 00000000 00000020 00000010 00000000 403AED81 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[argdump] arg[3]=0x00FD0000 -> 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000097 000000A0 00000089 0000005B
+[descblk] v10+1344=0x00FCFFC0 (a1[141]@+0x20, a1[140]@+0x24):
+  +00: 00000000 00000000 00000000 00000000
+  +10: 00000000 00000000 00000000 00000000
+  +20: 00000000 00000000 00000000 00000000
+  +30: 00000000 00000000 00000000 00000000
+[a1obj] a1=0x0FEFF14C  a1+0x230(dsp0)=0x0FEFF37C val=0x00FBB4A0  a1+0x234(dsp1)=0x0FEFF380 val=0x00000000
+[task-args] taskset=0x403AD380 task=0 arg={403AED00 00000000 00000000 00FD0000}
+[task-args]   @403AED00: 00000000 00000000 00000000 00000000 00000020 00000010 00000000 403AED81 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[spu_workload] signal task 0 (taskset 0x403AD380)
+[spu_workload] dispatch HIT (async) fp=0x1EFB80DDECBB048F args=0x40350E80 image=418550864 (#1)
+[ctxbuf cand 0x00000817 +0xCC0]: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[ctxbuf cand 0x010DECC0 +0xCC0]: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+[taskset] built SpursTasksetContext image=418550864 taskset=0x403AD380 task=0 (#1)
+[taskset] run image=418550864 r3=403AED00 00000000 00000000 00FD0000 r4=00000000 00000000 00000000 01081500
+[spu] SPURS taskset syscall num=2 (raw=0x2 args=0x000027C4) image=418550864 link/r0=0x09580 wobj@2FDC=0x403AED05
+[spu] syscall num=2 LS[0x2FD0]=00000000 00000000 00000000 403AED05 img=418550864
+[evt] queue_create -> id=3 key=0x0 size=1
+[evt] port_create -> id=2 type=1 name=0x0
+[evt] port_connect(port=2 -> queue=3)
+[evt] port_connect_local(port=2 -> q=3)
+[SYS] sys_ppu_thread_create tid=5 name="PoolThread" entry=0x00FB0750 arg=0x40302550 stack=0x8000 prio=2000 flags=0x1
+[THREAD 5] host thread started, entry=0x00FB0750 hosttid=29557
+[GSTACK:hle#0 tid=5 nid=0x350D454E] sp=0xD0023ED0 cia=0x00FB0750 lr=0x00844E08 r3=0xD0023F40 r4=0x00000000 r5=0x00000000 r28=0x00000000 r29=0x00000000 r31=0x40302550 r30=0x00000000 r13=0x10F0B000 tid=5
+      r0 : 0083F2FC D0023ED0 00FBB4A0 D0023F40 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00000000 00000000 00000000 10F0B000 00000000 00000000
+      r16: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      r24: 00000000 00000000 00000000 00000000 00000000 00000000 00000000 40302550
+      rawstk: 00000000 D0023F50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=5 nid=0x350D454E] chain: func_0083F2D4+0x28
+[GSTACK:hle#0 tid=5 nid=0x350D454E] sp=0xD0023ED0: func_0083F2D4+0x28
+[rsx engine] surface 0:0x00840000 1280x720 fmt 3
+[flipword] 2 FIFO flip words decoded
+[hitch] frame 4: 60.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[usercmd] #2 arg=0x00010001 handlers=0x86 qid=1
+[RSX] label write @0x20010FF0 = 0x00000008 (sync fence, raw 0x00080000)
+[SEMA-REL] get=0x00000360 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00010001 delivered to handler (#1)
+[argdump] arg[0]=0x403D8700 -> 00000000 00000000 00000000 00000000 00000020 0000000C 00000000 403D8781 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[argdump] arg[1]=0x01053FD4 -> 4E505542 33313336 34000000 00000000 00000000 00000000 0C000000 0C000000 00000000 58585858 00010000 00010000 0000FFB7 00200000 00000005 04444104
+[argdump] arg[3]=0x403AF1B0 -> 00F805E0 46494F53 6D646961 00000000 46494F53 6D757478 00F41770 FFFFFFFF 00000000 00000000 00000012 00000000 00000000 00000000 00000000 00000000
+[descblk] v10+1344=0x403AF170 (a1[141]@+0x20, a1[140]@+0x24):
+  +00: 000008A6 00000000 010DAED8 FFFFFFFF
+  +10: 000000A6 000008A7 00000000 010DAF80
+  +20: FFFFFFFF 000000A7 000008A8 00000000
+  +30: 010DB028 FFFFFFFF 000000A8 00000443
+[a1obj] a1=0x0FEFD18C  a1+0x230(dsp0)=0x0FEFD3BC val=0x00FBB4A0  a1+0x234(dsp1)=0x0FEFD3C0 val=0x00000000
+[task-args] taskset=0x403D6D80 task=0 arg={403D8700 01053FD4 00000000 403AF1B0}
+[task-args]   @403D8700: 00000000 00000000 00000000 00000000 00000020 0000000C 00000000 403D8781 FFFFFFFF 00000003 FFFFFFFF 00000001 FFFF0000 00000000 00000000 00000000
+[task-args]   @01053F80: FFB2A100 FF13197E 00E78540 00000000 00000000 00000000 00000012 00000000 00000000 00000000 00E78540 00000000 00000000 00000000 00000012 00000000
+[spu_workload] signal task 0 (taskset 0x403D6D80)
+[spu_workload] dispatch HIT (async) fp=0x1EFB80DDECBB048F args=0x403D5D80 image=418550864 (#2)
+[taskset] built SpursTasksetContext image=418550864 taskset=0x403D6D80 task=0 (#2)
+[taskset] run image=418550864 r3=403D8700 01053FD4 00000000 403AF1B0 r4=00000000 00000000 00000000 01081500
+[spu] SPURS taskset syscall num=2 (raw=0x2 args=0x000027C4) image=418550864 link/r0=0x09580 wobj@2FDC=0x403D8705
+[spu] syscall num=2 LS[0x2FD0]=00000000 00000000 00000000 403D8705 img=418550864
+[rsx engine] surface 0:0x00100000 1280x720 fmt 3
+[flipword] 3 FIFO flip words decoded
+[usercmd] #3 arg=0x00000002 handlers=0x86 qid=1
+[SEMA-REL] get=0x000004C8 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00000002 delivered to handler (#2)
+[SYS] sys_ppu_thread_create tid=6 name="fios mediathread 2" entry=0x00FB26F8 arg=0x40354240 stack=0x8000 prio=99 flags=0x1
+[THREAD 6] host thread started, entry=0x00FB26F8 hosttid=29559
+[GSTACK:hle#0 tid=6 nid=0x2A6D9D51] sp=0xD002CDB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354208 r4=0x00000000 r5=0x00000000 r28=0x403541F8 r29=0x403AF778 r31=0x40354120 r30=0x403AF5F0 r13=0x10F0C000 tid=6
+      r0 : 403AF788 D002CDB0 00FBB4A0 40354208 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00E735D0 403AF788 00000000 10F0C000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 403541F8 403AF778 403AF5F0 40354120
+      rawstk: 00000000 D002CE50 00000000 00000000 00000000 D002CE50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=6 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#0 tid=6 nid=0x2A6D9D51] sp=0xD002CDB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[SYS] sys_ppu_thread_create tid=7 name="fios mediathread 3" entry=0x00FB26F8 arg=0x40354280 stack=0x8000 prio=99 flags=0x1
+[THREAD 7] host thread started, entry=0x00FB26F8 hosttid=29560
+[GSTACK:hle#0 tid=7 nid=0x2A6D9D51] sp=0xD0035DB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354220 r4=0x00000000 r5=0x00000000 r28=0x40354210 r29=0x403AF778 r31=0x40354168 r30=0x403AF5F0 r13=0x10F0D000 tid=7
+      r0 : 403AF788 D0035DB0 00FBB4A0 40354220 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00E735D0 403AF788 00000000 10F0D000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 40354210 403AF778 403AF5F0 40354168
+      rawstk: 00000000 D0035E50 00000000 00000000 00000000 D0035E50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=7 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#0 tid=7 nid=0x2A6D9D51] sp=0xD0035DB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[SYS] sys_ppu_thread_create tid=8 name="fios mediathread 4" entry=0x00FB26F8 arg=0x403542C0 stack=0x8000 prio=99 flags=0x1
+[THREAD 8] host thread started, entry=0x00FB26F8 hosttid=29561
+[GSTACK:hle#0 tid=8 nid=0x2A6D9D51] sp=0xD003EDB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354238 r4=0x00000000 r5=0x00000000 r28=0x40354228 r29=0x403AF778 r31=0x403541B0 r30=0x403AF5F0 r13=0x10F0E000 tid=8
+      r0 : 403AF788 D003EDB0 00FBB4A0 40354238 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000000 00E735D0 403AF788 00000000 10F0E000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 40354228 403AF778 403AF5F0 403541B0
+      rawstk: 00000000 D003EE50 00000000 00000000 00000000 D003EE50 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#0 tid=8 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#0 tid=8 nid=0x2A6D9D51] sp=0xD003EDB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[SYS] sys_ppu_thread_create tid=9 name="fios scheduler 1" entry=0x00FB26F8 arg=0x403AF690 stack=0x10000 prio=100 flags=0x1
+[THREAD 9] host thread started, entry=0x00FB26F8 hosttid=29562
+[flipword] 4 FIFO flip words decoded
+[usercmd] #4 arg=0x00010000 handlers=0x86 qid=1
+[SEMA-REL] get=0x00000630 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00010000 delivered to handler (#3)
+[fs] open FAIL '/dev_hdd0/game/NPUB31364/USRDIR/INSTALL/___LOCK' -> '/storage/emulated/0/Android/data/kz.inurasi.contrast.recomp/files/hdd0/game/NPUB31364/USRDIR/INSTALL/___LOCK' (flags 0x41: No such file or directory)
+[evt] queue_create -> id=4 key=0x0 size=1
+[evt] port_create -> id=3 type=1 name=0x0
+[evt] port_connect(port=3 -> queue=4)
+[evt] port_connect_local(port=3 -> q=4)
+[sem] create id=1 name='' init=0 max=1 id_out=0x40302734 lr=0x0083FB30
+[SYS] sys_ppu_thread_create tid=10 name="TrophyInfo" entry=0x00FB07E0 arg=0x40302710 stack=0x4000 prio=3000 flags=0x1
+[THREAD 10] host thread started, entry=0x00FB07E0 hosttid=29563
+[WAKE] semaphore_post(sem=1 count=1)
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000030 (NULL+0x30) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-call] guest called a NULL function pointer (near lr=0x000178C4, tid=1) r3=00000000 r9=403AF7F8 r10=403AF7F8 r11=404600F8 r12=404600A8
+[GSTACK:nc] sp=0x0FEFF500 cia=0x00000000 lr=0x000178C4 r3=0x00000000 r4=0x00000000 r5=0x00000000 r28=0x40354490 r29=0x0000002F r31=0x0FEFF5F4 r30=0x0FEFF5DC r13=0x0E007000 tid=1
+      r0 : 000178AC 0FEFF500 00FBB4A0 00000000 00000000 00000000 404600A8 40460068
+      r8 : 40460050 403AF7F8 403AF7F8 404600F8 404600A8 0E007000 00FB5B44 010A3F88
+      r16: 010A47A8 00000000 00FB0000 00FB5344 00FB8344 00E10E64 00E10E7C 00E10DEC
+      r24: 00FBD0B4 00FB7B44 40351DA0 00000000 40354490 0000002F 0FEFF5DC 0FEFF5F4
+      rawstk: 00000000 0FEFF860 00000000 010A49D0 00000000 000178AC 00000000 00FBB4A0 00000000 00DCEE8C 00000000 00000000 00000000 00821608 00000000 00E0A8D0 00000000 403544E0 00000000 00E0A7C8 00000000 40460068 00000000 40460050
+      ARG[0x40003450] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+      ARG[0x40003E80] vtbl=0x00000000 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:nc] chain: func_000A5840+0xCE8 func_0084E788+0x47C func_008233F8+0xD8 func_00823988+0x68 func_00892B98+0x184 func_00892AAC+0x4
+[flipword] 5 FIFO flip words decoded
+[hitch] frame 7: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[GSTACK:nc] sp=0x0FEFF500: func_00017234+0x678 func_00DCEE38+0x54 func_00821570+0x98 func_00E09F30+0x9A0 func_00E09F30+0x898 func_00821624+0x178 func_000283E0+0x48 func_00DCEDA0+0x64 func_00DCEE38+0x54 func_00821570+0x98 func_00DCEE38+0x54 func_002E5AB8+0x176 func_000283E0+0x48 func_000A5840+0xCE8 func_002DFF20+0x13C func_0042FD1C+0x353 func_006D0060+0x5 func_005BFF98+0xAB func_0084040C+0x7C func_00DCED18+0x58 func_000283E0+0x48 func_00821490+0x7C func_00DCED18+0x58 func_00972BB8+0x158 func_0083F61C+0x128 func_00E09F30+0x958 func_0084E788+0x47C func_0002801C+0x2C func_00E09F30+0x34FC func_00137288+0x1490 func_000FFA40+0x5C0 func_008233F8+0xD8 func_000EA39C+0x30 func_000EA5B4+0x28 func_00823988+0x68 func_00010200+0x18 func_00892B98+0x184 func_00892AAC+0x4
+[gcm-user] cmd=0x00000001 delivered to handler (#4)
+[SEMA-REL] get=0x00000798 off=0xFE0 val=0x000000FF
+[ppu] bctr to NULL from ? r12(opd)=0x404600A8 opd[0]=0x00000000 (r3=0x00000000 r4=0x00000000 tid=1) -- returning with r3 untouched
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000008 (NULL+0x8) by guest-fn=0x00017234
+[null-read] guest read32 from 0x00000000 (NULL+0x0) by guest-fn=0x00017234
+[null-call] guest called a NULL function pointer (near lr=0x000178F8, tid=1) r3=00000000 r9=403AF7F8 r10=00000000 r11=404600F8 r12=404600A8
+[ppu] bctr to NULL from ? r12(opd)=0x404600A8 opd[0]=0x00000000 (r3=0x00000000 r4=0x403027F0 tid=1) -- returning with r3 untouched
+[flipword] 6 FIFO flip words decoded
+[SEMA-REL] get=0x00000900 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00010002 delivered to handler (#5)
+[flipword] 7 FIFO flip words decoded
+[SEMA-REL] get=0x00000A68 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00000000 delivered to handler (#6)
+[sys_memory] free(0x4E200000) size=0x440000 (live=226 MB, free 4 MB in 1 blocks, reaped 4 MB)
+[flipword] 8 FIFO flip words decoded
+[hitch] frame 10: 36.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00000BD0 off=0xFE0 val=0x000000FF
+[gcm-user] cmd=0x00010001 delivered to handler (#7)
+[SEMA-REL] get=0x00000D38 off=0xFE0 val=0x000000FF
+[hitch] frame 12: 36.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00000EA0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001008 off=0xFE0 val=0x000000FF
+[sys_memory] primary window exhausted at 0x4E640000 -- continuing in 0x70000000..0x80000000
+[sys_memory] allocate(size=0x50000000) -> 0x80000000 in the RESERVATION window 0x80000000..0xD0000000 (both pools exhausted; live=226 MB)
+[sys_memory] allocate -> 0x4E200000 (reused; live=1508 MB, free 2 MB in 1 blocks)
+[SEMA-REL] get=0x00001170 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000012D8 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001440 off=0xFE0 val=0x000000FF
+[hitch] frame 17: 39.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x000015A8 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001710 off=0xFE0 val=0x000000FF
+[hitch] frame 19: 36.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00001878 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000019E0 off=0xFE0 val=0x000000FF
+[hitch] frame 21: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00001B48 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001CB0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001E18 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00001F80 off=0xFE0 val=0x000000FF
+[hitch] frame 25: 38.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x000020E8 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002250 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000023B8 off=0xFE0 val=0x000000FF
+[hitch] frame 28: 37.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00002520 off=0xFE0 val=0x000000FF
+[hitch] frame 29: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00002688 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000027F0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002958 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002AC0 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002C28 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002D90 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00002EF8 off=0xFE0 val=0x000000FF
+[hitch] frame 36: 38.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[SEMA-REL] get=0x00003060 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000031C8 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00003330 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00003498 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00003600 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x00003768 off=0xFE0 val=0x000000FF
+[SEMA-REL] get=0x000038D0 off=0xFE0 val=0x000000FF
+[hitch] frame 44: 34.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 53: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 55: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 56: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.5 calls; encode 0.471 ms, submit 0.215 ms, GPU wait 0.044 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.653 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.1 CmdClearColorImage 2.0 CreateBuffer 0.2 CreateImage 0.1 CreateImageView 0.2 GetSemaphoreCounterValue 3.9 WaitSemaphores 0.0 QueueSubmit 1.0
+[hitch] frame 59: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (61 so far)
+[flip] hb status=0 tick=59 req=59 direct=0 prepared=-1 delivered vb/flip=124/59 fifo q/r/c=0/0/0 get=000053A0 put=000053A0 drained=400053A0
+[wait] ctrl put/get/ref=000053A0/000053A0/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/400054A4 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 007B0000
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@00005238 00040A74@00005240 00040A70@00005248 00040194@00005250 0004018C@00005258 000801B4@00005260 00040198@0000526C 00180208@00005274 0004022C@00005290 00100280@00005298 00040220@000052AC 000402B8@000052B4 00080200@000052BC 00041D88@000052C8 00080A00@000052D0 00080394@000052DC 00200A20@000052E8 00200A20@0000530C 000808C0@00005330 00041D94@0000533C 00040100@00005344 00041800@0000534C FEAD0201@00005354 0004EB00@00005358 00041D6C@00005360 00041D70@00005368 00040064@00005370 00040068@00005378 00040064@00005380 0004006C@00005388 00041D6C@00005390 00041D70@00005398
+[clock] iters=416 ticks=126 wait=1727ms drain=157ms pres=6ms (2s window; iters<120 means the loop itself is stalled)
+[hitch] frame 62: 38.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 64: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 71: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 73: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 77: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 79: 36.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 81: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 85: 38.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 89: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 92: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 93: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 94: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 96: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 98: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 101: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 103: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 1=57 2=796 3=744 5=0 6=725 7=727 8=726 9=724 10=1
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28   795.2 ms/s      262 calls   15175.4 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   743.5 ms/s      111 calls   33492.7 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   726.5 ms/s     3154 calls    1151.8 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   725.8 ms/s     3162 calls    1147.8 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   724.0 ms/s     3176 calls    1139.9 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   723.8 ms/s     3217 calls    1125.0 us avg
+[waitprof] tid  1 main                     sys_timer_usleep             site 008D8280    38.7 ms/s     1369 calls     141.3 us avg
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in sys_timer_usleep             guest PC 0083B4D0
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      643 calls/s    1125.0 us avg
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      635 calls/s    1139.9 us avg
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      632 calls/s    1147.8 us avg
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      631 calls/s    1151.8 us avg
+[waitprof] calls: tid  1 main                     sys_timer_usleep             site 008D8280      274 calls/s     141.3 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       53 calls/s      15.3 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       52 calls/s   15175.4 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmSetPrepareFlip        site 00828374       22 calls/s       9.6 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228       22 calls/s       3.1 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228       22 calls/s       2.4 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       22 calls/s   33492.7 us avg
+[hitch] frame 118: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.492 ms, submit 0.227 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.725 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[hitch] frame 119: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (121 so far)
+[hitch] frame 120: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flip] hb status=1 tick=119 req=119 direct=0 prepared=-1 delivered vb/flip=249/118 fifo q/r/c=0/0/0 get=0000A800 put=0000A800 drained=4000A800
+[wait] ctrl put/get/ref=0000A800/0000A800/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4000A904 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00F30000
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@0000A698 00040A74@0000A6A0 00040A70@0000A6A8 00040194@0000A6B0 0004018C@0000A6B8 000801B4@0000A6C0 00040198@0000A6CC 00180208@0000A6D4 0004022C@0000A6F0 00100280@0000A6F8 00040220@0000A70C 000402B8@0000A714 00080200@0000A71C 00041D88@0000A728 00080A00@0000A730 00080394@0000A73C 00200A20@0000A748 00200A20@0000A76C 000808C0@0000A790 00041D94@0000A79C 00040100@0000A7A4 00041800@0000A7AC FEAD0201@0000A7B4 0004EB00@0000A7B8 00041D6C@0000A7C0 00041D70@0000A7C8 00040064@0000A7D0 00040068@0000A7D8 00040064@0000A7E0 0004006C@0000A7E8 00041D6C@0000A7F0 00041D70@0000A7F8
+[clock] iters=417 ticks=125 wait=1735ms drain=184ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[hitch] frame 125: 35.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 128: 36.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 136: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 139: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 141: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 144: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 151: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 152: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[frametime] t=5s 30.2 fps, mean 33.1 ms, worst 60.4 ms, 43 of 152 frames over 34 ms
+[hitch] frame 155: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 156: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 158: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 161: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 162: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 170: 34.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 171: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 173: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 174: 34.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 175: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 176: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.513 ms, submit 0.226 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.916 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (181 so far)
+[clock] iters=414 ticks=125 wait=1707ms drain=206ms pres=1ms (2s window; iters<120 means the loop itself is stalled)
+[flip] hb status=1 tick=179 req=179 direct=0 prepared=1 delivered vb/flip=375/178 fifo q/r/c=0/0/0 get=0000FC18 put=0000FC60 drained=4000FC18
+[wait] ctrl put/get/ref=0000FC60/0000FC18/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4000FD64 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 006B0100
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 0004EB00@0000FAB0 00041D6C@0000FAB8 00041D70@0000FAC0 00040064@0000FAC8 00040068@0000FAD0 00040064@0000FAD8 0004006C@0000FAE0 00041D6C@0000FAE8 00041D70@0000FAF0 00041800@0000FAF8 00040A74@0000FB00 00040A70@0000FB08 00040194@0000FB10 0004018C@0000FB18 000801B4@0000FB20 00040198@0000FB2C 00180208@0000FB34 0004022C@0000FB50 00100280@0000FB58 00040220@0000FB6C 000402B8@0000FB74 00080200@0000FB7C 00041D88@0000FB88 00080A00@0000FB90 00080394@0000FB9C 00200A20@0000FBA8 00200A20@0000FBCC 000808C0@0000FBF0 00041D94@0000FBFC 00040100@0000FC04 00041800@0000FC0C FEAD0201@0000FC14
+[hitch] frame 186: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 191: 34.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 194: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 196: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 197: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 198: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flipword] 200 FIFO flip words decoded
+[hitch] frame 202: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 203: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 204: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 206: 36.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 208: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 214: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 218: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 222: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 223: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 231: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 234: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 238: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.473 ms, submit 0.221 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.842 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (241 so far)
+[hitch] frame 240: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=411 ticks=125 wait=1708ms drain=209ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[flip] hb status=0 tick=238 req=238 direct=0 prepared=-1 delivered vb/flip=501/238 fifo q/r/c=0/0/0 get=00014F58 put=000150C0 drained=40014F58
+[wait] ctrl put/get/ref=000150C0/00014F58/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/400151C4 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00E30100
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@00014DF0 00040A74@00014DF8 00040A70@00014E00 00040194@00014E08 0004018C@00014E10 000801B4@00014E18 00040198@00014E24 00180208@00014E2C 0004022C@00014E48 00100280@00014E50 00040220@00014E64 000402B8@00014E6C 00080200@00014E74 00041D88@00014E80 00080A00@00014E88 00080394@00014E94 00200A20@00014EA0 00200A20@00014EC4 000808C0@00014EE8 00041D94@00014EF4 00040100@00014EFC 00041800@00014F04 FEAD0200@00014F0C 0004EB00@00014F10 00041D6C@00014F18 00041D70@00014F20 00040064@00014F28 00040068@00014F30 00040064@00014F38 0004006C@00014F40 00041D6C@00014F48 00041D70@00014F50
+[hitch] frame 241: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 243: 34.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 244: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 246: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 247: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 251: 36.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 252: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 253: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 254: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 255: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 258: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[usercmd] #256 arg=0x00010000 handlers=0x86 qid=1
+[hitch] frame 259: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[gcm-user] cmd=0x00000001 delivered to handler (#256)
+[hitch] frame 262: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 2=999 3=992 6=994 7=994 8=993 9=993
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28   997.7 ms/s      329 calls   15163.3 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   993.9 ms/s     4368 calls    1137.7 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   993.6 ms/s     4366 calls    1137.9 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   993.4 ms/s     4364 calls    1138.1 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   992.7 ms/s     4368 calls    1136.3 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   991.2 ms/s      148 calls   33486.7 us avg
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in sys_timer_usleep             guest PC 0083B4D0
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      874 calls/s    1137.7 us avg
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      874 calls/s    1136.3 us avg
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      873 calls/s    1137.9 us avg
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      873 calls/s    1138.1 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       66 calls/s   15163.3 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       66 calls/s      13.5 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       30 calls/s   33486.7 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmSetPrepareFlip        site 00828374       30 calls/s       8.3 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228       30 calls/s       2.9 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228       30 calls/s       2.0 us avg
+[mem] VmHWM 766 MB, VmRSS 766 MB
+[hitch] frame 263: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 267: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 268: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 276: 35.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 278: 37.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 279: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 282: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 283: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 288: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 291: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 292: 36.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 296: 36.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.481 ms, submit 0.228 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.792 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[clock] iters=411 ticks=125 wait=1705ms drain=206ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (301 so far)
+[hitch] frame 300: 38.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flip] hb status=1 tick=298 req=298 direct=0 prepared=-1 delivered vb/flip=626/297 fifo q/r/c=0/0/0 get=0001A3B8 put=0001A3B8 drained=4001A3B8
+[wait] ctrl put/get/ref=0001A3B8/0001A3B8/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4001A4BC a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000000 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00590200
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@0001A250 00040A74@0001A258 00040A70@0001A260 00040194@0001A268 0004018C@0001A270 000801B4@0001A278 00040198@0001A284 00180208@0001A28C 0004022C@0001A2A8 00100280@0001A2B0 00040220@0001A2C4 000402B8@0001A2CC 00080200@0001A2D4 00041D88@0001A2E0 00080A00@0001A2E8 00080394@0001A2F4 00200A20@0001A300 00200A20@0001A324 000808C0@0001A348 00041D94@0001A354 00040100@0001A35C 00041800@0001A364 FEAD0200@0001A36C 0004EB00@0001A370 00041D6C@0001A378 00041D70@0001A380 00040064@0001A388 00040068@0001A390 00040064@0001A398 0004006C@0001A3A0 00041D6C@0001A3A8 00041D70@0001A3B0
+[frametime] t=10s 29.7 fps, mean 33.7 ms, worst 38.0 ms, 56 of 149 frames over 34 ms
+[hitch] frame 304: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 306: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 319: 39.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 323: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 331: 38.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 333: 37.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 335: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 339: 34.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 348: 39.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 352: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 357: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.465 ms, submit 0.230 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.825 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[clock] iters=417 ticks=125 wait=1720ms drain=206ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (361 so far)
+[hitch] frame 360: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flip] hb status=1 tick=358 req=358 direct=0 prepared=0 delivered vb/flip=752/357 fifo q/r/c=0/0/0 get=0001F7D0 put=0001F818 drained=4001F7D0
+[wait] ctrl put/get/ref=0001F818/0001F7D0/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4001F91C a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000000 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00D10200
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 0004EB00@0001F668 00041D6C@0001F670 00041D70@0001F678 00040064@0001F680 00040068@0001F688 00040064@0001F690 0004006C@0001F698 00041D6C@0001F6A0 00041D70@0001F6A8 00041800@0001F6B0 00040A74@0001F6B8 00040A70@0001F6C0 00040194@0001F6C8 0004018C@0001F6D0 000801B4@0001F6D8 00040198@0001F6E4 00180208@0001F6EC 0004022C@0001F708 00100280@0001F710 00040220@0001F724 000402B8@0001F72C 00080200@0001F734 00041D88@0001F740 00080A00@0001F748 00080394@0001F754 00200A20@0001F760 00200A20@0001F784 000808C0@0001F7A8 00041D94@0001F7B4 00040100@0001F7BC 00041800@0001F7C4 FEAD0200@0001F7CC
+[hitch] frame 361: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 364: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 382: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 388: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 389: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 390: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 391: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 392: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 393: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 397: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 400: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flipword] 400 FIFO flip words decoded
+[hitch] frame 402: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 403: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 405: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 406: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 2=1002 3=998 6=994 7=994 8=994 9=993
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28  1000.7 ms/s      330 calls   15162.2 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   997.8 ms/s      149 calls   33484.1 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   994.2 ms/s     4383 calls    1134.2 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   994.2 ms/s     4389 calls    1132.6 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   993.9 ms/s     4383 calls    1133.8 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   993.2 ms/s     4382 calls    1133.3 us avg
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in sys_timer_usleep             guest PC 0083B4D0
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      878 calls/s    1132.6 us avg
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      877 calls/s    1134.2 us avg
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      877 calls/s    1133.8 us avg
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      876 calls/s    1133.3 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       66 calls/s   15162.2 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       66 calls/s      12.8 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       30 calls/s   33484.1 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmSetPrepareFlip        site 00828374       30 calls/s       7.5 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228       30 calls/s       2.9 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228       30 calls/s       2.1 us avg
+[hitch] frame 413: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=414 ticks=125 wait=1708ms drain=205ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.486 ms, submit 0.239 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.842 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[flip] hb status=0 tick=417 req=417 direct=0 prepared=-1 delivered vb/flip=877/417 fifo q/r/c=0/0/0 get=00024B10 put=00024B10 drained=40024B10
+[wait] ctrl put/get/ref=00024B10/00024B10/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/40024C14 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000002 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00470300
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@000249A8 00040A74@000249B0 00040A70@000249B8 00040194@000249C0 0004018C@000249C8 000801B4@000249D0 00040198@000249DC 00180208@000249E4 0004022C@00024A00 00100280@00024A08 00040220@00024A1C 000402B8@00024A24 00080200@00024A2C 00041D88@00024A38 00080A00@00024A40 00080394@00024A4C 00200A20@00024A58 00200A20@00024A7C 000808C0@00024AA0 00041D94@00024AAC 00040100@00024AB4 00041800@00024ABC FEAD0202@00024AC4 0004EB00@00024AC8 00041D6C@00024AD0 00041D70@00024AD8 00040064@00024AE0 00040068@00024AE8 00040064@00024AF0 0004006C@00024AF8 00041D6C@00024B00 00041D70@00024B08
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (421 so far)
+[hitch] frame 421: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 423: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 429: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 431: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 434: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 438: 35.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 439: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 440: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 441: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 444: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 445: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 446: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 447: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 448: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 449: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 450: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[frametime] t=15s 29.7 fps, mean 33.7 ms, worst 39.5 ms, 44 of 149 frames over 34 ms
+[hitch] frame 452: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 454: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 457: 35.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 460: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 463: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 464: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 465: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 467: 38.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 470: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 471: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 472: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 475: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=411 ticks=125 wait=1707ms drain=206ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[hitch] frame 478: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.483 ms, submit 0.234 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.751 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[hitch] frame 479: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flip] hb status=1 tick=477 req=477 direct=0 prepared=-1 delivered vb/flip=1003/476 fifo q/r/c=0/0/0 get=00029F70 put=00029F70 drained=40029F70
+[wait] ctrl put/get/ref=00029F70/00029F70/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4002A074 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000002 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00BF0300
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@00029E08 00040A74@00029E10 00040A70@00029E18 00040194@00029E20 0004018C@00029E28 000801B4@00029E30 00040198@00029E3C 00180208@00029E44 0004022C@00029E60 00100280@00029E68 00040220@00029E7C 000402B8@00029E84 00080200@00029E8C 00041D88@00029E98 00080A00@00029EA0 00080394@00029EAC 00200A20@00029EB8 00200A20@00029EDC 000808C0@00029F00 00041D94@00029F0C 00040100@00029F14 00041800@00029F1C FEAD0202@00029F24 0004EB00@00029F28 00041D6C@00029F30 00041D70@00029F38 00040064@00029F40 00040068@00029F48 00040064@00029F50 0004006C@00029F58 00041D6C@00029F60 00041D70@00029F68
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (481 so far)
+[hitch] frame 480: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 482: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 483: 35.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 485: 34.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 488: 37.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 491: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 492: 36.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 496: 36.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 498: 36.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 500: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 502: 39.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 506: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 509: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 511: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 512: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 513: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[usercmd] #512 arg=0x00010001 handlers=0x86 qid=1
+[gcm-user] cmd=0x00000002 delivered to handler (#512)
+[hitch] frame 518: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 519: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 520: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 522: 37.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 524: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 526: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 528: 37.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 532: 37.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 536: 36.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=422 ticks=126 wait=1757ms drain=165ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.425 ms, submit 0.189 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.458 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[hitch] frame 539: 34.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flip] hb status=1 tick=537 req=537 direct=0 prepared=2 delivered vb/flip=1129/536 fifo q/r/c=0/0/0 get=0002F388 put=0002F3D0 drained=4002F388
+[wait] ctrl put/get/ref=0002F3D0/0002F388/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4002F4D4 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000002 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00370400
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 0004EB00@0002F220 00041D6C@0002F228 00041D70@0002F230 00040064@0002F238 00040068@0002F240 00040064@0002F248 0004006C@0002F250 00041D6C@0002F258 00041D70@0002F260 00041800@0002F268 00040A74@0002F270 00040A70@0002F278 00040194@0002F280 0004018C@0002F288 000801B4@0002F290 00040198@0002F29C 00180208@0002F2A4 0004022C@0002F2C0 00100280@0002F2C8 00040220@0002F2DC 000402B8@0002F2E4 00080200@0002F2EC 00041D88@0002F2F8 00080A00@0002F300 00080394@0002F30C 00200A20@0002F318 00200A20@0002F33C 000808C0@0002F360 00041D94@0002F36C 00040100@0002F374 00041800@0002F37C FEAD0202@0002F384
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (541 so far)
+[hitch] frame 540: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 543: 36.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 550: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 554: 37.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 555: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 558: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 559: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 2=998 3=992 6=994 7=994 8=994 9=993
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28   996.9 ms/s      329 calls   15151.0 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   994.1 ms/s     4408 calls    1127.6 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   994.1 ms/s     4404 calls    1128.6 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   994.0 ms/s     4407 calls    1127.8 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   993.0 ms/s     4403 calls    1127.6 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   991.6 ms/s      148 calls   33500.3 us avg
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in sys_timer_usleep             guest PC 0083B4D0
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      882 calls/s    1127.6 us avg
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      881 calls/s    1127.8 us avg
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      881 calls/s    1128.6 us avg
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      881 calls/s    1127.6 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       66 calls/s   15151.0 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       66 calls/s      14.2 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       30 calls/s   33500.3 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmSetPrepareFlip        site 00828374       30 calls/s       7.5 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228       30 calls/s       3.3 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228       30 calls/s       1.9 us avg
+[mem] VmHWM 992 MB, VmRSS 988 MB
+[mem] pressure: VmRSS 988 MB >= 929 MB (device 2788 MB), reaper dropped 0 MB idle, now 988 MB
+[hitch] frame 563: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 566: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 571: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 574: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 576: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 579: 37.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 583: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[rsx-census] words=4096 begin=0 end=0
+[hitch] frame 587: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 589: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=420 ticks=125 wait=1736ms drain=199ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.455 ms, submit 0.217 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.711 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[hitch] frame 599: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[frametime] t=20s 29.7 fps, mean 33.7 ms, worst 39.1 ms, 57 of 149 frames over 34 ms
+[flip] hb status=1 tick=597 req=597 direct=0 prepared=2 delivered vb/flip=1255/596 fifo q/r/c=0/0/0 get=000347E8 put=00034830 drained=400347E8
+[wait] ctrl put/get/ref=00034830/000347E8/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/40034934 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000002 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00AF0400
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 0004EB00@00034680 00041D6C@00034688 00041D70@00034690 00040064@00034698 00040068@000346A0 00040064@000346A8 0004006C@000346B0 00041D6C@000346B8 00041D70@000346C0 00041800@000346C8 00040A74@000346D0 00040A70@000346D8 00040194@000346E0 0004018C@000346E8 000801B4@000346F0 00040198@000346FC 00180208@00034704 0004022C@00034720 00100280@00034728 00040220@0003473C 000402B8@00034744 00080200@0003474C 00041D88@00034758 00080A00@00034760 00080394@0003476C 00200A20@00034778 00200A20@0003479C 000808C0@000347C0 00041D94@000347CC 00040100@000347D4 00041800@000347DC FEAD0202@000347E4
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (601 so far)
+[flipword] 600 FIFO flip words decoded
+[hitch] frame 602: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 607: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 611: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 615: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 616: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 624: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 625: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 627: 41.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 631: 36.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 634: 39.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 638: 38.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 641: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 642: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 643: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 646: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 651: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[GSTACK:hle#20000 tid=9 nid=0x2A6D9D51] sp=0xD004FD00 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x403AF708 r4=0x00000000 r5=0x00000000 r28=0x403AF6F8 r29=0x00000000 r31=0xD004FDE0 r30=0x0000000C r13=0x10F0F000 tid=9
+      r0 : 403AF6E0 D004FD00 00FBB4A0 403AF708 00000000 00000000 00000002 00000000
+      r8 : 89524B66 00000000 00E735D0 00000000 00000000 10F0F000 00000000 003CE1F0
+      r16: D004FE30 403AF6D0 403AF5F0 403AF7FC 403AF800 D004FE10 403AF5F0 00000000
+      r24: 00000003 403AF5F0 D004FE38 00000003 403AF6F8 00000000 0000000C D004FDE0
+      rawstk: 00000000 D004FDA0 00000000 00000000 00000000 D004FDA0 00000000 00000000 00000000 D004FE30 00000000 00FBB4A0 80000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 D004FE10 00000000 403AF5F0 00000000 00000000
+      ARG[0x40003450] vtbl=0x00041800 -> method code=0x33073070 toc=0xE9830000 (worker body?)
+      ARG[0x40003E80] vtbl=0x01007FF0 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#20000 tid=9 nid=0x2A6D9D51] chain: func_008B0958+0x1F8 func_008B93FC+0x30
+[GSTACK:hle#20000 tid=9 nid=0x2A6D9D51] sp=0xD004FD00: func_008B0958+0x1F8 func_008B93FC+0x30
+[hitch] frame 656: 37.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=414 ticks=125 wait=1730ms drain=175ms pres=1ms (2s window; iters<120 means the loop itself is stalled)
+[flip] hb status=0 tick=656 req=656 direct=0 prepared=-1 delivered vb/flip=1381/656 fifo q/r/c=0/0/0 get=00039B28 put=00039B28 drained=40039B28
+[wait] ctrl put/get/ref=00039B28/00039B28/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/40039C2C a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00250500
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@000399C0 00040A74@000399C8 00040A70@000399D0 00040194@000399D8 0004018C@000399E0 000801B4@000399E8 00040198@000399F4 00180208@000399FC 0004022C@00039A18 00100280@00039A20 00040220@00039A34 000402B8@00039A3C 00080200@00039A44 00041D88@00039A50 00080A00@00039A58 00080394@00039A64 00200A20@00039A70 00200A20@00039A94 000808C0@00039AB8 00041D94@00039AC4 00040100@00039ACC 00041800@00039AD4 FEAD0201@00039ADC 0004EB00@00039AE0 00041D6C@00039AE8 00041D70@00039AF0 00040064@00039AF8 00040068@00039B00 00040064@00039B08 0004006C@00039B10 00041D6C@00039B18 00041D70@00039B20
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.478 ms, submit 0.232 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.711 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (661 so far)
+[hitch] frame 662: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[GSTACK:hle#20000 tid=6 nid=0x2A6D9D51] sp=0xD002CDB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354208 r4=0x00000000 r5=0x00000000 r28=0x403541F8 r29=0x403AF778 r31=0x40354120 r30=0x403AF5F0 r13=0x10F0C000 tid=6
+      r0 : 403AF788 D002CDB0 00FBB4A0 40354208 00000000 00000000 40354120 00000000
+      r8 : 403AF7D4 00000001 00E735D0 403AF788 44000084 10F0C000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 40460010 403541F8 403AF778 403AF5F0 40354120
+      rawstk: 00000000 D002CE50 00000000 403AF5F0 00000000 D002CE50 00000000 00000000 00000000 008B08F4 00000000 00FBB4A0 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 FFFFFFFF 00000000
+      ARG[0x40003450] vtbl=0x00041800 -> method code=0x33073070 toc=0xE9830000 (worker body?)
+      ARG[0x40003E80] vtbl=0x01007FF0 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#20000 tid=6 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#20000 tid=6 nid=0x2A6D9D51] sp=0xD002CDB0: func_008B07F4+0x100 func_008AD00C+0xF8 func_008B93FC+0x30
+[hitch] frame 666: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[GSTACK:hle#20000 tid=8 nid=0x2A6D9D51] sp=0xD003EDB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354238 r4=0x00000000 r5=0x00000000 r28=0x40354228 r29=0x403AF778 r31=0x403541B0 r30=0x403AF5F0 r13=0x10F0E000 tid=8
+      r0 : 403AF788 D003EDB0 00FBB4A0 40354238 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000001 00E735D0 403AF788 00000000 10F0E000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 40354228 403AF778 403AF5F0 403541B0
+      rawstk: 00000000 D003EE50 00000000 00000000 00000000 D003EE50 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00041800 -> method code=0x33073070 toc=0xE9830000 (worker body?)
+      ARG[0x40003E80] vtbl=0x01007FF0 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#20000 tid=8 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#20000 tid=8 nid=0x2A6D9D51] sp=0xD003EDB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[hitch] frame 668: 36.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[GSTACK:hle#20000 tid=7 nid=0x2A6D9D51] sp=0xD0035DB0 cia=0x00FB26F8 lr=0x008BA0E8 r3=0x40354220 r4=0x00000000 r5=0x00000000 r28=0x40354210 r29=0x403AF778 r31=0x40354168 r30=0x403AF5F0 r13=0x10F0D000 tid=7
+      r0 : 403AF788 D0035DB0 00FBB4A0 40354220 00000000 00000000 00000000 00000000
+      r8 : 00000000 00000001 00E735D0 403AF788 00000000 10F0D000 00000000 00000000
+      r16: 00000000 00000000 00000000 403AF814 403AF7D0 00000000 00000000 00000000
+      r24: 403AF7B0 403AF5F0 403AF5F0 00000000 40354210 403AF778 403AF5F0 40354168
+      rawstk: 00000000 D0035E50 00000000 00000000 00000000 D0035E50 00000000 00000000 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00FBB4A0 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000
+      ARG[0x40003450] vtbl=0x00041800 -> method code=0x33073070 toc=0xE9830000 (worker body?)
+      ARG[0x40003E80] vtbl=0x01007FF0 -> method code=0x00000000 toc=0x00000000 (worker body?)
+[GSTACK:hle#20000 tid=7 nid=0x2A6D9D51] chain: func_008AD00C+0xF8 func_008B93FC+0x30
+[GSTACK:hle#20000 tid=7 nid=0x2A6D9D51] sp=0xD0035DB0: func_008AD00C+0xF8 func_008B93FC+0x30
+[hitch] frame 669: 38.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 676: 35.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 677: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 680: 35.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 683: 39.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 685: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 686: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 687: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 691: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 692: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 695: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 697: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 698: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 700: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 704: 39.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 707: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 2=998 3=992 6=993 7=994 8=993 9=989
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28   997.4 ms/s      329 calls   15158.2 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   993.6 ms/s     4355 calls    1140.8 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   993.4 ms/s     4374 calls    1135.6 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   993.2 ms/s     4369 calls    1136.7 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   991.7 ms/s      148 calls   33504.5 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   989.4 ms/s     4362 calls    1134.1 us avg
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in sys_timer_usleep             guest PC 0083B4D0
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      875 calls/s    1135.6 us avg
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      874 calls/s    1136.7 us avg
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      872 calls/s    1134.1 us avg
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      871 calls/s    1140.8 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       66 calls/s   15158.2 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       66 calls/s      12.5 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       30 calls/s   33504.5 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmSetPrepareFlip        site 00828374       30 calls/s       7.0 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228       30 calls/s       2.8 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228       30 calls/s       2.2 us avg
+[hitch] frame 709: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 711: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 714: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 715: 35.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=411 ticks=125 wait=1699ms drain=205ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[flip] hb status=1 tick=716 req=716 direct=0 prepared=1 delivered vb/flip=1506/715 fifo q/r/c=0/0/0 get=0003EF40 put=0003EF88 drained=4003EF40
+[wait] ctrl put/get/ref=0003EF88/0003EF40/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/4003F08C a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 009D0500
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 0004EB00@0003EDD8 00041D6C@0003EDE0 00041D70@0003EDE8 00040064@0003EDF0 00040068@0003EDF8 00040064@0003EE00 0004006C@0003EE08 00041D6C@0003EE10 00041D70@0003EE18 00041800@0003EE20 00040A74@0003EE28 00040A70@0003EE30 00040194@0003EE38 0004018C@0003EE40 000801B4@0003EE48 00040198@0003EE54 00180208@0003EE5C 0004022C@0003EE78 00100280@0003EE80 00040220@0003EE94 000402B8@0003EE9C 00080200@0003EEA4 00041D88@0003EEB0 00080A00@0003EEB8 00080394@0003EEC4 00200A20@0003EED0 00200A20@0003EEF4 000808C0@0003EF18 00041D94@0003EF24 00040100@0003EF2C 00041800@0003EF34 FEAD0201@0003EF3C
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.474 ms, submit 0.225 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.722 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[hitch] frame 719: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (721 so far)
+[hitch] frame 720: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 726: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 727: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 728: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 729: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 730: 36.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 734: 35.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 736: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 737: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 738: 35.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 741: 34.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 742: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 743: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 747: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[frametime] t=25s 29.7 fps, mean 33.7 ms, worst 41.1 ms, 55 of 149 frames over 34 ms
+[hitch] frame 750: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 754: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 758: 40.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 761: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 762: 36.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 764: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 765: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 766: 35.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 768: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 770: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[usercmd] #768 arg=0x00010002 handlers=0x86 qid=1
+[gcm-user] cmd=0x00000000 delivered to handler (#768)
+[hitch] frame 774: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=409 ticks=125 wait=1686ms drain=215ms pres=1ms (2s window; iters<120 means the loop itself is stalled)
+[flip] hb status=0 tick=775 req=775 direct=0 prepared=-1 delivered vb/flip=1632/775 fifo q/r/c=0/0/0 get=00044280 put=000443E8 drained=40044280
+[wait] ctrl put/get/ref=000443E8/00044280/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/400444EC a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000001 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 00150600
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@00044118 00040A74@00044120 00040A70@00044128 00040194@00044130 0004018C@00044138 000801B4@00044140 00040198@0004414C 00180208@00044154 0004022C@00044170 00100280@00044178 00040220@0004418C 000402B8@00044194 00080200@0004419C 00041D88@000441A8 00080A00@000441B0 00080394@000441BC 00200A20@000441C8 00200A20@000441EC 000808C0@00044210 00041D94@0004421C 00040100@00044224 00041800@0004422C FEAD0200@00044234 0004EB00@00044238 00041D6C@00044240 00041D70@00044248 00040064@00044250 00040068@00044258 00040064@00044260 0004006C@00044268 00041D6C@00044270 00041D70@00044278
+[hitch] frame 778: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.483 ms, submit 0.235 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.809 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[hitch] frame 779: 35.3 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (781 so far)
+[hitch] frame 783: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 788: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 789: 36.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 793: 35.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 796: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 797: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flipword] 800 FIFO flip words decoded
+[hitch] frame 802: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 813: 37.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 815: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 817: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 819: 39.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 821: 34.6 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 823: 35.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 824: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 826: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 827: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 828: 34.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 829: 34.8 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 831: 35.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[clock] iters=411 ticks=125 wait=1699ms drain=218ms pres=0ms (2s window; iters<120 means the loop itself is stalled)
+[hitch] frame 837: 39.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[flip] hb status=1 tick=835 req=835 direct=0 prepared=-1 delivered vb/flip=1757/834 fifo q/r/c=0/0/0 get=000496E0 put=000496E0 drained=400496E0
+[wait] ctrl put/get/ref=000496E0/000496E0/00000002 ctx=0F800000 beg/end/cur=40000000/402FEFFC/400497E4 a2o@E70000=00680069 win1AC=00041D94/00040100/00041800/FEAD0200
+[wait] win: 000808C0 05000000 02D00000 00041D94 000000F0 00040100 00000000 00041800 01007FE0 FEAD0200 0004EB00 00000000
+[wait] tail: 00040064 00000FE0 00040068 00000000 00040064 00000FE0 0004006C 000000FF 00041D6C 00000FF0 00041D70 008B0600
+[wait] refq h/t=3/3 pub=3 ref=00000002
+[wait] decoded: 00041800@00049578 00040A74@00049580 00040A70@00049588 00040194@00049590 0004018C@00049598 000801B4@000495A0 00040198@000495AC 00180208@000495B4 0004022C@000495D0 00100280@000495D8 00040220@000495EC 000402B8@000495F4 00080200@000495FC 00041D88@00049608 00080A00@00049610 00080394@0004961C 00200A20@00049628 00200A20@0004964C 000808C0@00049670 00041D94@0004967C 00040100@00049684 00041800@0004968C FEAD0200@00049694 0004EB00@00049698 00041D6C@000496A0 00041D70@000496A8 00040064@000496B0 00040068@000496B8 00040064@000496C0 0004006C@000496C8 00041D6C@000496D0 00041D70@000496D8
+[vk-stats] a frame: 0.0 draws, 1.0 records, 1.0 submits, 0.0 sets written, 0.0 queries, 12.0 calls; encode 0.484 ms, submit 0.234 ms, GPU wait 0.000 ms, encoder wait 0.000 ms, encoder busy 0.000 ms, GPU 2.833 ms (0.000 waited for at fences); kept buffers 0.0, 0 KB; staged 0.0 vertex constant blocks, 0 KB, fragment constants 0 KB, vertices 0 KB; CmdPipelineBarrier 4.0 CmdResetQueryPool 1.0 CmdClearColorImage 2.0 GetSemaphoreCounterValue 4.0 QueueSubmit 1.0
+[rsx engine/vulkan] present SUBOPTIMAL, chain kept (841 so far)
+[hitch] frame 841: 34.9 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 844: 34.0 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 849: 37.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 850: 35.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 853: 37.7 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[waitprof] ---- 5.0 s: time inside syscalls/HLE by thread, call, guest site ----
+[waitprof] per thread (ms/s): 2=1001 3=999 6=994 7=994 8=994 9=994
+[waitprof] tid  2 PendingAsync             sys_timer_usleep             site 00841F28  1000.6 ms/s      330 calls   15160.8 us avg
+[waitprof] tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0   998.1 ms/s      149 calls   33494.9 us avg
+[waitprof] tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0   994.4 ms/s     4404 calls    1128.9 us avg
+[waitprof] tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0   994.0 ms/s     4405 calls    1128.3 us avg
+[waitprof] tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0   994.0 ms/s     4408 calls    1127.5 us avg
+[waitprof] tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0   993.8 ms/s     4400 calls    1129.4 us avg
+[waitprof] parked: tid  2 PendingAsync             in sys_timer_usleep             guest PC 00841F28
+[waitprof] parked: tid  3 FlipPump                 in sys_timer_usleep             guest PC 0083B4D0
+[waitprof] parked: tid  4 _SPU_printf_server       in sys_event_queue_receive      guest PC 0090438C
+[waitprof] parked: tid  5 PoolThread               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] parked: tid  6 fios mediathread 2       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  7 fios mediathread 3       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  8 fios mediathread 4       in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid  9 fios scheduler 1         in sys_lwcond_wait              guest PC 008BA0B0
+[waitprof] parked: tid 10 TrophyInfo               in sys_event_queue_receive      guest PC 008402D0
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      882 calls/s    1127.5 us avg
+[waitprof] calls: tid  8 fios mediathread 4       sys_lwcond_wait              site 008BA0B0      881 calls/s    1128.3 us avg
+[waitprof] calls: tid  6 fios mediathread 2       sys_lwcond_wait              site 008BA0B0      881 calls/s    1128.9 us avg
+[waitprof] calls: tid  9 fios scheduler 1         sys_lwcond_wait              site 008BA0B0      880 calls/s    1129.4 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       66 calls/s   15160.8 us avg
+[waitprof] calls: tid  2 PendingAsync             cellSysutilCheckCallback     site 00841F28       66 calls/s      13.2 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       30 calls/s   33494.9 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmSetPrepareFlip        site 00828374       30 calls/s       7.0 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmAddressToOffset       site 008D8228       30 calls/s       4.1 us avg
+[waitprof] calls: tid  3 FlipPump                 cellGcmGetControlRegister    site 008D8228       30 calls/s       2.3 us avg
+[mem] VmHWM 1073 MB, VmRSS 1073 MB
+[mem] pressure: VmRSS 1073 MB >= 929 MB (device 2788 MB), reaper dropped 0 MB idle, now 1073 MB
+[hitch] frame 861: 34.4 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 863: 34.2 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 864: 35.1 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)
+[hitch] frame 865: 34.5 ms (walker blocked on the GPU 0.0 ms of it; 0 textures uploaded 0 KB in 0.0 ms (0.0 creating them, 0.0 decoding, 0.0 staging), 0 vertex conversions 0 KB (0.0 ms into buffers), 0 pipelines built 0.0 ms, 0 draws 0.0 ms, pipeline states 0.0 ms)

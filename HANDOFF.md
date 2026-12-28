@@ -407,50 +407,35 @@ last=[rsx-census] words=2342912 begin=328182 end=328181 | nullcall=0`.
 Build қızыл болды: 25-қадам `exit 127` (JDK `with:` кілттері shell денесінде
 қалған) — түзетілді + 2 жаңа тест (қайта енгізіп тексерілді), 127 passed.
 
-## ⏳ run 125 — APK-і бар алғашқы census build
+## ✅ run 125 — APK орнатылды, алғашқы құрылғы census-і келді: `begin=0` (D66)
 
-Run 124 **APK бермеді**: 23-қадам (`D62 A/B`, `if: always()`) `exit 1` → 26-33 skip
-(ERROR #56; түзетілді: дәлел қадамдарына `set +e` + `test_always_steps_cannot_end_the_job`,
-128 pytest). Host census қайтланды: `begin=313806 end=313805`,
-`gate attempt=2 rc=0 windows=117 GATE PASS` (attempt 1 тар — 3 окно; 5-attempt цикл
-дәлелденді). `reserv=0` — host D48 резервіне кірмейді, яғни D62 A/B host-те
-`ab_reserve=none` беруі заңды (резерв — құрылғы құбылысы).
+Жарияланған: `contrast-beta-8c99a26b31` → `app-release.apk` (244 824 236 B),
+https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-8c99a26b31/app-release.apk
+Пайдаланушы оны TECNO KL4-ге орнатты және `[build] libmain.so from commit 8c99a26`
+деген log жіберді (`docs/run-logs/last_run_err_head-4.txt`).
 
-**Әзірге жалғыз орнатылатын APK:** `contrast-beta-2319218641`
-`https://github.com/viphomebase64E/Poudvsksbsbsjs/releases/download/contrast-beta-2319218641/app-release.apk`
-(244 818 420 B) — D57 census-і **жоқ** build (қара экранда не жіберілетінін ол көрсетпейді).
+Не шықты (толығырақ DECISIONS.md D66):
+- **`[rsx-census] words=4096 begin=0 end=0`** — құрылғыда title SET_BEGIN_END-ті
+  бір рет те жібермеді; host сол ағашта `begin=246108`. Демек қара экран — encode
+  жағындағы жоғалту емес; **D64 ship-телмейді**.
+- 10 guest thread, **RenderingThread жоқ**; `tid 1 main` parked емес —
+  `sys_timer_usleep site 008D8280 274/s @141 µs` busy-poll (дәл сол site err-12-де де
+  бар, яғни regression емес).
+- `device_fps --gate-memory --gate-draws` cadence-ті дұрыс дейді (`median=29.7`,
+  `frames=748`), FAIL тек coverage (25 s < 40 s) — D61 бойынша harness артефактісі.
+- `tools/device_fps.py` енді census + `[waitprof]` spin оқиды (кім үндемейді + не
+  күтіп тұр) — 129 pytest.
 
-
-
-Келесі қадам (D60) `DECISIONS.md`-де жазылған: `PPU_WWATCH=0x010E5180` +
-`PPU_WVAL=1` — ойын не күтіп тұрған event-flag-ке кім жазатынын (немесе ешкім жазбайтынын)
-көрсетеді; ал `queue 5 FULL` иесін анықтаймыз.
-
-
-`D57_CENSUS_FILE_OVERLAYS` `libs/video/rsx_dispatch.c`-ке
-`[rsx-census] words=/begin=/end=` санағын қосады (чейн таза деректе қайта
-ойнатылды: D55-тің `c8a8d97e` күйі бұзылған жоқ; `pytest` → **120 passed**).
-Run 116 релиз шығарса, **соны** орнатыңыз — D55+D56 + осы санақ. Ол мына сұраққа
-жауап береді: ойын `SET_BEGIN_END` жіберді ме, әлде жібермеді ме (оқу ережесі —
-`docs/black-screen.md` кестесі).
-
-Boot гейті (D55d болмаса бұл build болмас еді): attempt1 = 6 терезе FAIL,
-attempt2 = 2 FAIL, attempt3 = 2 FAIL, **attempt4 = 117 терезе → GATE PASS**.
-Ескі 3 әрекеттік loop мұны run 51975386293-та қайталап қалдырған еді (2,2,2 → APK
-жоқ). 31-қадам (релиз) биыл сәтті өтті — яғни read-only 403 мәселесі жойылған;
-D56b бәрібір бар: қайта болса, build қызыл болмай, artifact-ты атайды.
-
-**Келесі логта не өлшенеді** (мағынасы бар бір ғана сан — геометрия):
+**Келесі сұраныс (қайта құрастыру СІЗБЕЙДІ — сол APK жеткілікті):** `files/contrast.ini`
+(қазір ішінде `PS3_VERBOSE=1` ғана) екі жол қосу:
 
 ```
-python3 tools/device_fps.py <err> <out> --gate-memory --gate-draws
+PS3_POLLTOP=5
+PS3_WAIT_OBJ=8D82B8
 ```
 
-1. `device_fps drawing vk_frames=N max_draws=X frames_with_geometry=K` — **K>0**
-   болса экранда сурет бар (D55-тің жалғыз шешуші дәлелі). K=0 болса — ойын
-   render-ге жетпей тұр (SPURS/wait осі), келесі нысана сол;
-2. `[fifo] orphan … rewinding` жолдары маркер басына ≤1–2, ал `io` мәні
-   қайталамауы керек (құлыпталудың тікелей белгісі);
-3. D52 осі: `reaped N MB`, `[mem] pressure:`, `[filecheck] done`, `lifetime` > 65 с;
-4. `[pad] touch -> port 0: … (N polls, M with input)` — сенсор жолының тірлігі
-   (жол жоқ = hook өлі; `M` өспесе = UI хабарлама жіберген жоқ).
+көзі: `apply_ini` (android_main.cpp:459) кез келген KEY=VALUE-ді env етеді, ал
+`sys_timer.c`-де осы екі кілт бар. Күтілетін жолдар: `--- usleep poll sites ---`
+(lr+tid гистограммасы) және `[wait-obj] lr=0x008D82B8 … r28=…[4 сөз] …` — sol
+log «main thread нені күтіп тұр» деген сұрақты жабады.
+

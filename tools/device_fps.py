@@ -66,6 +66,25 @@ PRESSURE_RE = re.compile(r"\[mem\] pressure:")
 # that, this can:
 #   [vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, ... CmdClearColorImage 2.0
 DRAWS_RE = re.compile(r"\[vk-stats\].*?([0-9]+(?:\.[0-9]+)?) draws")
+
+# D66: "0.0 draws" says the GPU never saw geometry, not WHO withheld it.  D57's census
+# counts the one RSX method that can make a draw, so the same log now separates the two
+# worlds, and [waitprof] says what the title's own threads are doing meanwhile:
+#   [rsx-census] words=2240512 begin=313806 end=313805 nullcall=0
+#   [rsx-census] first SET_BEGIN_END(0x8) at word 39
+#   [waitprof] calls: tid  1 main  sys_timer_usleep  site 008D8280  274 calls/s  141.3 us
+# (device run-125 build: words=4096 begin=0, and the main thread busy-polls -- the title
+# never submits, so a fix in the encode path could not have helped.  docs/black-screen.md)
+CENSUS_RE = re.compile(r"\[rsx-census\] words=(\d+) begin=(\d+) end=(\d+)")
+CENSUS_FIRST_RE = re.compile(r"\[rsx-census\] first SET_BEGIN_END\(0x[0-9A-F]+\) at word (\d+)")
+CALLS_RE = re.compile(
+    r"\[waitprof\] calls: tid\s+(\d+)\s+(.+?)\s+(\S+)\s+site ([0-9A-F]+)\s+(\d+) calls/s\s+([0-9.]+) us")
+# A vsync-locked frame pump polls on purpose (FlipPump sleeps 33 ms per frame), and a
+# title parks in a wait syscall; both are healthy.  What is not healthy is a thread that
+# keeps re-entering the same short call thousands of times a second -- that is the shape
+# of a guest loop waiting for an answer that never arrives.
+SPIN_SHORT_US = 200.0
+SPIN_RATE = 100.0
 FILECHECK_RE = re.compile(
     r"\[filecheck\] (\w+): (\d+)/(\d+) files, (\d+) MB hashed, (\d+) s \(VmRSS (-?\d+) MB\)")
 WINDOW_T_RE = re.compile(r"\[frametime\]\s+t=(\d+)s")
@@ -119,8 +138,54 @@ def analyze(paths: list[Path]) -> dict:
         "vk_frames": len(draws),
         "draws_max": max(draws) if draws else None,
         "draws_nonzero": sum(1 for d in draws if d > 0),
+        **rsx_census(lines),
+        **busy_polls(lines),
         **memory(lines),
     }
+
+
+def rsx_census(lines: list[str]) -> dict:
+    """D57's numbers from the last [rsx-census] line, if the build prints one."""
+    last = None
+    for line in lines:
+        if (m := CENSUS_RE.search(line)):
+            last = m
+    return {
+        "census": bool(last),
+        "census_words": int(last.group(1)) if last else None,
+        "census_begin": int(last.group(2)) if last else None,
+        "census_end": int(last.group(3)) if last else None,
+        "census_first_begin_word": next(
+            (int(m.group(1)) for line in lines if (m := CENSUS_FIRST_RE.search(line))), None),
+    }
+
+
+def busy_polls(lines: list[str]) -> dict:
+    """Guest threads that re-enter one short call at spin rate (D66).
+
+    The last report per (tid, site) wins: [waitprof] prints about once per second, so
+    this describes the state the run ended in, not a boot-time spike.
+    """
+    seen: dict[tuple[str, str], tuple[str, str, float, float]] = {}
+    for line in lines:
+        if (m := CALLS_RE.search(line)):
+            tid, name, call, site, rate, avg = [g.strip() for g in m.groups()]
+            seen[(tid, site)] = (name, call, float(rate), float(avg))
+    spins = [(tid, info[0], info[1], site, info[2], info[3])
+             for (tid, site), info in seen.items()
+             if info[2] >= SPIN_RATE and info[3] < SPIN_SHORT_US]
+    return {
+        "waitprof": bool(seen),
+        "poll_sites": len(seen),
+        "spins": sorted(spins, key=lambda s: -s[4])[:4],
+        "spinning_tids": sorted({s[0] for s in spins}),
+    }
+
+
+def spin_text(report: dict) -> str:
+    return "; ".join(
+        f"tid {tid} {name} {call} site 0x{site} {rate:g}/s {avg:g} us"
+        for tid, name, call, site, rate, avg in report.get("spins", []))
 
 
 def memory(lines: list[str]) -> dict:
@@ -209,6 +274,24 @@ def drawing_problems(report: dict, need_windows: int = 10) -> list[str]:
             "rasterised, so the screen stays black however high the fps (D55); the "
             "FIFO orphan-recovery pin in gcm_fea_orphan_check() is one measured cause, "
             "see docs/black-screen.md")
+    # D66: name the side that is silent.  begin=0 means the title never submitted the
+    # method that draws, so the encode path cannot be at fault; a spinning thread says
+    # what the title is doing instead of submitting.
+    if frames >= 3 and not report.get("draws_nonzero") and report.get("census"):
+        begin, words = report.get("census_begin"), report.get("census_words")
+        if not begin:
+            problems.append(
+                f"[rsx-census] says begin=0 of {words} FIFO words -- the title never "
+                "submitted SET_BEGIN_END, so the geometry is missing on the guest side "
+                "and no change to the Vulkan encode path can add it (D66)")
+        else:
+            problems.append(
+                f"[rsx-census] says begin={begin} submitted and end={report.get('census_end')} "
+                f"closed, yet 0 frames drew -- the engine drops what the title submits (D64)")
+    if report.get("spins"):
+        problems.append("busy-polling guest thread(s): " + spin_text(report)
+                        + " -- a guest loop waiting for something the host never answers; "
+                        "that, not the draw path, is where the boot stops (D66)")
     return problems
 
 
@@ -313,6 +396,13 @@ def main() -> int:
         print(f"device_fps drawing vk_frames={report['vk_frames']} "
               f"max_draws={fmt_d(report['draws_max'])} "
               f"frames_with_geometry={report['draws_nonzero']}")
+        if report.get("census"):
+            print(f"device_fps census words={report['census_words']} "
+                  f"begin={report['census_begin']} end={report['census_end']} "
+                  f"first_begin_word={fmt_d(report['census_first_begin_word'])}")
+        if report.get("waitprof"):
+            print(f"device_fps waitprof sites={report['poll_sites']} "
+                  f"spinning={'none' if not report['spins'] else spin_text(report)}")
         print(f"device_fps edat rifkey_loaded={report['rif_key_loaded']} "
               f"drm_checks={report['drm_checks']} decrypted={report['edat_ok']} "
               f"refused={report['edat_refused']}")

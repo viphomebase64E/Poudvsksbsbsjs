@@ -355,3 +355,36 @@ shell денесінде қалып қойған (`distribution: temurin` → co
    бола ма (D62 ережесі: `ab_threads > base_threads` → D48 «әрқашан бер» ережесін
    шектеу керек).
 
+## D66: құрылғы census-і `begin=0` — қара экранда үнсіз қалған жақ табылды
+
+Бірінші рет құрылғы `tools/guest_threads.py` + D57 census-ін көрсетті
+(`docs/run-logs/last_run_err_head-4.txt`, build `8c99a26`):
+
+```
+[rsx-census] words=4096 begin=0 end=0
+[waitprof] calls: tid  1 main  sys_timer_usleep  site 008D8280  274 calls/s  141.3 us avg
+[WAIT] t=…us timer_usleep(30 us) lr=0x008D82B8 cia=0x00000000      (×56)
+[flip] hb status=1 tick=298 req=298 … delivered vb/flip=626/297 fifo q/r/c=0/0/0
+[hitch] frame 865: 34.5 ms (walker blocked on the GPU 0.0 ms … 0 textures … 0 vertex conversions)
+```
+
+Салыстыру (сол ағаш, Linux host): `begin=246108` / `313806` / `328182` және
+`first SET_BEGIN_END(0x8) at word 39`. Host↔device айырмасы енді бүкіл ойын:
+title render thread-ін жасамайды (10 thread, RenderingThread жоқ) және бір
+метод та жібермейді — `0.0 draws`-ты encode жағынан түсіндіру мүмкін емес.
+
+Не істелді:
+* `tools/device_fps.py` census + waitprof оқиды; `begin=0` болса — «guest үнсіз»,
+  `begin>0` болса — «engine тастайды» (D64-ке жол). Spin сүзгісі: `>=100/s` және
+  `<200 µs` орташа ұйқы — vsync pumping (FlipPump 30/s @33 ms) мен PendingAsync
+  (66/s @15 ms) дұрыс, ал `main`-ның 30 µs-тық poll-і — жоқ.
+* D64 (`rsx_vulkan_encode.inc` санағыштары) ship-телмейді: құрылғыда жоғалтылатын
+  draw жоқ.
+* Фиксация: `main`-ның `site 008D8280` poll-і err-12 build-інде де бар (645/s) —
+  бұл regression емес, title ешқашан RenderingThread-ке жеткен жоқ.
+
+Ашық сұрақ және оны жабатын құрал (CI күту керек емес — `apply_ini` кез келген
+кілтті env етеді): `iceage3.ini`/`contrast.ini`-ге `PS3_POLLTOP=5` және
+`PS3_WAIT_OBJ=8D82B8` қосу → `[wait-obj] lr=0x008D82B8 r28=…[..] r29=…[..]
+*(r30+0x50)=… -> … (r29 target=…)` — poll етілетін объект, яғни кім release
+етпейді.

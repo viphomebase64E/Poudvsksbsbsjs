@@ -1521,3 +1521,60 @@ cut` жолдары сәйкес келмесе rc=1 қайтарады, ал Ac
 `test_always_steps_cannot_end_the_job` (ақауды қайта енгізсек тест дәл сол үш жолды
 атайды). 128 passed.
 
+
+## D66: run-125 APK-нің алғашқы құрылғы census-і — `begin=0`: title hiç primitive жібермейді, main thread libgem ішінде poll-деуде
+
+Құрылғы алғаш рет D57 census-ін көтерген build-тен log келді:
+`docs/run-logs/last_run_err_head-4.txt` == `last_run_err_tail-4.txt` (157 770 B, md5
+`23d2bbb8…` — log толық, head/tail бір нәрсе), `[build] libmain.so from commit 8c99a26`,
+`docs/run-logs/device.txt` (TECNO KL4, 2788 MB) және `docs/run-logs/iceage3-3.ini`
+(ішінде бір ғана кілт: `PS3_VERBOSE=1`).
+
+Факттар (бұрынғы болжамдардың бәрі осымен сыналады):
+
+| өлшем | құрылғы (8c99a26) | Linux host, сол ағаш |
+|---|---|---|
+| `[rsx-census]` | `words=4096 begin=0 end=0` | `words=1757184 begin=246108 end=246108` (run 125), `313806` (124), `328182` (123) |
+| `first SET_BEGIN_END` | **жоқ** (`grep BEGIN_END` = 0) | word 39 |
+| guest thread | 10, **RenderingThread жоқ** | host census-те RenderingThread бар |
+| `[vk-stats]` | 14 кадр, `max_draws=0` | — |
+| cadence | `windows=5 median=29.7 frames=748` (дұрыс) | `windows=115 median=3.10` |
+| `[mem]` | `hwm=766->1073`, `reservation=1` | `reserv=0` |
+
+Яғни:
+
+1. **Скриннің қара болуы — encode жағындағы жоғалту емес.** Құрылғыда SET_BEGIN_END
+   бір рет те жіберілмеген, сондықтан D64-тің draw-drop санағыштарын қосу ешнәрсе
+   айтпайды (олар `begin>0` болғанда ғана керек) — D64 ship-телмейді.
+2. **D62/D63 болжамдары бұл жолда ашық қалды**: host-те резерв терезесіне кіруші жоқ
+   (`reserveAB … ab_reserve=none`, `reserv=0`), ал census host-те де, құрылғыда да
+   қайталанды — айырма енді тек host↔device.
+3. **Title өлі емес, бір loop-та тұр.** `tools/guest_threads.py` + `[waitprof]`:
+   `tid 1 main  sys_timer_usleep  site 008D8280  274 calls/s  141.3 us avg` — parked
+   емес, 30 мкс-тық ұйқымен busy-poll (`[WAIT] timer_usleep(30 us) lr=0x008D82B8`,
+   56 рет). Қалған 9 thread дұрыс parked (FlipPump 30/s @33494 µs — vsync pumping).
+4. **Бұл stall жаңа build-ке тәуелді емес**: дәл сол `site 008D8280` ескі
+   `last_run_err-12.txt`-те де бар (`645 calls/s 131.7 us`). Демек ешбір regression-ды
+   біз кіргізген жоқпыз — title осы нүктеде бұрыннан тұр, жайы оны ешқашан
+   RenderingThread-ке жеткізбеген.
+5. Site мекенжайлары бір libgem аймағында: `0x008D8228` (`cellGcmAddressToOffset`,
+   FlipPump), `0x008D8280`, `0x008D82B8` — poll GCM-нің ішінде, яғни күтіп тұрған нәрсе
+   — FIFO/control block прогрессі (`fifo q/r/c=0/0/0`, `[flip] hb … req=298` — flip-тер
+   жеткізіледі, ал методтар тұтынбайды).
+
+**Жаңа ереже (кодта):** `tools/device_fps.py` енді census-ті де, `[waitprof]`
+spin-дерін де оқиды және қара экранды **кім үндемейтініне** қарай бөледі:
+`begin=0` → «guest жібермеді (encode жағын түзету мүмкін емес)», `begin>0` +
+`0.0 draws` → «engine жіберілгенді тастайды (D64)». Spin сүзгісі: бір site-та
+`>=100 calls/s` әрі орташа ұйқысы `<200 µs` — 30 мс-тық vsync ұйқысы мен 15 мс-тық
+PendingAsync healthy саналады. Тесттер:
+`test_device_fps_blames_the_guest_when_the_census_is_silent`,
+`test_device_fps_blames_the_engine_when_the_title_submitted` (129 pytest).
+
+**Келесі қадам — CI емес, ini.** `android/android_main.cpp:459` кез келген
+`KEY=VALUE` жолын env етеді, ал runtime-да stall-ды аттайтын екі кілт бұрыннан бар
+(`sys_timer.c`): `PS3_POLLTOP=<секунд>` — usleep poll site-тарын гистограммамен
+басады (`lr` + `tid`), `PS3_WAIT_OBJ=<lr-hex>` — сол lr-дан келген poll-де r28/r29/r30/
+r31/r3 тіркелгілерін және олардың нүктесіндегі 4 сөзді (+ `*(r30+0x50)`) басады, яғни
+**не күтіп тұрғанын** атайды. Оларды қосқан log бізге қажетті сұрақты жабады:
+қай объект ешқашан release болмайды.

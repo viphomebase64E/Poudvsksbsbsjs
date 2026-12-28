@@ -1,0 +1,6 @@
+model=TECNO KL4
+android=14
+sdk=34
+hardware=ums9230_KL4_go
+cores=8
+memTotalMB=2788

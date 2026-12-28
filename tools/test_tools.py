@@ -3158,7 +3158,12 @@ def test_device_fps_judges_cadence_by_coverage_not_window_count(tmp_path):
     cadence = verdict(report, 10, 30.0)
     assert [p for p in cadence if "fps" in p or "window" in p] == [], cadence
     gated = verdict(report, 10, 30.0, gate_draws=True)
-    assert len(gated) == 1 and "0.0 draws" in gated[0], gated
+    # D66 added the *why* next to the *what*: this device log carries the same
+    # main-thread poll (site 008D8280, 645/s) that the run-125 build repeats, so the
+    # complaint list is now the symptom plus its owner. Cadence must still be silent.
+    assert len(gated) == 2, gated
+    assert any("0.0 draws" in x for x in gated), gated
+    assert any("busy-polling guest thread" in x and "tid 1 main" in x for x in gated), gated
 
     # 2. a genuine stall is still a stall: short capture, low rate
     short = ["[frametime] t=%ds 25.0 fps, mean 40.0 ms, worst 60.0 ms, 0 of 125 frames over 34 ms"
@@ -3358,3 +3363,52 @@ def test_always_steps_cannot_end_the_job(tmp_path):
                 if "|| true" not in text and "|| rc" not in text and "|| frc" not in text:
                     fragile.append((step.get("name"), text[:78]))
     assert not fragile, f"`if: always()` steps that can still abort: {fragile[:4]}"
+
+
+# D66: the first device log from the run-125 build said "0.0 draws" AND begin=0, which
+# means the title never submitted a primitive -- a rule that only reads [vk-stats] leaves
+# that as a black box, and the old wording ("nothing was rasterised") invited a fix in the
+# Vulkan encode path that could not have worked. The census and [waitprof] now say who is
+# silent and what the title is doing instead:
+#   [waitprof] calls: tid  1 main  sys_timer_usleep site 008D8280  274 calls/s  141.3 us
+# while FlipPump (30/s at 33 ms) and the fios workers (881/s at 1.1 ms) are healthy.
+D66_LOG = """\
+[frametime] t=10s 29.7 fps (mean 33.7 ms) of 297 frames over 10000 ms
+[frametime] t=20s 29.7 fps (mean 33.7 ms) of 297 frames over 10000 ms
+[rsx-census] words=4096 begin=0 end=0
+[vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, 2.0 CmdClearColorImage
+[vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, 2.0 CmdClearColorImage
+[vk-stats] a frame: 0.0 draws, 0.9 records, 1.0 submits, 2.0 CmdClearColorImage
+[waitprof] calls: tid  1 main                     sys_timer_usleep             site 008D8280      274 calls/s     141.3 us avg
+[waitprof] calls: tid  3 FlipPump                 sys_timer_usleep             site 0083B4D0       30 calls/s   33494.9 us avg
+[waitprof] calls: tid  2 PendingAsync             sys_timer_usleep             site 00841F28       66 calls/s   15160.8 us avg
+[waitprof] calls: tid  7 fios mediathread 3       sys_lwcond_wait              site 008BA0B0      881 calls/s    1127.5 us avg
+"""
+
+
+def _d66_problems(tmp_path, text):
+    repo = Path(__file__).resolve().parents[1]
+    log = tmp_path / "device.txt"
+    log.write_text(text, encoding="utf-8")
+    r = subprocess.run(
+        [sys.executable, str(repo / "tools" / "device_fps.py"), str(log),
+         "--windows", "2", "--gate-draws"],
+        capture_output=True, text=True, check=False)
+    return r.stdout + r.stderr
+
+
+def test_device_fps_blames_the_guest_when_the_census_is_silent(tmp_path):
+    out = _d66_problems(tmp_path, D66_LOG)
+    assert "census words=4096 begin=0 end=0" in out
+    assert "never submitted SET_BEGIN_END" in out        # not the encode path
+    assert "tid 1 main sys_timer_usleep site 0x008D8280" in out   # the spin it found
+    assert "FlipPump" not in out and "PendingAsync" not in out    # long sleeps, not a spin
+    assert "fios mediathread 3" not in out                # 881/s but 1.1 ms each: parked
+    assert "FAIL" in out
+
+
+def test_device_fps_blames_the_engine_when_the_title_submitted(tmp_path):
+    out = _d66_problems(tmp_path, D66_LOG.replace("words=4096 begin=0 end=0",
+                                                  "words=2240512 begin=313806 end=313805"))
+    assert "never submitted SET_BEGIN_END" not in out
+    assert "the engine drops what the title submits" in out
