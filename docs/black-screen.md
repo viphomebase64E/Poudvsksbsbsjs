@@ -407,3 +407,8 @@ title render thread-ін жасамайды (10 thread, RenderingThread жоқ) 
 (D67 overlay) — `in` өссе де `drops` өссе — осы қабат; `in` 4096-да тоқтаса — walker.
 
 `begin=0` енді «title үнсіз» дегенді **білдірмейді**: census dispatch-ті санайды.
+
+Қосалқан белгі (сол log): `[null-read] guest read32 from 0x00000000 (NULL+0x0)
+by guest-fn=0x00017234` ×4 — title өз ішінде NULL оқиды, яғни оның бір init тармағы
+қате белгімен бұрылуы мүмкін. `[ld-ingress]` `ready=1` көрсетсе, келесі қадам — осы
+0x00017234 аймағын disasm-тау (CI-де EBOOT қолжетімді).
