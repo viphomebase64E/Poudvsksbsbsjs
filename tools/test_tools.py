@@ -3463,3 +3463,121 @@ def test_pkg_download_retries_and_annotates_its_reason(tmp_path):
     assert "pkg-download.log" in b, "the tool's own stderr has to reach the logs artifact"
     assert "::error::PKG" in b and "tail -c" in b, "the reason must be in an annotation"
     assert "::warning::pkg download attempt=" in b, "each attempt is counted where it is readable"
+
+
+# D68: "тек сенімді тәсілдер" -- every published APK has to say what went into it, and a
+# returned device log has to be attributable to that build. This is not ceremony: a log
+# without [rsx-census] once read as "the RSX was silent" when it meant "this build has no
+# census", and run 52289475684 died mid-download while the manifest-carrying steps still
+# assumed a verified image.
+def _manifest(tmp_path, *extra):
+    repo = Path(__file__).resolve().parents[1]
+    apk = tmp_path / "app-release.apk"
+    apk.write_bytes(b"PK\x03\x04not-a-real-apk")
+    out = tmp_path / "build-manifest.json"
+    r = subprocess.run(
+        [sys.executable, str(repo / "tools" / "build_manifest.py"), "write",
+         "--out", str(out), "--root", str(repo), "--apk", str(apk),
+         "--env", "GITHUB_SHA=cafe1234deadbeef", "--env", "RUNTIME_SDK_REF=7c346c0a",
+         "--env", "PS3RECOMP_REF=e85647a3", *extra],
+        capture_output=True, text=True, check=False)
+    return r, out
+
+
+def test_build_manifest_records_pins_probes_and_the_expected_image(tmp_path):
+    r, out = _manifest(tmp_path)
+    assert r.returncode == 0, r.stderr
+    m = json.loads(out.read_text())
+    assert m["schema"] == "contrast-build-manifest/1"
+    assert m["repo"]["commit"].startswith("cafe1234")
+    assert m["pins"]["runtime_sdk_fork"] == "7c346c0a", "the runtime pin must be recorded"
+    assert m["pins"]["ps3recomp_toolkit"] == "e85647a3"
+    # the diagnostics a log will be judged by, asserted against THIS tree
+    assert m["probes"]["rsx_census"] and m["probes"]["ld_ingress"] and m["probes"]["waitprof"]
+    assert m["probes"]["guest_threads"] and m["probes"]["device_fps"]
+    # what the launcher sets for itself, so a device log maps to settings
+    assert m["runtime_defaults"]["PS3_POLLTOP"] == "6", m["runtime_defaults"]
+    assert m["runtime_defaults"]["GCM_PUMP_DBG"] == "1"
+    assert m["game"]["title_id"] == "NPUB31364"
+    assert m["game"]["expected_size"] == 899578848
+    assert m["game"]["integrity"] == "not-measured"       # no --pkg given
+    assert m["artifacts"]["apk"]["size"] == 18
+
+
+def test_build_manifest_fails_closed_on_an_unverified_pkg(tmp_path):
+    fake = tmp_path / "contrast.pkg"
+    fake.write_bytes(b"x" * 4096)
+    r, out = _manifest(tmp_path, "--pkg", str(fake), "--require-pkg")
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert "MISMATCH" in r.stderr
+    m = json.loads(out.read_text())
+    assert m["game"]["integrity"] == "MISMATCH"
+    assert m["artifacts"]["pkg"]["size"] == 4096
+
+
+def test_build_manifest_attributes_a_device_log(tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    tool = str(repo / "tools" / "build_manifest.py")
+    log = tmp_path / "last_run_err.txt"
+    log.write_text("[build] libmain.so from commit cafe12\n[rsx-census] words=4096 begin=0\n"
+                   "[waitprof] calls: tid  1 main sys_timer_usleep site 008D8280 x\n"
+                   "[ld-ingress] in=16384 drops=12288 ready=0 last=0x1808/0x3\n", encoding="utf-8")
+    _, out = _manifest(tmp_path)
+    ok = subprocess.run([sys.executable, tool, "verify-log", "--manifest", str(out),
+                         "--log", str(log)], capture_output=True, text=True)
+    assert ok.returncode == 0, ok.stdout + ok.stderr
+
+    # a log from ANOTHER build: named as such, and the missing-probe complaint is
+    # suppressed, because the mismatch alone explains it (the run-125 log has no
+    # [ld-ingress] for exactly this reason)
+    other = tmp_path / "old.txt"
+    other.write_text("[build] libmain.so from commit 8c99a26\n[rsx-census] words=4096\n",
+                     encoding="utf-8")
+    bad = subprocess.run([sys.executable, tool, "verify-log", "--manifest", str(out),
+                          "--log", str(other)], capture_output=True, text=True)
+    assert bad.returncode == 1 and "different builds" in bad.stderr, bad.stderr
+    assert "[ld-ingress]" not in bad.stderr
+
+    # a log with no build stamp cannot be attributed at all
+    blank = tmp_path / "blank.txt"
+    blank.write_text("[hitch] frame 1: 34 ms\n", encoding="utf-8")
+    n = subprocess.run([sys.executable, tool, "verify-log", "--manifest", str(out),
+                        "--log", str(blank)], capture_output=True, text=True)
+    assert n.returncode == 1 and "cannot be attributed" in n.stderr
+
+
+def test_evidence_notices_report_values_instead_of_blanks(tmp_path):
+    r"""ERROR #59: a `\"` around a pattern with no quote characters empties a notice.
+
+    Run 52299237552 printed `drawprobe beginmax=`, `waitsites lrs=`, `probeB ... ref=` and
+    `jobdump|bt=` -- all empty. Inside `echo "x=$(grep -o \"pat\" f)"` bash does not treat
+    `\"` as quoting: it puts literal quote characters around the FILENAME, so grep opens a
+    path that does not exist, the substitution still exits 0 through `|| true`, and the
+    field reads like a measurement of zero. Plain quotes inside `$( ... )` need no escaping.
+
+    A backslash-quote IS legitimate where the pattern itself must contain quotes (the
+    `reg=` greps for `"status": "registered`), which is why this is tested behaviourally
+    against a committed device log instead of by banning the sequence.
+    """
+    repo = Path(__file__).resolve().parents[1]
+    wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text(encoding="utf-8")
+    fixture = repo / "docs" / "run-logs" / "last_run_err_head-4.txt"
+    prelude = (f'BOOTLOG="{fixture}"; ATT=1; C1=x; C2=y; RUN_DIR="{repo}"; '
+               "SAN() { cat; }\n")
+    wanted = {
+        "waitsites attempt=": ["read=991", "waitlines=60", "dev8D82B8=56"],
+        "drawprobe beginmax=": ["beginmax=0", "census=1"],
+        "guestboot attempt=": ["lines=991", "frames="],
+    }
+    seen = set()
+    for line in wf.splitlines():
+        for tag, need in wanted.items():
+            if tag in line and line.strip().startswith('echo "::notice::'):
+                r = subprocess.run(["bash", "-c", prelude + line.strip()],
+                                   capture_output=True, text=True, cwd=str(repo))
+                out = r.stdout + r.stderr
+                assert r.returncode == 0, (tag, r.stderr[:200])
+                for want in need:
+                    assert want in out, f"{tag!r} did not report {want!r}: {out[:300]}"
+                seen.add(tag)
+    assert seen == set(wanted), f"notice lines disappeared: {set(wanted) - seen}"

@@ -737,7 +737,7 @@ jobs:
             # same lr as err-12) and never builds a frame; the host boot of the same EBOOT
             # reaches begin=246108. sys_timer.c already logs the first 60 usleeps, so the
             # lr histogram needs no new boot and no timing-perturbing env.
-            echo "::notice::waitsites attempt=$ATT lrs=$(grep -o 'lr=0x[0-9A-F]*' <(grep 'WAIT.*timer_usleep' \"$BOOTLOG\" 2>/dev/null) 2>/dev/null | sort | uniq -c | sort -rn | head -4 | tr -s ' \n' ' ~' | cut -c1-460 || true) dev8D82B8=$(grep -c 'lr=0x008D82B8' \"$BOOTLOG\" 2>/dev/null || true)"
+            echo "::notice::waitsites attempt=$ATT read=$(wc -l < "$BOOTLOG" 2>/dev/null || echo -1) waitlines=$(grep -c "\[WAIT\]" "$BOOTLOG" 2>/dev/null || echo -1) usleeplr=$(grep -o "timer_usleep.*lr=0x[0-9A-F]*" "$BOOTLOG" 2>/dev/null | grep -o "lr=0x[0-9A-F]*" | sort | uniq -c | sort -rn | head -3 | tr -s " \n" " ~" | cut -c1-300 || true) dev8D82B8=$(grep -c "lr=0x008D82B8" "$BOOTLOG" 2>/dev/null || echo -1)"
             # D58: the [rsx-census] reading of this boot lives in the "D46 diag"
             # step, which is if: always() -- a refused or crashed boot still prints it,
             # and this step's body must stay under GitHub's 21000-char run: cap.
@@ -882,7 +882,7 @@ jobs:
           # beginmax>0 with vk draws=0 -> it submitted and the engine dropped it.
           C1=$(grep -m 1 "rsx-census] first" "$BOOTLOG" 2>/dev/null | SAN || true)
           C2=$(grep "rsx-census] words=" "$BOOTLOG" 2>/dev/null | tail -1 | SAN || true)
-          echo "::notice::drawprobe beginmax=$(grep -o \"begin=[0-9]*\" "$BOOTLOG" 2>/dev/null | cut -d= -f2 | sort -n | tail -1 || true) census=$(grep -c rsx-census "$BOOTLOG" 2>/dev/null || true) first=$C1 last=$C2 vk=$(grep vk-stats "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-150 | SAN || true) nullcall=$(grep -c null-call "$BOOTLOG" 2>/dev/null || true) bctrnull=$(grep -c \"bctr to NULL\" "$BOOTLOG" 2>/dev/null || true) pump=$(grep gcm-pump "$BOOTLOG" 2>/dev/null | tail -1 | SAN || true)"
+          echo "::notice::drawprobe beginmax=$(grep -o "begin=[0-9]*" "$BOOTLOG" 2>/dev/null | cut -d= -f2 | sort -n | tail -1 || true) census=$(grep -c rsx-census "$BOOTLOG" 2>/dev/null || true) first=$C1 last=$C2 vk=$(grep vk-stats "$BOOTLOG" 2>/dev/null | tail -1 | cut -c1-150 | SAN || true) nullcall=$(grep -c null-call "$BOOTLOG" 2>/dev/null || true) bctrnull=$(grep -c "bctr to NULL" "$BOOTLOG" 2>/dev/null || true) pump=$(grep gcm-pump "$BOOTLOG" 2>/dev/null | tail -1 | SAN || true)"
           STAGE=boot-verdict
           # Marker census across the WHOLE log -- the head/tail windows cannot
           # show where the boot went between them.
@@ -1065,6 +1065,45 @@ jobs:
             exit "$rc"
           fi
 
+      - name: "D68: провенанс-манифест APK"
+        env:
+          FILE_MODE: ${{ inputs.file_mode }}
+        run: |
+          set +e
+          # D68: an APK that cannot say what it contains is not a deliverable, it is a
+          # guess. Three failures this session made the case: a log without [rsx-census]
+          # read as "the RSX was silent" (the census simply was not in that build), the
+          # run-126 download died in one second with no reason left behind, and the PKG
+          # arrives over plain HTTP. So the build records its own provenance -- pinned
+          # refs, the measured PKG size/MD5 against config/contrast.json (fail-closed in
+          # эталон mode), EBOOT/libmain/APK sha256, the launcher's env defaults and which
+          # diagnostics were compiled -- and writes it where it can be read: into the
+          # reports artifact, onto the release, and into a notice, because step stdout
+          # does not reach this workspace. tools/build_manifest.py verify-log then answers
+          # "is this log even from this APK?" before anyone compares numbers.
+          apk=android-contrast/app/build/outputs/apk/release/app-release.apk
+          pkg=$(find "$RUN_DIR/game" -name '*.pkg' -print -quit 2>/dev/null)
+          eboot=$(find "$RUN_DIR" -iname 'EBOOT.PBP' -print -quit 2>/dev/null)
+          libmain=$(find "$RUN_DIR" -name 'libmain.so' -print -quit 2>/dev/null)
+          req=""
+          [ "$FILE_MODE" = "эталон" ] && req="--require-pkg"
+          gate=$(tail -1 "$RUN_DIR/logs/boot-gate.log" 2>/dev/null | tr -cd '[:print:]\n' | cut -c1-110)
+          cens=$(grep -h 'rsx-census] words' "$RUN_DIR"/logs/game-boot-guest.log 2>/dev/null | tail -1 | tr -cd '[:print:]\n' | cut -c1-80)
+          mout=$(python3 tools/build_manifest.py write --out build-manifest.json --root . \
+            --pkg "$pkg" --eboot "$eboot" --libmain "$libmain" --apk "$apk" $req \
+            --env "GITHUB_SHA=$GITHUB_SHA" --env "GITHUB_REF_NAME=$GITHUB_REF_NAME" \
+            --env "GITHUB_RUN_ID=$GITHUB_RUN_ID" --env "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" \
+            --env "PS3RECOMP_REF=$PS3RECOMP_REF" --env "RUNTIME_SDK_REF=$RUNTIME_SDK_REF" \
+            --env "DECRYPT_TOOLS_REF=$DECRYPT_TOOLS_REF" \
+            --evidence "boot_gate=$gate" --evidence "guest_census=$cens" 2>&1)
+          mrc=$?
+          echo "$mout"
+          echo "::notice::$(printf '%s' "$mout" | tr '\n' '~' | cut -c1-900)"
+          if [ "$mrc" != "0" ]; then
+            echo "::error::провенанс-манифест жасалмады (rc=$mrc) -- APK не үшін жиналғанын дәлелдеу мүмкін емес"
+            exit "$mrc"
+          fi
+
       - name: Загрузка APK как артефакта
         uses: actions/upload-artifact@v7
         with:
@@ -1127,6 +1166,10 @@ jobs:
             sleep 25
           done
           [ "$arc" = 1 ] || { echo "::error::gh release upload failed after 3 attempts"; exit 1; }
+          # D68: the manifest rides next to the APK so an install link alone is enough to
+          # reconstruct what the build claims. Losing it must never lose the release.
+          gh release upload "$TAG" build-manifest.json --clobber >/dev/null 2>&1 \
+            || echo "::warning title=провенанс-манифест релизде жоқ::build-manifest.json артефактіде ғана (релиз asset upload сәтсіз)"
 
       - name: Загрузка отчётов (без PKG, SELF, PRX или C/C++ игры)
         if: always()
@@ -1137,6 +1180,7 @@ jobs:
             docs/PKG_ANALYSIS.md
             pkg-report.json
             recomp-stats.json
+            build-manifest.json
           if-no-files-found: warn
           retention-days: 7
 

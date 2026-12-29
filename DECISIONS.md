@@ -1633,3 +1633,67 @@ log-дағы `[flip] hb` жолын мен қылып кесіп оқығанм�
 санайтынын дұрыс оқумен алмасылды: census — dispatch, submission емес. D64 (encode
 жағындағы draw-drop) бұл жағдайда да керек емес: draw-қа жеткен әдіс жоқ, себебі әдіс
 dispatcher-ге жетпейді.
+
+
+## D68: «тек сенімді тәсілдер» — APK не екенін өзі айтады (провенанс-манифест) + ERROR #59: аннотациялар үнсіз бос қалған
+
+Пайдаланушы талабы: порт APK-ны **с нуля, тек сенімді тәсілдермен** шығару. Аудит:
+
+* құбыр қазір де «нөлден»: 3 checkout бекітілген ref-те (`PS3RECOMP_REF e85647a3`,
+  `RUNTIME_SDK_REF 7c346c0a`, `DECRYPT_TOOLS_REF 50e2e9a`), workflow-да `.scratch`/`/tmp`
+  тәуелділігі **жоқ** (grep = 0) — яғни жинау Git-тен тыс күйге сүйенбейді;
+* PKG-дің MD5/өлшемі `Анализ PKG` (11-қадам) қадамында `--md5`-мен тексеріледі
+  (эталон = қатаң), бірақ нәтише **ешқайда жазылмайды**: шыққан APK-дің өзі «қай image-тен
+  жасалғанын» айтпайды;
+* дәлелдемелердің бірі бұзылған екен (төменде) — «сенімді» дегенде өлшеудің өзі де
+  тексерілуі керек.
+
+### 1. `tools/build_manifest.py` (жаңа құрал, stdlib-only)
+
+`write` → `build-manifest.json` (`contrast-build-manifest/1`): pins, repo/commit/run,
+**өлшенген** PKG size+MD5 және `config/contrast.json`-мен салыстыру
+(`integrity: match|MISMATCH|not-measured`; `--require-pkg` эталон режимінде **fail-closed**,
+rc=3), EBOOT.PBP / libmain.so / app-release.apk sha256+size, `android_main.cpp`-тегі
+шынымен берілетін env-дом defaults (regex-пен: `PS3_POLLTOP=6`, `GCM_PUMP_DBG=1`, …),
+құрастырылған探针-дер (`[rsx-census]`, `[ld-ingress]`, `[waitprof]`, `guest_threads`,
+`device_fps`) және gate/census evidence жолдары.
+
+`verify-log --manifest … --log …` — log-дағы `[build] libmain.so from commit …`
+манифест commit-імен сәйкес пе, әрі манифест «құрастырылған» дейтін маркерлер log-да бар
+ма деп тексереді; **атрибуция сәтсіз болса, маркер шағымы басылмайды** (ескі build-те
+`[ld-ingress]` болмауы заңды). `show` — pretty print.
+
+CI: жаңа «D68: провенанс-манифест APK» қадамы (APK-дан кейін, release-тен бұрын) —
+`::notice::manifest|…` (stdout осы жерден оқылмайды, сондықтан міндетті түрде
+аннотация), `Загрузка отчётов` path-іне `build-manifest.json` қосылды, release-ке asset
+ретінде жалғанады (`|| true` — манифест жоғалту релизді жоғалтпайды).
+
+### 2. ERROR #59 (табылды және түзетілді): `\"` аннотацияларды үнсіз босатқан
+
+`echo "::notice::… $(grep -o \"begin=[0-9]*\" \"$BOOTLOG\")"` — `$( )` ішінде `\"`
+кавычка емес, **файл атына енгенliteral тырнақша**: grep жоқ жолды ашады, `|| true`
+статусты жұтады, және өріс бос шығады. 4 дәлелдеме осылай өлген (run 52299237552):
+`drawprobe beginmax=`, `waitsites lrs=`, `probeB … ref=`, `jobdump|bt=`. Түзетілді;
+бірақ `reg=$(grep -o \"status\": …)` жолдарында `\"` **қажет** (үлгіде тырнақша бар) —
+сол екеуі орнында қалды. Сондықтан тыйым статикалық емес, **бәһалық**:
+`test_evidence_notices_report_values_instead_of_blanks` үш notice жолын committed
+device log-мен (`last_run_err_head-4.txt`) нақты bash-та қосып, `read=991`,
+`waitlines=60`, `dev8D82B8=56`, `beginmax=0`, `lines=991` шығады деп тексереді;
+қайта енгізгенде test `did not report 'beginmax=0'` деп құлайды (терис контроль
+жасалды). **137 passed.**
+
+### 3. run 128 (`52299237552`, D67) host дәлелдемелері
+
+* `gate attempt=1 rc=1 … sig[oom=1 enomem=4 reservation=2] ~GATE FAIL: the game printed OOM`
+  → **host алғаш рет D48 резерв терезесіне кіріп, ENOMEM-ге құладры** (бұрын `reserv=0`
+  еді). Демек резерв — тек құрылғы құбылысы деген D65 түйіні **жалған**: host-те де
+  болады, таразы толған раундта. Бұл D62 A/B-ді қайта тірілтеді.
+* `gate attempt=2 rc=0 windows=118 median=4.20 best=36.00 GATE PASS`;
+  `drawprobe … words=2383872 begin=333840 end=333840` (census host-те тұрақты, 3-4-ранд);
+  `reserveAB base_threads=13 ab_threads=12 base_render=4275 ab_render=0 ab_reserve=none`;
+  `stallmap … worst_wait=140s|reserv=0|big=allocate(size=0x50000…`;
+  `guestboot attempt=1 died rc=3` + `[GSTACK:stuck-caller] chain: func_00901E2C+0x20C
+  func_008FDCA8+0x34 func_0083BB5C+0x110 func_00097444+0xCC func_0057D8F8+0xA10 …`
+  (host-тың өзіндегі 2-басқармалы stall — D46 желісі).
+* `waitsites lrs=` — бос, себебі дәл осы ERROR #59; 129-дан кейін host-тың usleep lr
+  гистограммасы нақты келеді.
