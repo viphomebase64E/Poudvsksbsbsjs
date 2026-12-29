@@ -1,4 +1,12 @@
 
+### Dispatch discipline (learned the expensive way, 2026-12-29)
+
+The workflow has `concurrency: group: contrast-apk-<ref>`, `cancel-in-progress: false`.
+Three dispatches on this branch in one hour: run 130 kept running, run 131 (queued behind it)
+came back **`cancelled`**, run 133 (db2ae20) was cancelled by hand so the queue holds only the
+newest head. So: **one dispatch per ref at a time** — commit everything you want measured, then
+dispatch once. A dispatch whose head lacks the latest tool change is a wasted hour.
+
 ## D72 (2026-12-29): BC-decode + memory cap — the device conditions are now reproducible in CI
 
 * Our pinned runtime **already** has the Mali path: `RSX_VK_NO_BC=1`, `s_has_bc`,
