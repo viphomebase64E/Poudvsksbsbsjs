@@ -3538,6 +3538,7 @@ def test_build_manifest_records_pins_probes_and_the_expected_image(tmp_path):
     assert m["probes"]["eng_ingress"]
     assert "ld_ingress" in m["probe_notes"]
     assert m["probes"]["guest_threads"] and m["probes"]["device_fps"]
+    assert m["probes"]["guest_anchor_dump"], "D74 must be declared in the build's own probes"
     # what the launcher sets for itself, so a device log maps to settings
     assert m["runtime_defaults"]["PS3_POLLTOP"] == "6", m["runtime_defaults"]
     assert m["runtime_defaults"]["GCM_PUMP_DBG"] == "1"
@@ -3868,3 +3869,103 @@ def test_d73_the_judge_names_the_layer_from_the_two_funnels(tmp_path) -> None:
     assert "census words=4096 begin=0 end=0" in r.stdout, r.stdout[-400:]
     assert "eng=4096/0/4000/96" in r.stdout, r.stdout[-400:]
     assert "blk=0/2/0x404x4090" in r.stdout, r.stdout[-400:]
+
+
+def _elf32be(vaddr: int, code: list[int]) -> bytes:
+    """A minimal big-endian ELF32 with one executable PT_LOAD at `vaddr`.
+
+    Hand-built because the point of tools/guest_anchor_dump.py is the vaddr -> file
+    offset mapping: a PS3 guest backtrace reports effective addresses, and reading them
+    as file offsets would print someone else's code with total confidence.
+    """
+    import struct
+
+    phoff = 52
+    code_off = phoff + 32
+    hdr = (b"\x7fELF" + bytes([1, 2, 1, 0]) + b"\x00" * 8
+           + struct.pack(">HHIIIIIHHHHHH",
+                         2,                 # e_type    = ET_EXEC
+                         20,                # e_machine = EM_PPC
+                         1,                 # e_version
+                         0x800000,          # e_entry
+                         phoff,             # e_phoff
+                         0,                 # e_shoff (no sections: the parser must not need them)
+                         0,                 # e_flags
+                         52, 32, 1,         # e_ehsize, e_phentsize, e_phnum
+                         40, 0, 0))         # e_shentsize, e_shnum, e_shstrndx
+    ph = struct.pack(">6I", 1, code_off, vaddr, vaddr, 4 * len(code), 4 * len(code))
+    ph += struct.pack(">I", 5) + struct.pack(">I", 4)      # flags=RX, align=4
+    body = b"".join(struct.pack(">I", w) for w in code)
+    return hdr + ph + body
+
+
+def test_guest_anchor_dump_maps_effective_addresses_not_file_offsets(tmp_path) -> None:
+    repo = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo / "tools"))
+    import guest_anchor_dump as ga
+
+    code = [0x4BFFFFFC, 0x80010000, 0x44000002, 0x4E800020, 0x38600001, 0x90010000,
+            0x7C0004AC, 0x7C2004AC]
+    blob = _elf32be(0x800000, code)
+    elf = tmp_path / "EBOOT.elf"
+    elf.write_bytes(blob)
+    segs = ga.elf32_segments(blob)
+    assert segs[0]["vaddr"] == 0x800000
+    assert ga.locate(segs, 0x800000) == 52 + 32, "vaddr must map through p_offset, not equal it"
+    with pytest.raises(ga.AnchorError):
+        ga.locate(segs, 0x900000)
+
+    out = ga.dump(blob, 0x800000, len(code))
+    text = "\n".join(out)
+    assert "b  -4" in text and "lwz r0,0(r1)" in text and "sc" in text and "blr" in text
+    assert "li r3,1" in text and "stw r0,0(r1)" in text
+    assert "sync" in text and "lwsync" in text
+    assert "anchor 0x" not in text            # dump() returns the lines only
+
+    # a backtrace line becomes addresses, and the CLI prints them
+    chain = "[GSTACK:stuck-caller] chain: func_00901E2C+0x20C func_008FDCA8+0x34"
+    assert ga.chain_addresses(chain) == [0x901E2C + 0x20C, 0x8FDCA8 + 0x34]
+    r = subprocess.run([sys.executable, str(repo / "tools" / "guest_anchor_dump.py"),
+                        str(elf), "--addr", "0x800004", "--count", "2"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "lwz r0,0(r1)" in r.stdout
+    assert "anchor 0x00800004:" in r.stdout
+    # an address outside the image must fail loudly, not print an empty block
+    r2 = subprocess.run([sys.executable, str(repo / "tools" / "guest_anchor_dump.py"),
+                         str(elf), "--addr", "0x00097444"], capture_output=True, text=True)
+    assert r2.returncode == 1 and "no PT_LOAD" in r2.stderr, r2.stderr[:200]
+
+
+def test_no_evidence_step_can_lose_the_apk() -> None:
+    """D70, generalised: run 129 lost its APK because a step between the build and the
+    upload exited non-zero, and run 131 was cancelled while queued — so when a build does
+    finish, it must not be one evidence step away from producing nothing.
+
+    Every step from «Подписанный APK» up to the APK artifact upload must therefore be
+    incapable of failing the job: `continue-on-error: true`, or a body whose last executed
+    command is a guaranteed success (`true` / `exit 0`). Evidence may shout; it may not
+    decide.
+    """
+    import yaml
+
+    repo = Path(__file__).resolve().parents[1]
+    wf = yaml.safe_load((repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text())
+    steps = wf["jobs"]["apk"]["steps"]
+    names = [str(s.get("name") or s.get("uses") or "") for s in steps]
+    start = next((i for i, n in enumerate(names) if "Подписанный APK" in n), None)
+    end = next((i for i, n in enumerate(names) if "Загрузка APK" in n), None)
+    assert start is not None and end is not None and end > start, (names, start, end)
+    risky = []
+    for i in range(start + 1, end):        # the APK build itself may and must fail
+        s = steps[i]
+        if s.get("continue-on-error") is True or s.get("if"):
+            continue
+        body = (s.get("run") or "").strip()
+        if not body:
+            continue                      # a `uses:` action, not our evidence code
+        last = [l.strip() for l in body.splitlines() if l.strip()][-1]
+        if not (last == "true" or last.startswith("exit 0")):
+            risky.append(f"{names[i]!r} ends with: {last[:60]!r}")
+    assert not risky, ("steps between the APK and its upload must not be able to fail the job:\n  "
+                       + "\n  ".join(risky))

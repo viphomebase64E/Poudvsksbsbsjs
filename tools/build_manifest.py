@@ -53,6 +53,7 @@ PROBES = {
     "waitprof": ("marker", "[waitprof]"),        # D59: parked vs polling, per guest site
     "guest_threads": ("file", "tools/guest_threads.py"),
     "device_fps": ("file", "tools/device_fps.py"),
+    "guest_anchor_dump": ("file", "tools/guest_anchor_dump.py"),
     "boot_fork": ("file", "tools/boot_gate.sh"),
 }
 

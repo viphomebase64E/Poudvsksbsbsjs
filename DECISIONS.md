@@ -1851,3 +1851,41 @@ whole line. Process note that saved nothing and cost two calls: my first inserti
 pair sliced the text four characters early (`j-4`), producing a stray ` 8;` in the source —
 `hle_overlays`' post-patch hash check caught it immediately (`ead608db… != 18ddada4…`). The
 fail-closed hash chain is what makes hand-written overlays safe.
+
+## D74 (2026-12-29): read the stall's own addresses — and forbid an evidence step from ever costing a build
+
+run 128's host boot handed us the coordinates of the stall and no way to read them:
+
+    [GSTACK:stuck-caller] chain: func_00901E2C+0x20C func_008FDCA8+0x34 func_0083BB5C+0x110
+        func_00097444+0xCC func_0057D8F8+0xA10
+
+plus `[waitprof] … site 0x008D8280` (where tid 1 spins). Those are guest **effective
+addresses**, and the file they live in is decrypted inside the CI run — so `tools/guest_anchor_dump.py`
+maps them through the ELF32 big-endian program headers (`vaddr → p_offset`, *not* the address
+itself, which would print someone else's code with total confidence) and prints the words with
+the instruction subset it can name: branches with their displacement (`b -4` is a spin), `sc`
+(the syscall that blocks), loads/stores with base and displacement, the compares, and the exact
+encodings of `sync / lwsync / isync / blr / nop`.
+
+**It deliberately does not guess.** The X-form extended-opcode placement (op 31) and the branch
+group's secondary opcode (op 19) are not reproduced from memory: this sandbox has no PowerPC
+target in binutils (`objdump --info` lists x86 only) and no way to assemble a cross-check, so
+anything in those groups prints `raw 0x… (branch: rA,rB,rC)` — fields visible, no mnemonic
+claimed. A wrong instruction would poison the diagnosis worse than an unknown one. The mapping
+and every named decode are tested against hand-built ELF32 images and known encodings
+(`test_guest_anchor_dump_maps_effective_addresses_not_file_offsets`), including the loud failure
+for an address that no PT_LOAD covers.
+
+**Process rules from the same day, now enforced by tests rather than by memory:**
+* `test_no_evidence_step_can_lose_the_apk` — every step between «Подписанный APK» and its upload
+  must be `continue-on-error`, carry an `if:`, or end in `true` / `exit 0`. Run 129 lost its APK
+  exactly there. (It immediately earned its keep by flagging the wrong range boundary — the APK
+  build itself *must* still be allowed to fail.)
+* `test_every_workflow_step_body_is_valid_bash` — the `bash -n` gate that caught three of my own
+  quoting mistakes in one session (D70).
+* The workflow's `concurrency: group: contrast-apk-<ref>` with `cancel-in-progress: false` means
+  a *queued* duplicate is discarded: run 131 died as `cancelled` while run 130 held the group.
+  One dispatch per ref, after all commits are in — recorded in HANDOFF.
+* New step «D74: guest anchor dump» is `continue-on-error`, writes
+  `$RUN_DIR/logs/guest-anchors.txt` (now in the boot-logs artifact) and notices the chain, the
+  number of wait sites dumped, and the output size — so even if it finds nothing, the run says so.

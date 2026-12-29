@@ -1,4 +1,14 @@
 
+## D74 (2026-12-29): guest anchors are now readable in CI; evidence steps can no longer lose a build
+
+* `tools/guest_anchor_dump.py`: EBOOT ELF32 BE → `vaddr→p_offset` mapping + partial PPC decode
+  (`b/bl` with displacement, `sc`, loads/stores, compares, exact `sync/lwsync/isync/blr/nop`);
+  unknown words print raw **with fields** — no guessed mnemonics (no ppc binutils here to verify).
+* CI step «D74» dumps the `[GSTACK:stuck-caller] chain:` anchors and the top-3 `[waitprof]`
+  sites into `logs/guest-anchors.txt` (in the artifact), `continue-on-error: true`.
+* `test_no_evidence_step_can_lose_the_apk` enforces the D70 rule structurally. 145 tests.
+* Dispatch discipline: one dispatch per ref — a queued duplicate gets cancelled (run 131).
+
 ### Dispatch discipline (learned the expensive way, 2026-12-29)
 
 The workflow has `concurrency: group: contrast-apk-<ref>`, `cancel-in-progress: false`.

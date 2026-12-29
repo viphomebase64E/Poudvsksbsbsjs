@@ -893,6 +893,47 @@ jobs:
             echo "::notice::D72 $v bytes=$(wc -c < "$L") oom=${oom:-0} enomem=${enm:-0} reservation=${res:-0} bc=${bc:-0} ${fr:-frames=0} census=${cen:-none} eng=${eng:-none}"
           done
           exit 0
+      # D74: turn the addresses the logs keep quoting into instructions.
+      #
+      # run 128's host boot printed the stall's coordinates and nothing could read them:
+      #   [GSTACK:stuck-census] chain: func_00901E2C+0x20C func_008FDCA8+0x34 ...
+      # Those are guest *effective* addresses inside a file CI already has decrypted, so
+      # tools/guest_anchor_dump.py maps them through the ELF32 program headers (vaddr, not
+      # file offset -- getting that wrong prints someone else's code confidently) and names
+      # the instruction subset that distinguishes the three possible answers: spinning on a
+      # branch, blocked in a syscall (sc), or waiting on a cache/sync barrier.
+      # The runner's binutils may not carry an elf32-ppc target, so the decoder is ours and
+      # deliberately partial: unknown words print raw with their fields.
+      - name: "D74: guest anchor dump (stuck-caller chain)"
+        continue-on-error: true   # evidence only (D70): it must never cost the APK
+        run: |
+          set +e
+          if [ ! -f "${EBOOT_ELF:-/nonexistent}" ]; then
+            echo "::warning::D74: decryptланған EBOOT жоқ — өткізіп жіберем"
+            exit 0
+          fi
+          SRC="$RUN_DIR/logs/game-boot-guest.log"
+          [ -s "$SRC" ] || SRC=$(ls -t "$RUN_DIR"/logs/*.log 2>/dev/null | head -1)
+          OUT="$RUN_DIR/logs/guest-anchors.txt"
+          : > "$OUT"
+          chain=$(tr -cd '[:print:]\n' < "$SRC" 2>/dev/null | grep -o "chain:.*" | tail -1)
+          echo "D74 log=$(basename "${SRC:-none}") chain=${chain:-NONE}"
+          if [ -n "$chain" ]; then
+            python3 tools/guest_anchor_dump.py "$EBOOT_ELF" --chain "$chain" --count 10 --back 4 \
+              >> "$OUT" 2>&1
+            echo "D74 chain rc=$?"
+          fi
+          # the site tid 1 busy-polls is the loop itself; dump it with more lead-in so the
+          # value it compares (and the syscall that should have changed it) are visible
+          for site in $(tr -cd '[:print:]\n' < "$SRC" 2>/dev/null | grep -oE "site 0x[0-9A-Fa-f]+" | awk '{print $2}' | sort | uniq -c | sort -rn | head -3 | awk '{print $2}'); do
+            echo "--- wait site $site ---" >> "$OUT"
+            python3 tools/guest_anchor_dump.py "$EBOOT_ELF" --addr "$site" --count 12 --back 8 \
+              >> "$OUT" 2>&1
+          done
+          head -80 "$OUT"
+          echo "::notice::D74 chain=${chain:0:80} sites=$(grep -c '^--- wait site' "$OUT") bytes=$(wc -c < "$OUT")"
+          exit 0
+
       - name: Boot logs (оқу үшін artifact)
         if: always()
         uses: actions/upload-artifact@v7
@@ -906,6 +947,9 @@ jobs:
             ${{ env.RUN_DIR }}/logs/host-cmake.log
             ${{ env.RUN_DIR }}/logs/sdl3.log
             ${{ env.RUN_DIR }}/logs/overlays.log
+            ${{ env.RUN_DIR }}/logs/guest-anchors.txt
+            ${{ env.RUN_DIR }}/logs/game-boot-nobc.log
+            ${{ env.RUN_DIR }}/logs/game-boot-nobcrc.log
           if-no-files-found: warn
           retention-days: 7
 
