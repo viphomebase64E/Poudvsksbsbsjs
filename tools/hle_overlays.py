@@ -4587,15 +4587,99 @@ D57_CENSUS_FILE_OVERLAYS = (
     FileOverlay(
         path="libs/video/rsx_dispatch.c",
         base_sha256="18e6ac53006e1ba593f2f7452f02f280255682f7617830eec3d708a8dee3f479",
-        patched_sha256="2459e7676772e0369992ae8054c78594e6967e9854bb14aa6a5e6e1c21f10d8b",
+        patched_sha256="260ac4f137809ab114635a6a83a7cfc619b792727ed6691d1468c0b4af27cf55",
         compile=False,   # rsx_dispatch.c needs the ps3emu headers; the Android build is the gate
         replacements=(
-            ('void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)\n{\n    method &= 0xFFFFC;\n    const u32 idx = method >> 2;\n',
-             'void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)\n{\n    method &= 0xFFFFC;\n    /* D57: the geometry census. Every device log we have -- last_run_err-7.txt\n     * (90 frames), -10.txt (3) and -11.txt (146) -- reads "0.0 draws" in\n     * [vk-stats], i.e. the screen is black at 144-217 fps (docs/black-screen.md),\n     * and nothing in those logs can say WHICH side never happened: the title\n     * submitting no primitive at all (it is stalled before its renderer -- the\n     * [waitprof]/efset=0 family) or the engine receiving one and dropping it.\n     * Every FIFO word arrives here, and NV4097_SET_BEGIN_END (0x1808, arg =\n     * primitive, 0 = end) is the only method that can ever produce a draw, so\n     * counting it settles the question in the next log without symbols:\n     *   begin=0 with words>65536 -> the title never drew: fix the guest stall;\n     *   begin>0 while vk-stats draws=0 -> we drop it: fix the engine.\n     * Count-based cadence on purpose: no clock call per method, and the line\n     * still lands in a short headless boot. */\n    {\n        static u32 s_words, s_begin, s_end, s_block;\n        if (++s_words % 4096u == 0u) {\n            s_block += 4096u;\n            fprintf(stderr, "[rsx-census] words=%u begin=%u end=%u\\n",\n                    (unsigned)s_block, (unsigned)s_begin, (unsigned)s_end);\n        }\n        if (method == 0x1808u) {\n            if (arg) { if (!s_begin) fprintf(stderr, "[rsx-census] first SET_BEGIN_END(0x%X) at word %u\\n",\n                                             (unsigned)arg, (unsigned)s_words);\n                       s_begin++; }\n            else s_end++;\n        }\n    }\n    const u32 idx = method >> 2;\n',
-            ),
+            # D70: the census now reports what each 4096-block was made of. The
+            # patch text is a raw literal so the fprintf format strings keep their
+            # backslash-n; test_rsx_census_block_compiles() syntax-checks it with
+            # gcc and device_fps.CENSUS_RE is asserted against the printed line.
+            (r'''void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)
+{
+    method &= 0xFFFFC;
+    const u32 idx = method >> 2;
+''',
+             r'''void rsx_dispatch_method(rsx_dispatch* rsx, u32 method, u32 arg)
+{
+    method &= 0xFFFFC;
+    /* D57: the geometry census. Every device log we have -- last_run_err-7.txt
+     * (90 frames), -10.txt (3) and -11.txt (146) -- reads "0.0 draws" in
+     * [vk-stats], i.e. the screen is black at 144-217 fps (docs/black-screen.md),
+     * and nothing in those logs can say WHICH side never happened: the title
+     * submitting no primitive at all (it is stalled before its renderer -- the
+     * [waitprof]/efset=0 family) or the engine receiving one and dropping it.
+     * Every FIFO word arrives here, and NV4097_SET_BEGIN_END (0x1808, arg =
+     * primitive, 0 = end) is the only method that can ever produce a draw, so
+     * counting it settles the question in the next log without symbols:
+     *   begin=0 with words>65536 -> the title never drew: fix the guest stall;
+     *   begin>0 while vk-stats draws=0 -> we drop it: fix the engine.
+     * Count-based cadence on purpose: no clock call per method, and the line
+     * still lands in a short headless boot.
+     *
+     * D70, how to read these numbers (an earlier note of mine got this wrong and
+     * the correction matters): words counts CALLS and advances one 4096-block per
+     * printed line, so a log ending at "words=4096 begin=0" means the dispatcher
+     * was called between 4096 and 8191 times and never once with 0x1808. It is
+     * not a sampling bound and begin=0 is not an artefact of the cadence.
+     *
+     * What it still cannot say is WHY, and the two answers have opposite fixes:
+     * either the FIFO walker stopped handing us anything (guest-side stall -- the
+     * D66/D67 finding, tid 1 busy-polling sys_timer_usleep at 008D8280 with the
+     * flip queue drained), or the walker is still sending and the stream has no
+     * primitive in it (our decode/state problem). So each block now also reports
+     * what it was made of:
+     *   blk_prims  SET_BEGIN_END calls in the block (0 with blk_methods high
+     *              means a state-only stream -- the title is not idle, it is
+     *              looping on something else)
+     *   blk_methods distinct methods in the block (1-3 = a tight loop, hundreds
+     *              = real frame setup)
+     *   top=0xMxN  the block's most frequent method and its count, so a log can
+     *              name the method without any symbol table
+     * Field names deliberately avoid "begin="/"end=": tools/device_fps.py and the
+     * CI notices grep `begin=[0-9]*`, and the block numbers would be read as
+     * totals. Counters are plain statics, unsynchronised like D57's -- this is
+     * an observation post in the method stream, not state the renderer trusts. */
+    {
+        static u32 s_words, s_begin, s_end, s_block;
+        static u32 b_gen = 1u;               /* block generation, 1-based */
+        static u16 b_seen[2048], b_cnt[2048]; /* slot -> gen seen, -> count */
+        static u32 b_prims, b_distinct, b_top_m, b_top_n;
+        if (++s_words % 4096u == 0u) {
+            s_block += 4096u;
+            fprintf(stderr, "[rsx-census] words=%u begin=%u end=%u"
+                            " blk_prims=%u blk_methods=%u top=0x%Xx%u\n",
+                    (unsigned)s_block, (unsigned)s_begin, (unsigned)s_end,
+                    (unsigned)b_prims, (unsigned)b_distinct,
+                    (unsigned)b_top_m, (unsigned)b_top_n);
+            b_prims = b_distinct = b_top_m = b_top_n = 0u;
+            if (++b_gen == 0u) {             /* u32 counter, u16 stamp: recycle */
+                b_gen = 1u;
+                memset(b_seen, 0, sizeof b_seen);
+                memset(b_cnt, 0, sizeof b_cnt);
+            }
+        }
+        if (method == 0x1808u) {
+            if (arg) { if (!s_begin) fprintf(stderr, "[rsx-census] first SET_BEGIN_END(0x%X) at word %u\n",
+                                             (unsigned)arg, (unsigned)s_words);
+                       s_begin++; b_prims++; }
+            else { s_end++; b_prims++; }
+        }
+        {
+            /* Driver methods (0xE000+) keep their subchannel bits, so fold the
+             * address by 4 into the 2048 slots that cover the method space. */
+            const u32 slot = ((method & 0x7FFCu) >> 2) | ((method >= 0xE000u) ? 1024u : 0u);
+            const u32 g = b_gen & 0xFFFFu;
+            if (b_seen[slot] != (u16)g) { b_seen[slot] = (u16)g; b_cnt[slot] = 1u; b_distinct++; }
+            else if (b_cnt[slot] < 0xFFFFu) { b_cnt[slot]++; }
+            if (b_cnt[slot] > b_top_n) { b_top_n = b_cnt[slot]; b_top_m = method; }
+        }
+    }
+    const u32 idx = method >> 2;
+'''),
         ),
     ),
 )
+
 
 
 def apply_verified_hle_overlays(ps3recomp_root: Path) -> frozenset[str]:

@@ -1280,7 +1280,10 @@ err-11-де бірінші `vk-stats` жолы FIFO құлыпталуынан *
 `first SET_BEGIN_END(0x..) at word N`.
 
 Overlay: `D57_CENSUS_FILE_OVERLAYS` — `libs/video/rsx_dispatch.c`
-`18e6ac53006e → 2459e7676772`, 1 pair, `compile=False`. Бұл файлды басқа
+`18e6ac53006e → 2459e7676772`, 1 pair, `compile=False`.
+(D70: fieldтер қосылғанда patched хеш `260ac4f13780…` болып өзгерді — base сол,
+тек census енді `blk_prims`/`blk_methods`/`top=` хабарлайды; hash-ты /tmp-тағы таза
+`7c346c0a` checkout-қа overlay қолдап растадым, gcc `-Wall -Wextra` таза.) Бұл файлды басқа
 ешбір группа патчтамайды, сондықтан base = pinned форк қайнар хеші; чейн таза
 деректе қайта ойнатылды (D55-дің `c8a8d97e` күйі бұзылмағаны да сол тексерісте
 көрінді). Енгізілген блок gcc -Werror арқылы өтіп, істеп тұрғаны тестпен

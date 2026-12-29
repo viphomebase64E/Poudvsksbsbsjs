@@ -159,7 +159,11 @@ D55 drain-ді босатады, бірақ `0.0 draws` ешқашан бірі�
 `rsx_dispatch_method()` — FIFO-дың **әр сөзі** өтетін жалғыз нүкте, ал
 `SET_BEGIN_END` (0x1808, arg=примитив; 0=end) — draw туғыза алатын жалғыз метод.
 Сол жерге санақ қосылды (`D57_CENSUS_FILE_OVERLAYS`,
-`18e6ac53 → 2459e767`, 1 pair, `libs/video/rsx_dispatch.c`):
+`18e6ac53 → 2459e767`, 1 pair, `libs/video/rsx_dispatch.c`);
+**D70 amended this: the census now also reports its block composition and the patched
+hash is `260ac4f13780…` (base unchanged). `test_d57_draw_census_is_registered_and_reports_begin_end`
+compiles and RUNS the block, asserting the exact line
+`[rsx-census] words=4096 begin=4095 end=0 blk_prims=4095 blk_methods=1 top=0x1808x4095`**:
 
 ```
 [rsx-census] words=4096 begin=4095 end=0
@@ -175,7 +179,7 @@ D55 drain-ді босатады, бірақ `0.0 draws` ешқашан бірі�
 | `words` мүлдем басылмаса | FIFO walker жүрмейді | D55-тің өзін қайта тексеру |
 
 Тексерілді: толық чейн таза форк дерегінде қайта ойнатылды (lands on
-`2459e767…`, `cellGcmSys.c` D55 күйінде `c8a8d97e…`), енгізілген блок
+`260ac4f1…` (D70; бұрын `2459e767…`), `cellGcmSys.c` D55 күйінде `c8a8d97e…`), енгізілген блок
 `gcc -std=gnu17 -Wall -Wextra -Werror` арқылы өтіп, **нақты істейді**
 (alғашқы `SET_BEGIN_END` бірден хабарланады) — `test_d57_draw_census_…`.
 

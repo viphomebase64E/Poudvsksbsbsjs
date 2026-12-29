@@ -1,3 +1,26 @@
+
+## D70b (2026-12-29): the census now says WHAT the block was made of
+
+* New device line (one 4096-call block):
+  `[rsx-census] words=N begin=B end=E blk_prims=P blk_methods=M top=0xMAXxCNT`.
+  It distinguishes the two opposite readings of the frozen device counter:
+  walker stopped calling (block would never print at all — the last line stays the
+  same one) vs. still calling with a primitive-free stream (line keeps advancing,
+  `blk_prims=0`, and `top=` names the method that is being spammed).
+* Verified, not assumed: applied to a clean `7c346c0a` checkout, `rsx_dispatch.c`
+  lands on `260ac4f13780…` and `gcc -fsyntax-only -Wall -Wextra` is clean. The
+  overlay is still `compile=False` (its include setup in CI is not the same as mine);
+  the C is instead compiled **and executed** by
+  `test_d57_draw_census_is_registered_and_reports_begin_end`, which asserts the whole
+  printed line — so a reformat or an off-by-one in the census cannot ship silently.
+* Field names deliberately avoid `begin=`/`end=` — the CI notices grep
+  `begin=[0-9]*` and `tools/device_fps.py` parses `begin=(\d+)`; a `blk_begin=`
+  would be read as a total. The test asserts both the absence and the 120-char
+  budget the notices cut at.
+* **Trap that cost two tool calls:** a same-length edit to `tools/hle_overlays.py`
+  followed by a restore inside the same second leaves a stale `__pycache__` and makes
+  the test report the *old* content — a phantom failure. `find . -name __pycache__
+  -exec rm -rf` before trusting a red run of the overlay tests.
 ## D70 (2026-12-29): run 129 died in my own evidence step — fixed, and now guarded
 
 * Cause: the D68 step ran before the artifact upload and exited non-zero (`exit "$mrc"`,

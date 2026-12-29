@@ -2994,7 +2994,11 @@ def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):
     assert d57.path == "libs/video/rsx_dispatch.c"
     # nothing else in the chain touches this file, so it starts at the pinned source
     assert d57.base_sha256 == "18e6ac53006e1ba593f2f7452f02f280255682f7617830eec3d708a8dee3f479"
-    assert d57.patched_sha256 == "2459e7676772e0369992ae8054c78594e6967e9854bb14aa6a5e6e1c21f10d8b"
+    # D70: 2459e767.. -> 260ac4f1.. when the census gained its block-composition
+    # fields (blk_prims / blk_methods / top=). Verified by applying the overlay to a
+    # clean 7c346c0a checkout: the file lands on exactly this hash, and gcc
+    # -fsyntax-only -Wall -Wextra is clean on it.
+    assert d57.patched_sha256 == "260ac4f137809ab114635a6a83a7cfc619b792727ed6691d1468c0b4af27cf55"
     assert d57.compile is False
     old, new = d57.replacements[0]
     assert "NV4097_SET_BEGIN_END" in new and "rsx-census" in new
@@ -3010,7 +3014,8 @@ def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):
     block = new[new.index("/* D57: the geometry census."):new.index("const u32 idx = method >> 2;")]
     tu = tmp_path / "census.c"
     tu.write_text(
-        "#include <stdio.h>\ntypedef unsigned int u32;\n"
+        "#include <stdio.h>\n#include <string.h>\n"
+        "typedef unsigned int u32;\ntypedef unsigned short u16;\n"
         "static void cens(u32 method, u32 arg) {\n    method &= 0xFFFFC;\n" + block + "}\n"
         "int main(void){ for (int i = 0; i < 4097; i++) cens(0x1808u, 3u); return 0; }\n",
         encoding="utf-8")
@@ -3021,7 +3026,22 @@ def test_d57_draw_census_is_registered_and_reports_begin_end(tmp_path):
     assert "first SET_BEGIN_END(0x3) at word 1" in out, out
     # the print fires on the 4096th word, one call before that word is counted as a
     # primitive -- said exactly, because a future "off by one" edit must show up here
-    assert "[rsx-census] words=4096 begin=4095 end=0" in out, out
+    # D70: the printed line is matched in full, because every field of it is read by
+    # something else (device_fps CENSUS_RE, the CI notices) and a silent reformat is a
+    # blind instrument. The block is counted one call before the print, exactly like
+    # begin/end, so blk_prims/top agree with begin=4095.
+    assert "[rsx-census] words=4096 begin=4095 end=0 blk_prims=4095 " \
+           "blk_methods=1 top=0x1808x4095" in out, out
+    # the block fields must not shadow the totals the greps look for, and the whole
+    # line has to survive the CI notice's cut -c1-120
+    assert "blk_begin" not in new and "blk_end" not in new, \
+        "begin=[0-9]* / end=[0-9]* greps would read a block number as the total"
+    line = out.strip().splitlines()[-1]
+    assert len(line) <= 120, f"census line is {len(line)} chars, notices cut at 120"
+    repo_root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo_root / "tools"))
+    import device_fps
+    assert device_fps.CENSUS_RE.search(line).groups() == ("4096", "4095", "0")
 
 
 def test_device_fps_can_fail_a_black_screen(tmp_path):
@@ -3667,3 +3687,5 @@ def test_workflow_only_names_tools_that_exist() -> None:
     assert names, "no tools/*.py references found -- did the idiom change?"
     missing = sorted(n for n in names if not (repo / "tools" / n).is_file())
     assert not missing, f"workflow calls tools that do not exist: {missing}"
+
+
