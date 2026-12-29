@@ -845,6 +845,54 @@ jobs:
           echo "::notice::reserveAB base_threads=${bt:-0} ab_threads=${at:-0} base_render=${bs:-0} ab_render=${as:-0} ab_rc=$rc ab_reserve=${am:-none} ab_pending=${ap:-none} base_pending=${bp:-none}"
           exit 0
 
+      # D72: reproduce the device's two distinguishing conditions on the host, so the
+      # black screen can be judged without anyone installing an APK.
+      #
+      # Why these two, from source rather than from the sibling ports' docs:
+      # * rsx_vulkan_engine.c:571 — "Without it [textureCompressionBC] -- Arm's Mali,
+      #   most of Android's GPUs but Adreno -- a BC texture is made RGBA8 and its
+      #   uploads decoded on the CPU: four to eight times the memory". The device is a
+      #   Mali (ums9230), so it takes that path automatically; RSX_VK_NO_BC=1
+      #   (rsx_vulkan_encode.inc:2245) forces the same on the host as a test.
+      # * rsx_vulkan_engine.c:924-935 — s_gpu_limit, the engine's only backpressure on
+      #   device-memory, is set to ~0 whenever the GPU reports shared memory, i.e. for
+      #   exactly the integrated SoC GPUs that have the least of it. The host runner is
+      #   also "shared memory" (llvmpipe), so the host behaves like the device here --
+      #   which is why the pressure has to be simulated by shrinking the reservation
+      #   window (SYS_MEM_RESERVE_END, the same D62 A/B knob) instead of trusting the cap.
+      # The device has 2788 MB total and run 128's host attempt already printed
+      # oom=1 enomem=4 reservation=2 -- the pair this step puts under one command.
+      
+      - name: "D72: құрылғы конверті (BC-декод + жады шегі) — headless"
+        continue-on-error: true   # evidence only; it must never cost the APK (D70)
+        run: |
+          set +e
+          if [ ! -x "$RUN_DIR/build_host/main" ] || [ ! -f "${EBOOT_ELF:-/nonexistent}" ]; then
+            echo "::warning::D72: host binary немесе EBOOT жоқ — өткізіп жіберем"
+            exit 0
+          fi
+          SAN="tr -cd [:print:]\n"
+          # variant 1: the Mali condition alone — no BC hardware decode, RGBA8 uploads
+          NB="$RUN_DIR/logs/game-boot-nobc.log"
+          timeout 600 env RSX_VK_NO_BC=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$NB" 2>&1 || true
+          # variant 2: the same plus the reservation window the device cannot cover
+          NC="$RUN_DIR/logs/game-boot-nobcrc.log"
+          timeout 600 env RSX_VK_NO_BC=1 SYS_MEM_RESERVE_END=0x81000000 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$NC" 2>&1 || true
+          for L in "$NB" "$NC"; do
+            v=$(basename "$L" .log | sed 's/^game-boot-//')
+            [ -s "$L" ] || { echo "::notice::D72 $v log=EMPTY"; continue; }
+            cen=$(grep -h "rsx-census] words=" "$L" 2>/dev/null | tail -1 | $SAN | cut -c1-120)
+            eng=$(grep -h "eng-ingress] in=" "$L" 2>/dev/null | tail -1 | $SAN | cut -c1-120)
+            bc=$(grep -c "no BC texture compression" "$L" 2>/dev/null)
+            oom=$(grep -ciE "out of memory|OOM" "$L" 2>/dev/null)
+            enm=$(grep -c "ENOMEM" "$L" 2>/dev/null)
+            res=$(grep -c "in the RESERVATION window" "$L" 2>/dev/null)
+            fr=$(python3 "$GITHUB_WORKSPACE/tools/device_fps.py" "$L" 2>/dev/null | grep -oE "frames=[0-9]+" | tail -1)
+            echo "D72 $v bytes=$(wc -c < "$L") bcdecode=${bc:-0} ${fr:-frames=0}"
+            echo "D72 $v census=${cen:-none} eng=${eng:-none}"
+            echo "::notice::D72 $v bytes=$(wc -c < "$L") oom=${oom:-0} enomem=${enm:-0} reservation=${res:-0} bc=${bc:-0} ${fr:-frames=0} census=${cen:-none} eng=${eng:-none}"
+          done
+          exit 0
       - name: Boot logs (оқу үшін artifact)
         if: always()
         uses: actions/upload-artifact@v7

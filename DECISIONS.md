@@ -1795,3 +1795,59 @@ download, then CI has been building against a *different image* than the one
 in this session, including `begin=333840` vs `begin=0`, has been comparing two different games.
 The release body now carries `D68-провенанс: rc=… pkg=… bytes=…`, because the release is the
 one output of the job that is guaranteed readable after the logs are gone.
+
+## D72 (2026-12-29): the device's two conditions are reproducible headlessly — instrumented, and one real bug fixed
+
+Everything here was read out of our **pinned** runtime, not from another port's README.
+
+**The Mali/BC path is in our tree already.** `rsx_vulkan_engine.c:571`: *"Without it
+[textureCompressionBC] — Arm's Mali, most of Android's GPUs but Adreno — a BC texture is
+made RGBA8 and its uploads decoded on the CPU: four to eight times the memory"*;
+`rsx_vulkan_encode.inc:2245` honours `RSX_VK_NO_BC=1` and prints
+`[rsx engine/vulkan] no BC texture compression`. So dod3's warning about BC decode is a
+statement about code we ship, and the target device (TECNO KL4, ums9230, Mali, 2788 MB)
+takes that path automatically.
+
+**And the engine's own memory cap is inert there.** `rsx_vulkan_engine.c:924-935`:
+
+```c
+e = getenv("RSX_GPU_HEAP_MB");
+s_gpu_limit = (u64)(e && *e ? atoi(e) : 1024) << 20;
+if (!(e && *e) && s_gpu_limit > size / 8) s_gpu_limit = size / 8;
+if (s_shared_mem) s_gpu_limit = ~0ull;              /* the same memory either way */
+```
+
+`s_shared_mem` is set for every non-discrete GPU (`deviceType != DISCRETE`), so on an
+integrated SoC the cap is thrown away **even when the user asked for one** — the knob does
+nothing on precisely the hardware with the least memory, which is also the hardware where
+BC decode multiplies texture allocations by 4-8. Fixed in the overlay so that an explicit
+`RSX_GPU_HEAP_MB` survives the shared case:
+
+```c
+if (s_shared_mem && !(e && *e)) s_gpu_limit = ~0ull;   /* same pool unless asked */
+```
+
+With no variable set the behaviour is byte-for-byte what it was, so this changes nothing for
+the build already shipped; it buys a per-device ceiling that can be set from `contrast.ini`
+without a rebuild.
+
+**New probes (both verified by applying the chain to a clean `7c346c0a` checkout, rc=0):**
+* `[rsx-census]` gains `blk_prims` / `blk_methods` / `top=0xMxN` (`18e6ac53 → 260ac4f1`) —
+  the frozen device counter can now say whether the walker stopped calling or is still sending
+  a primitive-free stream, and name the method it spams without symbols.
+* `[eng-ingress] in/notready/store/rest` in `rsx_draw_engine_method` (`1c03ccdf → f04453f5`):
+  the walker→dispatcher funnel **on the path Android runs**. This replaces D67's `[ld-ingress]`,
+  which sits in `rsx_live_draw_method` — a D3D12-only layer that can never fire here (D69).
+  A probe that cannot report is worse than none: its silence reads as evidence. `build_manifest.py`
+  now carries `probe_notes.ld_ingress` and `verify-log` treats its absence as a NOTE, not a problem.
+* CI step «D72: құрылғы конверті» boots the host twice with `RSX_VK_NO_BC=1` (and with
+  `SYS_MEM_RESERVE_END=0x81000000` on the second), reporting census / `[eng-ingress]` /
+  oom / enomem / reservation counts as notices — `continue-on-error: true`, because D70 was
+  exactly about an evidence step costing us the APK.
+
+**Test suite: 142.** `test_d71_engine_ingress_overlay_compiles_and_reports_the_funnel` compiles
+*and runs* the funnel counter and asserts both printed lines; the census test now asserts its
+whole line. Process note that saved nothing and cost two calls: my first insertion of the D72
+pair sliced the text four characters early (`j-4`), producing a stray ` 8;` in the source —
+`hle_overlays`' post-patch hash check caught it immediately (`ead608db… != 18ddada4…`). The
+fail-closed hash chain is what makes hand-written overlays safe.

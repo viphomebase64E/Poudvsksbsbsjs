@@ -1,4 +1,23 @@
 
+## D72 (2026-12-29): BC-decode + memory cap — the device conditions are now reproducible in CI
+
+* Our pinned runtime **already** has the Mali path: `RSX_VK_NO_BC=1`, `s_has_bc`,
+  `[rsx engine/vulkan] no BC texture compression` (4-8× texture memory as RGBA8).
+* Bug fixed: `s_shared_mem` wiped `RSX_GPU_HEAP_MB` (engine's only memory backpressure) on
+  every integrated GPU — i.e. on the device. Now an explicit value wins; identical behaviour
+  when unset (`6244324e → 18ddada4`).
+* New probes: `[rsx-census] blk_prims/blk_methods/top=` (`260ac4f1`),
+  `[eng-ingress] in/notready/store/rest` (`f04453f5`) — the Android-path funnel, replacing the
+  inert `[ld-ingress]` (its manifest entry is now annotated as inert on Android).
+* New CI step «D72: құрылғы конверті»: two raster-ON host boots under device conditions,
+  `continue-on-error: true`, results as `::notice::D72 nobc …` / `D72 nobcrc …`.
+* Overlay chain verified end-to-end on a clean `7c346c0a` checkout: rc=0, three expected
+  hashes land exactly. 142 tests.
+* Reads for the next run: `D72 nobc … eng=[eng-ingress] in=N notready=A store=B rest=C`
+  plus `census=… blk_prims=… blk_methods=… top=…`; if `notready` is huge, the Vulkan backend
+  never registered (black screen explained); if `store` ≈ in and blk_methods is high, the
+  stream is state-only (guest side).
+
 ## D70b (2026-12-29): the census now says WHAT the block was made of
 
 * New device line (one 4096-call block):

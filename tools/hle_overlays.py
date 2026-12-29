@@ -2867,7 +2867,7 @@ static void eng_dump_frame(u32 surface);""",
 VK_ENGINE_PSOCACHE_FILE_OVERLAY = FileOverlay(
     path="libs/video/rsx_vulkan_engine.c",
     base_sha256="48b5dca38789d178d3c3a661c6cbbd8c71bc45b54c569cc55c8a0a6856a08c8c",
-    patched_sha256="6244324e3a8bdd143bdc7344c9cfade6f810aa9773f384b9611a3e84c3b338fc",
+    patched_sha256="18ddada406dd5e9b4df4909b36bc3668de60747d47512c4b68316323e7f69111",
     compile=False,   # compiled by the NDK/host build with SDL3 + Vulkan headers; CI compiles it too
     replacements=(
         (
@@ -3026,7 +3026,20 @@ static VkQueue s_queue; static u32 s_qfam;
     }
     eng_pso_cache_note_new();
     return pso;""",
-        ),
+        ),        (
+         r"""    if (s_shared_mem) s_gpu_limit = ~0ull;              /* the same memory either way */
+""",
+         r"""    /* D72: an explicit RSX_GPU_HEAP_MB must survive the shared-memory case.
+     * The comment below is true of a desktop -- host and device memory are the same
+     * pool, so capping the "GPU" heap caps nothing -- but it also made the knob inert
+     * on exactly the hardware that needs it: on a 2788 MB Mali SoC (the target device)
+     * this line removed the engine's only backpressure on device allocations, and
+     * s_gpu_limit is what decides whether a BC-decoded RGBA8 texture (4-8x the memory,
+     * rsx_vulkan_engine.c:571) still fits. With the override honoured, a shipped APK
+     * can set a ceiling per device without a rebuild; with no override the behaviour
+     * is byte-for-byte what it was. */
+    if (s_shared_mem && !(e && *e)) s_gpu_limit = ~0ull;   /* same pool unless asked */
+"""),
     ),
 )
 RUNTIME_COMPAT_FILE_OVERLAYS = (*RUNTIME_COMPAT_FILE_OVERLAYS, VK_ENGINE_ROTATION_FILE_OVERLAY)
@@ -5067,6 +5080,67 @@ D67_INGRESS_FILE_OVERLAYS = (
     ),
 )
 
+D71_ENGINE_INGRESS_FILE_OVERLAYS = (
+    FileOverlay(
+        # D71: the walker -> dispatcher funnel, counted on the path Android runs.
+        # D67 put its ingress counter in rsx_live_draw_method, which can never fire
+        # here (rsx_live_draw.c is D3D12-only -- D69), and a probe that cannot report
+        # is worse than none, because its silence reads as evidence. This is the
+        # function the FIFO walker actually calls on device.
+        path="libs/video/rsx_draw_engine.c",
+        base_sha256="1c03ccdf4781c7ff998a40095b7f077aa109793e833f4e2022488ac446b534e8",
+        patched_sha256="f04453f5311a155149906b42b4ac6435d70af7c9d7ef2a61914ede80294568bd",
+        compile=False,   # needs engine headers; verified out of tree with
+                         # gcc -fsyntax-only -Wall (clean) and executed below
+        replacements=(
+            (r"""void rsx_draw_engine_method(u32 method, u32 arg)
+{
+    if (!g.ready) return;
+""",
+             r"""void rsx_draw_engine_method(u32 method, u32 arg)
+{
+    /* D71: the funnel between the FIFO walker and the dispatcher.
+     *
+     * The device census counts calls INSIDE rsx_dispatch_method and it froze at
+     * "words=4096 begin=0" while the [flip] heartbeat showed the guest's FIFO
+     * fully consumed (get==put=0x000496E0) -- so between "the title put commands
+     * in" and "the dispatcher saw them" something ate the stream (docs/black-screen.md).
+     * This function is that something: it is the walker's only route to the
+     * dispatcher, and it has exits before rsx_dispatch_method is ever reached.
+     * Counting the entry, each exit, and the handoff names the one being taken:
+     *
+     *   in grows while the census words stay frozen -> the engine is eating them:
+     *     notready = g.ready never came up (init failed -- the same latch shape
+     *       that permanently silences rsx_live_draw, D69; here it would mean the
+     *       Vulkan backend never registered and NOTHING can draw);
+     *     store    = every method was a plain register write, i.e. the command
+     *       stream really carries no primitive, which is a guest-side finding
+     *       reached from the engine side;
+     *     rest ~ census words -> methods did reach the dispatch call.
+     *   in frozen as well -> the walker stopped calling: the D66/D67 stall, and
+     *     no engine fix will help.
+     *
+     * Observational only: no control flow changes, same 4096-call cadence as the
+     * census so the lines interleave, plain statics (unsynchronised, like every
+     * other counter here). Field names avoid "begin="/"end=" for the greps. */
+    static u32 e_in, e_notready, e_store, e_block;
+    if (!g.ready) { ++e_notready; return; }
+    if (++e_in % 4096u == 0u) {
+        e_block += 4096u;
+        fprintf(stderr, "[eng-ingress] in=%u notready=%u store=%u rest=%u\n",
+                (unsigned)e_block, (unsigned)e_notready, (unsigned)e_store,
+                (unsigned)(e_block - e_notready - e_store));
+    }
+"""),
+            (r"""    if (m < 0x2000u && s_run_class[m >> 2] == ENG_RUN_STORE && !cap) { g.rsx.regs[m >> 2] = arg; return; }
+""",
+             r"""    if (m < 0x2000u && s_run_class[m >> 2] == ENG_RUN_STORE && !cap) { g.rsx.regs[m >> 2] = arg; ++e_store; return; }
+"""),
+        ),
+    ),
+)
+
+
 def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     """Apply the Android runtime SDK's overlays (fail-closed, fork hashes).
 
@@ -5114,6 +5188,7 @@ def apply_runtime_sdk_overlays(ps3recomp_root: Path) -> None:
     _apply_file_overlays(root, D55_FEA_FILE_OVERLAYS)
     _apply_file_overlays(root, D57_CENSUS_FILE_OVERLAYS)
     _apply_file_overlays(root, D67_INGRESS_FILE_OVERLAYS)
+    _apply_file_overlays(root, D71_ENGINE_INGRESS_FILE_OVERLAYS)
 
 
 def main() -> int:
@@ -5157,7 +5232,8 @@ def main() -> int:
                             *D52_MEMORY_FILE_OVERLAYS,
                             *D55_FEA_FILE_OVERLAYS,
                             *D57_CENSUS_FILE_OVERLAYS,
-                            *D67_INGRESS_FILE_OVERLAYS):
+                            *D67_INGRESS_FILE_OVERLAYS,
+                            *D71_ENGINE_INGRESS_FILE_OVERLAYS):
                 final_states[overlay.path] = overlay.patched_sha256
             # Idempotent fast path: the chain is a ONE-WAY sequence of guarded
             # edits (each group's base is the previous group's output), so a

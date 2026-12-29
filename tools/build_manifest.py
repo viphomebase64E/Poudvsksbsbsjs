@@ -49,10 +49,24 @@ GAME_CONFIG = "config/contrast.json"
 PROBES = {
     "rsx_census": ("marker", "[rsx-census]"),    # D57: words reaching rsx_dispatch_method
     "ld_ingress": ("marker", "[ld-ingress]"),    # D67: ingress/drops at the live-draw funnel
+    "eng_ingress": ("marker", "[eng-ingress]"),  # D71: walker->dispatcher funnel, the Android path
     "waitprof": ("marker", "[waitprof]"),        # D59: parked vs polling, per guest site
     "guest_threads": ("file", "tools/guest_threads.py"),
     "device_fps": ("file", "tools/device_fps.py"),
     "boot_fork": ("file", "tools/boot_gate.sh"),
+}
+
+
+# A probe can be compiled into the binary and still be structurally unable to speak.
+# D67's [ld-ingress] sits in rsx_live_draw_method, and rsx_live_draw.c is D3D12-only
+# (HWND / ID3D12Device / LoadD3DLibrary) and gated on RSX_LIVE_DRAW, which Android never
+# sets -- so on a device log its absence is a fact about the platform, not a broken build.
+# Saying "the log should have printed it" would be the same class of error as the D67
+# reading of the frozen census, so the note travels with the manifest.
+PROBE_NOTES = {
+    "ld_ingress": "compiled, but inert on Android: rsx_live_draw.c is D3D12-only and "
+                  "RSX_LIVE_DRAW is never set (D69); the live funnel on device is "
+                  "[eng-ingress] (D71)",
 }
 
 
@@ -120,6 +134,7 @@ def cmd_write(args: argparse.Namespace) -> int:
         },
         "runtime_defaults": _runtime_defaults(root),
         "probes": _probe_state(root),
+        "probe_notes": {k: v for k, v in PROBE_NOTES.items()},
         "evidence": dict(pair.split("=", 1) for pair in (args.evidence or []) if "=" in pair),
     }
     cfg = root / GAME_CONFIG
@@ -205,6 +220,11 @@ def cmd_verify_log(args: argparse.Namespace) -> int:
         marker = markers.get(name)
         if attributed and manifest["probes"][name] and marker:
             if marker not in text:
+                if name in PROBE_NOTES:
+                    # not a problem: this probe cannot fire on this platform
+                    print(f"verify-log|NOTE: {marker} absent by design -- "
+                          f"{PROBE_NOTES[name]}")
+                    continue
                 problems.append(f"the build compiles {marker} (manifest probes.{name}) but "
                                 "this log never printed it")
     print(f"verify-log|build_commit={found.group(1) if found else '-'} "

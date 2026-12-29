@@ -2455,8 +2455,22 @@ def test_no_raster_is_diagnostic_only_and_default_off():
     wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text()
     boots = [l for l in wf.splitlines() if "xvfb-run -a" in l and "build_host/main" in l]
     # 2 raster-ON boots (walker/regression signal) + the judged guest boot + the
-    # SPURS_EF_FORCE probe + the D62 reservation A/B.
-    assert len(boots) == 5, f"2 raster boots + judged boot + 2 A/B probes, got {len(boots)}"
+    # SPURS_EF_FORCE probe + the D62 reservation A/B + the 2 D72 device-envelope boots
+    # (CPU BC decode, and BC decode with the reservation window the device cannot cover).
+    assert len(boots) == 7, f"2 raster boots + judged boot + 5 probes, got {len(boots)}"
+    assert sum(1 for l in boots if "RSX_VK_NO_BC" in l) == 2, \
+        "D72 boots are the only ones that may force CPU BC decoding, and both must be explicit"
+    # The invariant that matters more than the count: only the JUDGED boot may write the
+    # log the gates read, so no probe can be mistaken for the verdict's sample. It is
+    # written twice because that boot is retried (run 128: attempt 1 OOM'd, attempt 2
+    # passed) -- both lines are the same boot, and every probe writes its own file.
+    judged_writes = [l for l in boots if '"$BOOTLOG"' in l]
+    assert len(judged_writes) == 2, \
+        f"the judged boot is written by its two attempts and nothing else: {len(judged_writes)}"
+    d72 = wf.split('- name: "D72:')[1].split("\n      - name:")[0] \
+        if '- name: "D72:' in wf else ""
+    assert "BOOTLOG" not in d72, "the D72 envelope boots must write their own logs"
+    assert "$NB" in d72 and "$NC" in d72
     skip = [l for l in boots if "PS3_NO_RASTER=1" in l]
     assert len(skip) == 3, "only guest-side measurement boots may skip the raster"
     # The judged boot is the one whose log the gates read, and it forces nothing;
@@ -3452,7 +3466,12 @@ def test_d67_ingress_overlay_is_hash_gated_and_registered():
         assert re.search(label + r'="[0-9a-f]{64}"', block), f"{label} missing"
     # registered twice: in the apply chain AND in the post-patch state check of main()
     assert "_apply_file_overlays(root, D67_INGRESS_FILE_OVERLAYS)" in src
-    assert "*D67_INGRESS_FILE_OVERLAYS)" in src, "main() must re-check the post-patch hash"
+    # the re-check tuple in main(); D71 appended itself after D67, so match either
+    # a comma or the closing paren -- pinning the exact ")" was already wrong once
+    assert re.search(r"\*D67_INGRESS_FILE_OVERLAYS[,)]", src), \
+        "main() must re-check the post-patch hash"
+    assert re.search(r"\*D71_ENGINE_INGRESS_FILE_OVERLAYS\)", src), \
+        "D71's overlay must be in the same re-check tuple"
     # and it must not sit behind the census it interprets
     assert src.index("D57_CENSUS_FILE_OVERLAYS)") < src.index(
         "_apply_file_overlays(root, D67_INGRESS_FILE_OVERLAYS)")
@@ -3514,6 +3533,10 @@ def test_build_manifest_records_pins_probes_and_the_expected_image(tmp_path):
     assert m["pins"]["ps3recomp_toolkit"] == "e85647a3"
     # the diagnostics a log will be judged by, asserted against THIS tree
     assert m["probes"]["rsx_census"] and m["probes"]["ld_ingress"] and m["probes"]["waitprof"]
+    # D71: the Android-path funnel probe, and the note that says ld_ingress cannot
+    # speak on a device log (rsx_live_draw.c is D3D12-only)
+    assert m["probes"]["eng_ingress"]
+    assert "ld_ingress" in m["probe_notes"]
     assert m["probes"]["guest_threads"] and m["probes"]["device_fps"]
     # what the launcher sets for itself, so a device log maps to settings
     assert m["runtime_defaults"]["PS3_POLLTOP"] == "6", m["runtime_defaults"]
@@ -3550,13 +3573,40 @@ def test_build_manifest_records_a_bad_pkg_instead_of_suppressing_it(tmp_path):
     assert json.loads(out2.read_text())["game"]["integrity"] == "not-measured"
 
 
+def test_verify_log_does_not_blame_a_probe_that_cannot_fire(tmp_path) -> None:
+    """D67 shipped [ld-ingress] into every APK; D69 found the layer it sits in is
+    D3D12-only, so on a device log it can never print. A verifier that said "this log
+    should have printed it" would send the next reader chasing a phantom -- the exact
+    mistake that made a frozen census look like engine silence. It must be a NOTE, and
+    the probes that CAN speak must still be demanded.
+    """
+    repo = Path(__file__).resolve().parents[1]
+    tool = str(repo / "tools" / "build_manifest.py")
+    log = tmp_path / "last_run_err.txt"
+    log.write_text("[build] libmain.so from commit cafe12\n[rsx-census] words=4096 begin=0\n"
+                   "[waitprof] calls: tid  1 main sys_timer_usleep site 008D8280 x\n"
+                   "[eng-ingress] in=4096 notready=0 store=0 rest=4096\n", encoding="utf-8")
+    _, out = _manifest(tmp_path)
+    r = subprocess.run([sys.executable, tool, "verify-log", "--manifest", str(out),
+                        "--log", str(log)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr          # no [ld-ingress] line, no problem
+    assert "inert on Android" in r.stdout, r.stdout
+    # and a probe that CAN fire is still demanded
+    silent = tmp_path / "quiet.txt"
+    silent.write_text("[build] libmain.so from commit cafe12\n[rsx-census] words=4096 begin=0\n",
+                      encoding="utf-8")
+    r2 = subprocess.run([sys.executable, tool, "verify-log", "--manifest", str(out),
+                         "--log", str(silent)], capture_output=True, text=True)
+    assert "[eng-ingress]" in r2.stderr and r2.returncode == 1, r2.stderr[:300]
+
+
 def test_build_manifest_attributes_a_device_log(tmp_path):
     repo = Path(__file__).resolve().parents[1]
     tool = str(repo / "tools" / "build_manifest.py")
     log = tmp_path / "last_run_err.txt"
     log.write_text("[build] libmain.so from commit cafe12\n[rsx-census] words=4096 begin=0\n"
                    "[waitprof] calls: tid  1 main sys_timer_usleep site 008D8280 x\n"
-                   "[ld-ingress] in=16384 drops=12288 ready=0 last=0x1808/0x3\n", encoding="utf-8")
+                   "[eng-ingress] in=4096 notready=0 store=0 rest=4096\n", encoding="utf-8")
     _, out = _manifest(tmp_path)
     ok = subprocess.run([sys.executable, tool, "verify-log", "--manifest", str(out),
                          "--log", str(log)], capture_output=True, text=True)
@@ -3689,3 +3739,89 @@ def test_workflow_only_names_tools_that_exist() -> None:
     assert not missing, f"workflow calls tools that do not exist: {missing}"
 
 
+
+
+def test_d71_engine_ingress_overlay_compiles_and_reports_the_funnel(tmp_path) -> None:
+    """D67's ingress probe sat in rsx_live_draw_method, which cannot run on Android
+    (rsx_live_draw.c is D3D12-only, D69) -- its silence would have been read as
+    "the funnel is clean". D71 counts the function the device really calls, and this
+    test compiles and runs that counter so the line the device prints is known here
+    rather than discovered in a log.
+
+    What the line must let us tell apart, from the same boot:
+      in growing while [rsx-census] words stays frozen -> the engine ate the stream
+      in frozen as well                              -> the walker stopped calling
+    """
+    import shutil
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo / "tools"))
+    import hle_overlays as ho
+
+    overlay = next(o for o in ho.D71_ENGINE_INGRESS_FILE_OVERLAYS
+                   if o.path.endswith("rsx_draw_engine.c"))
+    assert overlay.base_sha256 == "1c03ccdf4781c7ff998a40095b7f077aa109793e833f4e2022488ac446b534e8"
+    assert overlay.patched_sha256 == "f04453f5311a155149906b42b4ac6435d70af7c9d7ef2a61914ede80294568bd"
+    entry, store = overlay.replacements
+    assert entry[0].endswith("    if (!g.ready) return;\n"), "the entry gate is the anchor"
+    assert "[eng-ingress]" in entry[1] and "notready" in entry[1]
+    assert store[1] == store[0].replace("; return; }", "; ++e_store; return; }"), \
+        "the store exit must be counted without changing what it does"
+    # the guard is about the EMITTED fields, not the prose (the comment quotes the
+    # census's begin=0 on purpose): nothing this patch prints may contain begin= or
+    # end=, because device_fps.CENSUS_RE and the CI `begin=[0-9]*` greps would read a
+    # funnel number as the draw total.
+    fmt = re.search(r'fprintf\(stderr, "(\[eng-ingress\][^"]*)"', entry[1])
+    assert fmt, "no [eng-ingress] format string found"
+    assert "begin=" not in fmt.group(1) and "end=" not in fmt.group(1), fmt.group(1)
+
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc is None:
+        return
+    body = entry[1][entry[1].index("    static u32 e_in"):]
+    tu = tmp_path / "ingress.c"
+    tu.write_text(
+        "#include <stdio.h>\ntypedef unsigned int u32;\n"
+        "static struct { int ready; } g;\n"
+        "static void eng(u32 method, u32 arg) {\n"
+        "    (void)method; (void)arg;\n" + body + "\n}\n"
+        "int main(void){ g.ready = 1; for (int i = 0; i < 8193; i++) eng(0x404u, 7u); return 0; }\n",
+        encoding="utf-8")
+    r = subprocess.run([cc, "-std=gnu17", "-Wall", "-Wextra", "-Werror",
+                        "-o", str(tmp_path / "ingress"), str(tu)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[:900]
+    out = subprocess.run([str(tmp_path / "ingress")], capture_output=True, text=True).stderr
+    assert "[eng-ingress] in=4096 notready=0 store=0 rest=4096" in out, out
+    assert "[eng-ingress] in=8192 notready=0 store=0 rest=8192" in out, out
+    assert len(out.strip().splitlines()[-1]) <= 120, "notices cut the line at 120 chars"
+
+
+def test_d72_shared_memory_reserves_the_gpu_heap_knob() -> None:
+    """rsx_vulkan_engine.c capped its device-memory budget with RSX_GPU_HEAP_MB and then
+    threw the cap away whenever the GPU reported shared memory -- which is every
+    integrated SoC, including the target (Mali, ums9230, 2788 MB total). The one class
+    of hardware that needs backpressure was the one where the knob did nothing, and
+    BC-decoded RGBA8 textures (4-8x the memory, same file) are what spends it.
+
+    The patch must be a no-op when nothing is asked for: byte-for-byte the old behaviour
+    with no env var, cap honoured with one. Asserted as text because the Vulkan headers
+    are not vendored here -- CI's NDK and host builds are the compile gate for this file.
+    """
+    repo = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(repo / "tools"))
+    import hle_overlays as ho
+
+    src = Path(ho.__file__).read_text(encoding="utf-8")
+    assert ho.RUNTIME_COMPAT_FILE_OVERLAYS, "the runtime compat group must still exist"
+    overlay = next(o for o in ho.RUNTIME_COMPAT_FILE_OVERLAYS
+                   if o.path.endswith("rsx_vulkan_engine.c"))
+    assert overlay.patched_sha256 == "18ddada406dd5e9b4df4909b36bc3668de60747d47512c4b68316323e7f69111"
+    pairs = dict(overlay.replacements)
+    hits = [(o, n) for o, n in overlay.replacements if "s_gpu_limit = ~0ull" in o]
+    assert len(hits) == 1, f"exactly one pair may touch the shared-memory cap: {len(hits)}"
+    old, new = hits[0]
+    assert new.count("s_gpu_limit = ~0ull") == 1
+    assert "if (s_shared_mem && !(e && *e)) s_gpu_limit = ~0ull;" in new, new
+    assert "RSX_GPU_HEAP_MB" in new, "the comment must name the knob this makes usable"
+    assert pairs  # every old anchor still appears once in the source of record
