@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Contrast Port</string>
+    <string name="app_title">Contrast · Android порт</string>
+    <string name="status_pick_pkg">Өз PS3 PKG файлыңызды таңдаңыз. Файл құрылғыда қалады, ешқайда жіберілмейді.</string>
+    <string name="status_checking">Тексеріліп жатыр…</string>
+    <string name="btn_pick_pkg">PKG таңдау</string>
+    <string name="btn_play">PLAY</string>
+    <string name="pad_idle">Басқару: сол жақ — стик, оң жақ — батырмалар</string>
+    <string name="toast_no_runtime">Ойын ядросы осы құрастыруда жоқ</string>
+</resources>
