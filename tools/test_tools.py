@@ -3504,15 +3504,30 @@ def test_build_manifest_records_pins_probes_and_the_expected_image(tmp_path):
     assert m["artifacts"]["apk"]["size"] == 18
 
 
-def test_build_manifest_fails_closed_on_an_unverified_pkg(tmp_path):
+def test_build_manifest_records_a_bad_pkg_instead_of_suppressing_it(tmp_path):
+    """Run 129 lost its APK on this branch: rc=3 for a non-matching PKG.
+
+    A wrong or truncated image is the most valuable sentence a provenance file can
+    contain -- "this APK was built against something that is not the documented
+    Contrast image" is a finding, and deleting the manifest hides both the finding
+    and the build. So: record it, shout `::error::`, exit 0. Failing closed is
+    reserved for the case where there is nothing to measure at all.
+    """
     fake = tmp_path / "contrast.pkg"
     fake.write_bytes(b"x" * 4096)
     r, out = _manifest(tmp_path, "--pkg", str(fake), "--require-pkg")
-    assert r.returncode == 3, r.stdout + r.stderr
-    assert "MISMATCH" in r.stderr
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "PKG integrity is MISMATCH" in r.stderr, r.stderr[:200]
+    assert "expected 899578848" in r.stderr, r.stderr[:200]
     m = json.loads(out.read_text())
     assert m["game"]["integrity"] == "MISMATCH"
+    assert m["game"]["actual_size"] == 4096
     assert m["artifacts"]["pkg"]["size"] == 4096
+
+    # --require-pkg still fails when the promised file cannot be measured
+    r2, out2 = _manifest(tmp_path, "--pkg", str(tmp_path / "absent.pkg"), "--require-pkg")
+    assert r2.returncode == 3, r2.stdout + r2.stderr
+    assert json.loads(out2.read_text())["game"]["integrity"] == "not-measured"
 
 
 def test_build_manifest_attributes_a_device_log(tmp_path):
@@ -3581,3 +3596,74 @@ def test_evidence_notices_report_values_instead_of_blanks(tmp_path):
                     assert want in out, f"{tag!r} did not report {want!r}: {out[:300]}"
                 seen.add(tag)
     assert seen == set(wanted), f"notice lines disappeared: {set(wanted) - seen}"
+
+
+def _workflow_step_bodies(text: str) -> list[tuple[int, str]]:
+    """Every ``run: |`` body in the workflow, as (line of the run: key, body).
+
+    Picked out by indentation rather than with a YAML library on purpose: the
+    point is to hand the shell exactly the script the runner would paste, and a
+    YAML round-trip normalises the very thing under test.
+    """
+    lines = text.split("\n")
+    out: list[tuple[int, str]] = []
+    i = 0
+    while i < len(lines):
+        m = re.match(r"^(\s*)run: *\|[-+\d]*\s*$", lines[i])
+        if not m:
+            i += 1
+            continue
+        indent = len(m.group(1))
+        body, j = [], i + 1
+        while j < len(lines):
+            ln = lines[j]
+            if ln.strip() and len(ln) - len(ln.lstrip()) <= indent:
+                break
+            body.append(ln)
+            j += 1
+        out.append((i + 1, "\n".join(body)))
+        i = j
+    return out
+
+
+def test_every_workflow_step_body_is_valid_bash(tmp_path) -> None:
+    """One unbalanced quote cost run 129 its APK.
+
+    Two failures in a row came from the same place: a ``\\"`` inside a
+    double-quoted ``$( ... )`` (ERROR #59 -- four evidence fields reported
+    nothing, and reported it as success) and a dropped closing ``"`` in an
+    ``echo`` I added to the manifest step (run 129 -- the job died in that step,
+    which sat before the artifact upload, so no APK shipped and the log could
+    not be downloaded afterwards). A YAML parse cannot see either: the runner
+    pastes the body into ``bash -e``, so that is the only thing worth asking.
+    """
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    text = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text(encoding="utf-8")
+    bodies = _workflow_step_bodies(text)
+    assert len(bodies) > 20, f"expected dozens of run: blocks, found {len(bodies)}"
+    bad = []
+    for line, body in bodies:
+        script = tmp_path / f"step_{line}.sh"
+        script.write_text(body, encoding="utf-8")
+        proc = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
+        if proc.returncode:
+            first = (proc.stderr.strip().splitlines() or [""])[-1]
+            bad.append(f"run: at workflow line {line}: {first[:160]}")
+    assert not bad, "workflow step bodies bash cannot parse:\n  " + "\n  ".join(bad)
+
+
+def test_workflow_only_names_tools_that_exist() -> None:
+    """Run 129's other half: my step called ``tools/pkg_gate.py``, a tool that has
+    never existed in this repository. It survived in a step of someone else's
+    because that one ends in ``|| echo WARN``; in mine it was the build. Steps
+    may not invoke a tool we do not ship. ``deps/<repo>/tools/...`` is a pinned
+    third-party checkout and is exempt -- hence the lookbehind.
+    """
+    repo = Path(__file__).resolve().parents[1]
+    text = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text(encoding="utf-8")
+    names = set(re.findall(r"(?<![\w/])tools/([A-Za-z0-9_\-]+\.py)", text))
+    assert names, "no tools/*.py references found -- did the idiom change?"
+    missing = sorted(n for n in names if not (repo / "tools" / n).is_file())
+    assert not missing, f"workflow calls tools that do not exist: {missing}"

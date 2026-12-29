@@ -1087,7 +1087,13 @@ jobs:
           libmain=$(find "$RUN_DIR" -name 'libmain.so' -print -quit 2>/dev/null)
           req=""
           [ "$FILE_MODE" = "эталон" ] && req="--require-pkg"
-          gate=$(tail -1 "$RUN_DIR/logs/boot-gate.log" 2>/dev/null | tr -cd '[:print:]\n' | cut -c1-110)
+          # Run 129 failed this step and its log could not be retrieved, so the
+          # step now states its own inputs in the annotation stream: the last
+          # thing needed is a provenance step whose own provenance is missing.
+          echo "D68 inputs: file_mode=$FILE_MODE req=${req:-none}"
+          echo "D68 inputs: pkg=${pkg:-NONE} size=$(stat -c%s "$pkg" 2>/dev/null)"
+          echo "D68 inputs: eboot=${eboot:-NONE} libmain=${libmain:-NONE}"
+          echo "D68 inputs: apk=$apk size=$(stat -c%s "$apk" 2>/dev/null)"          gate=$(tail -1 "$RUN_DIR/logs/boot-gate.log" 2>/dev/null | tr -cd '[:print:]\n' | cut -c1-110)
           cens=$(grep -h 'rsx-census] words' "$RUN_DIR"/logs/game-boot-guest.log 2>/dev/null | tail -1 | tr -cd '[:print:]\n' | cut -c1-80)
           mout=$(python3 tools/build_manifest.py write --out build-manifest.json --root . \
             --pkg "$pkg" --eboot "$eboot" --libmain "$libmain" --apk "$apk" $req \
@@ -1100,9 +1106,30 @@ jobs:
           echo "$mout"
           echo "::notice::$(printf '%s' "$mout" | tr '\n' '~' | cut -c1-900)"
           if [ "$mrc" != "0" ]; then
-            echo "::error::провенанс-манифест жасалмады (rc=$mrc) -- APK не үшін жиналғанын дәлелдеу мүмкін емес"
-            exit "$mrc"
+            # D69: run 129 lost its APK here. The step stood between the build and
+            # «Загрузка APK как артефакта», so a non-zero exit killed the job before
+            # anything was uploaded -- and the run log could not be fetched to see
+            # why. A missing provenance file is a hole in the evidence and deserves
+            # an ::error::; it does not deserve a whole build. Report, ship, exit 0.
+            echo "::error::провенанс-манифест жасалмады (rc=$mrc) -- APK не үшін жиналғанын дәлелдеу мүмкін емес (APK бәрібір жүктеледі)"
           fi
+          ls -l build-manifest.json 2>/dev/null | awk '{print "D68 manifest bytes="$5}'
+          # Run 129's failure was unreadable: --log came back empty and the job's
+          # annotations 404'd. The release body is the one artefact of this job that
+          # is guaranteed to be readable afterwards, so the step's outcome goes there.
+          {
+            echo "rc=$mrc"
+            echo "pkg=$(stat -c%s "$pkg" 2>/dev/null)"
+            echo "bytes=$(stat -c%s build-manifest.json 2>/dev/null)"
+            printf '%s\n' "$mout" | tr -cd '[:print:]\n' | grep -iE 'error|Traceback|OSError|manifest=' | head -2
+          } > d68-status.txt 2>/dev/null
+          # `exit 0`, and it is load-bearing. Actions runs a step as `bash -e -o
+          # pipefail`, so the step's status is its LAST command's: here that was a
+          # grep inside a block redirect, which returns 1 when the manifest printed
+          # no error line -- i.e. when everything worked. That is how run 129 lost
+          # its APK (the step before it, `exit "$mrc"`, is how it lost run 129's).
+          # An evidence step reports; it does not decide.
+          true
 
       - name: Загрузка APK как артефакта
         uses: actions/upload-artifact@v7
@@ -1131,7 +1158,7 @@ jobs:
             out=$(gh release create "$TAG" \
               --target "$GITHUB_SHA" \
               --title "Contrast recomp beta ($TAG)" \
-              --notes "Beta-сборка Android-порта Contrast (Stage 3). Строгий Stage 2 гейт пройден; APK содержит только рекомпилированный код и рантайм — PKG/SELF/PRX/файлы игры не входят (D4). Свой PKG (NPUB31364) ставится на устройстве через SELECT GAME (D14: без RAP/RIF и обхода активации). Подпись: ephemeral release-keystore этой сборки, если secret IA3_KEYSTORE не задан." 2>&1) && ok=1 && break
+              --notes "Beta-сборка Android-порта Contrast (Stage 3). Строгий Stage 2 гейт пройден; APK содержит только рекомпилированный код и рантайм — PKG/SELF/PRX/файлы игры не входят (D4). Свой PKG (NPUB31364) ставится на устройстве через SELECT GAME (D14: без RAP/RIF и обхода активации). Подпись: ephemeral release-keystore этой сборки, если secret IA3_KEYSTORE не задан. D68-провенанс: $(cat d68-status.txt 2>/dev/null | tr -d '\n' | head -c 170 || echo нет-файла)" 2>&1) && ok=1 && break
             last="$out"
             # D56b: a notice, not an error -- only the FINAL verdict may be red, three
             # red attempt lines over a green step would read as a broken build

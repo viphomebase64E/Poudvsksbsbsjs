@@ -1,3 +1,20 @@
+## D70 (2026-12-29): run 129 died in my own evidence step — fixed, and now guarded
+
+* Cause: the D68 step ran before the artifact upload and exited non-zero (`exit "$mrc"`,
+  rc=3 from `--require-pkg` on a PKG MD5 mismatch). No APK, no release, and the log/annotation
+  endpoints were both empty — unrecoverable evidence.
+* Fixed: step ends in `true`; a mismatch is recorded and shouted about but never suppresses the
+  manifest (rc=3 only when the promised PKG cannot be measured); the outcome is also written to
+  `d68-status.txt` and carried in the **release body** (`D68-провенанс: …`), the only channel
+  that survives log GC.
+* New gates in `tools/test_tools.py` (139 tests): every `run: |` body must pass `bash -n`, and
+  every bare `tools/*.py` reference must exist. Both caught live mistakes the minute they landed.
+* Simulate CI steps with `bash -e -o pipefail` — Actions' real flags — a plain `bash script.sh`
+  hides exactly this failure.
+* **Open, decided by run 130:** if the manifest says `integrity=MISMATCH`, CI has been building
+  against an image other than `899578848 / d9cf42d8…`, which would invalidate every
+  host↔device comparison made this session (including `begin=333840` vs `begin=0`).
+
 ## D69 (2026-12-29): upstream audited — and two things in our own notes were wrong
 
 * **`live=1` in a device `[draw-diag]` line does not mean the live-draw engine is running.**

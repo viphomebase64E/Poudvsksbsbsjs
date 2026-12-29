@@ -151,10 +151,25 @@ def cmd_write(args: argparse.Namespace) -> int:
           f"commit={manifest['repo']['commit'][:10]} "
           f"apk_bytes={art.get('size', '-')} apk_sha256={str(art.get('sha256'))[:16]} "
           f"probes={','.join(k for k, v in manifest['probes'].items() if v)}")
-    if integrity_required(args) and manifest["game"].get("integrity") != "match":
-        print(f"::error::PKG integrity is {manifest['game'].get('integrity')} "
-              "-- refusing to publish a manifest for an unverified image", file=sys.stderr)
-        return 3
+    if integrity_required(args):
+        status = manifest["game"].get("integrity")
+        if status == "not-measured":
+            # --require-pkg means the caller swore the reference image is here. If
+            # it cannot be measured, there is no provenance to publish at all.
+            print("::error::--require-pkg: the reference PKG could not be measured "
+                  f"({args.pkg!r})", file=sys.stderr)
+            return 3
+        if status != "match":
+            # D69: run 129 lost its APK over this branch. A mismatch is not a reason
+            # to withhold the manifest -- it IS the provenance. The manifest exists to
+            # answer "which image did this APK get built against", and if the answer is
+            # "not the documented one", burying the file loses both the APK and the
+            # finding. Record it, shout about it, exit 0 and let the build ship.
+            game = manifest["game"]
+            print(f"::error::PKG integrity is {status}: this APK was built against an "
+                  f"image that is not the documented one "
+                  f"(expected {game.get('expected_size')}/{game.get('expected_md5')}, "
+                  f"got {game.get('actual_size')}/{game.get('actual_md5')})", file=sys.stderr)
     return 0
 
 

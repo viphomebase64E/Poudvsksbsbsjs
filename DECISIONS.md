@@ -1753,3 +1753,42 @@ flight):** the census block line should carry the block's *composition* — `blk
 only", and those two have opposite fixes. `rsx_dispatch_method` is the right place: one anchor,
 already proven to patch, and the printed tag stays `[rsx-census]` so the judge regexes keep
 working.
+
+## D70 (2026-12-29): run 129 post-mortem — an evidence step must not be able to decide the build
+
+Run 129 (`52547990577`) failed, and the failing step was the one I had added in D68,
+«провенанс-манифест APK». It sat *before* «Загрузка APK как артефакта», so `exit "$mrc"`
+took the artifact upload, the release and the evidence dump down with it: **no APK at all,
+and afterwards `gh run view --log` returned an empty archive and both annotation endpoints
+404'd** — so the failure could not be read either. Reproduced locally in ~2 minutes with the
+body extracted from the YAML and run under `bash -e -o pipefail`, the way Actions runs it.
+
+Three rules, all now enforced:
+
+1. **An evidence step reports; it does not decide.** The manifest step ends in `true` with a
+   comment explaining that Actions runs each step as `bash -e -o pipefail`, so the step's
+   status is its *last command's* — and the last command was a `grep | head` inside a block
+   redirect, which returns 1 precisely when nothing was wrong. My local simulation had not
+   used `-e -o pipefail`, so it said "OK" while CI said "fail"; from now on a simulation that
+   is meant to prove a step safe runs under the same flags.
+2. **`--require-pkg` no longer fails on a mismatch.** D68 made an unverified image a hard
+   error (rc=3). That was backwards: *"this APK was built against an image that is not the
+   documented one"* is the single most valuable sentence a provenance manifest can contain,
+   and suppressing the manifest over it lost both the finding and the build. Now the mismatch
+   is recorded in the file, printed with expected/got size+md5, and the command exits 0; it
+   still returns 3 when the promised PKG cannot be measured at all.
+3. **A step may not name a tool we do not ship.** Run 129's first draft also called
+   `tools/pkg_gate.py`, which has never existed in this repository — I wrote the line from
+   memory. Two tests were added to `tools/test_tools.py`: `bash -n` over every `run: |` body
+   in the workflow (extracted by indentation, deliberately not through a YAML round-trip),
+   and every bare `tools/*.py` reference must resolve to a file in the repo. Both fired
+   immediately: within one editing session they caught a dropped closing quote and an
+   unterminated notes string — the same family as ERROR #59's `\"` bug, which had already
+   cost four evidence fields their contents.
+
+**The lead this turns into.** If run 130's manifest reports `integrity=MISMATCH` for the real
+download, then CI has been building against a *different image* than the one
+`config/contrast.json` documents (899578848 / `d9cf42d8…`) — and every host↔device comparison
+in this session, including `begin=333840` vs `begin=0`, has been comparing two different games.
+The release body now carries `D68-провенанс: rc=… pkg=… bytes=…`, because the release is the
+one output of the job that is guaranteed readable after the logs are gone.
