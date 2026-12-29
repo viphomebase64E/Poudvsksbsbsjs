@@ -1,3 +1,27 @@
+## D69 (2026-12-29): upstream audited — and two things in our own notes were wrong
+
+* **`live=1` in a device `[draw-diag]` line does not mean the live-draw engine is running.**
+  `rsx_live_draw.c` at our pin (`7c346c0a`) and at the tip (`0afae3bc`) is D3D12-only (`HWND`,
+  `ID3D12Device`, `LoadD3DLibrary`) and is gated on `RSX_LIVE_DRAW` (`rsx_live_draw_enabled`,
+  `:1255`). So the sibling ports' Android `[live-draw]` logs come from *their* fork, not ours.
+* **The census's `words=4096` was never a sampling bound and `begin=0` is the real number.** The
+  D57 line prints once per 4096 *calls* to `rsx_dispatch_method`, so a device log that stops at
+  `words=4096 begin=0` means between 4096 and 8191 methods reached the dispatcher and none of
+  them was `SET_BEGIN_END`. The host gate reads `words=2383872 begin=333840` from the same code.
+  The `drawprobe` annotation now prints `beginmax=` correctly (D68), so run 129's device-side
+  `begin` is verifiable without the user's logcat.
+* **Pin bump cost measured:** 26 of 48 hash-anchored overlay files match the upstream tip, 22
+  drifted (`rsx_dispatch.c`, `rsx_draw_engine.c`, `cellSaveData.c`, `ppu_fs.cpp`, …). `hle_overlays`
+  fails closed, so a bump is a deliberate re-anchoring pass — planned *after* `begin=0` is
+  explained, because bumping the pin mid-diagnosis destroys the host↔device comparison.
+* **Open mechanism worth fixing:** `rsx_live_draw.c` clears `g.ready` at seven sites (five D3D
+  teardown steps, `8746` movie present, `9293` present) and sets it once at init (`~8361`);
+  `rsx_live_draw_init_renders` (`:6937`) does not re-arm it. One failed present = permanent
+  silence, with no log line. If we ever carry a live-draw path on Android, latch it with a counter.
+* **Next instrument (designed, not applied — it changes patch hashes):** add block composition to
+  the `[rsx-census]` line — `blk_calls/blk_begin/blk_end/top=0x%Xx%u` — so the frozen device
+  counter can distinguish "the walker stopped calling us" from "it called with state stores only".
+
 # HANDOFF — Contrast (NPUB31364) PS3 recomp → Android APK
 
 Last updated at **D34 (FAILCLOSED7)**. Read this first, then `DECISIONS.md`

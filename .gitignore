@@ -39,3 +39,7 @@ android/.gradle/
 # Диагностика с устройства (Drive/ZIP/дампы) — не коммитятся
 google_drive/
 iso-bank-sha256.txt
+
+# scratch trees the agent clones inside the sandbox (runtime checkouts, vendored
+# tarballs): they are ~1.1 GB and would swallow a turn-end patchset (cap ~128 MB).
+.scratch/

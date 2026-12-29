@@ -1697,3 +1697,59 @@ device log-мен (`last_run_err_head-4.txt`) нақты bash-та қосып, `
   (host-тың өзіндегі 2-басқармалы stall — D46 желісі).
 * `waitsites lrs=` — бос, себебі дәл осы ERROR #59; 129-дан кейін host-тың usleep lr
   гистограммасы нақты келеді.
+
+## D69 (2026-12-29): what upstream's 115 new commits actually buy us — measured, not assumed
+
+The user's brief now says the port has to be finished without any action on their side, and
+that borrowing another port's scaffolding is allowed. Before taking anything, I measured it
+against the source instead of trusting the changelog. Three results change the plan.
+
+**1. The live-draw engine — the one the sibling ports' Android logs use — is D3D12-only, so
+`live=1` in our device logs is not a configuration we can copy.** `rsx_live_draw_enabled()` is
+`getenv("RSX_LIVE_DRAW")` cached once (`rsx_live_draw.c:1255-1268`), and the file is Windows
+throughout: `HWND`, `ID3D12Device`, one `LoadD3DLibrary()`/`#ifdef _WIN32` each. `gow-ascension-pc`
+does print `[live-draw] method=...` in its Android logs because that fork carries its own live-draw
+port; ours at the pin does not have one. Our device census therefore measures the engine that is
+actually in the APK — `rsx_draw_engine` → `rsx_dispatch_method` (one caller, `rsx_draw_engine.c:6915`
+→ `:6975`, and it is `if (!g.ready) return;` on the way in). Consequence: the `begin=0` in the
+device log is a fact about **our** pipeline, and the `[draw-diag]` line in the sibling's log is a
+different counter from ours (`begin=` vs `ctx->begin_calls=`); no conclusion transfers between them.
+
+**2. A concrete black-screen mechanism exists upstream and is still open at the tip.**
+`rsx_live_draw.c` latches `g.ready = 0` at seven sites — `1735/1748/1757/1779/1808` (the D3D12
+close/flush path: `CloseFence`, `Signal`, `GetCompletedValue`, `SetEventOnCompletion`,
+`SetHandleInformation`, each `if (FAILED(hr)) { g.ready = 0; return; }`), `8746` (movie present) and
+`9293` (`Present`) — and sets `g.ready = 1` exactly once, at init (`~8361`). There is **no
+re-arm on `init_renders`** (`rsx_live_draw_init_renders`, `:6937`, does not touch `g.ready`). One
+transient `Present` failure on a moving/occluded Android window would therefore silence the
+renderer for the rest of the session with nothing in the log to say so. That is worth fixing in
+the port we ship, and it is a *self-reporting* fix (count the latch, print it), which is exactly
+the shape the brief asks for.
+
+**3. Moving the pin from `7c346c0a` to the tip (`0afae3bc`) is a 22-file re-anchoring job, not a
+one-line change — and it would blind the diagnosis in progress.** `hle_overlays.py` anchors 48
+files by base sha256; against the tip **26 match and 22 drifted**, including `rsx_dispatch.c`
+(our census), `rsx_draw_engine.c` (`+995/-104` upstream), `rsx_vulkan_engine.c` (`+1022/-90`),
+`rsx_vulkan_encode.inc` (`+2593/-231`), `cellSaveData.c`, `cellAudio.c`, `sys_fs.c`,
+`sys_ppu_thread.c`, `ppu_fs.cpp`, `ppu_sysprx.cpp`, `tools/ppu_lifter.py`. The tool fails closed,
+which is the behaviour I want; the cost is that every patch body has to be re-checked against
+what upstream rewrote. The tip's `rsx_live_draw.c` is byte-identical to our overlay base
+(`8744480c05f3…`), so D67's ingress counter is unaffected either way.
+
+**Decision.** Keep the pin at `7c346c0a` for the current diagnosis, because the counters we are
+reading (`words/begin/end`, `[ld-ingress]`) are anchored there and the next device log has to be
+comparable with the last one. Take the scaffolding that does **not** require the pin — the
+`dod3-recomp` packaging ideas that make a build self-judging: pre-baked per-device defaults (the
+device is a Mali, and `RSX_VK_NO_BC`-style CPU BC decode at 4-8x texture memory is our exact
+situation), the driver page for `libadrenotools`, and above all **a device-free gate that can
+fail a ship on its own**, so that "no user action" also means "no user judgement". Do the pin
+bump as its own deliberate pass (re-anchor 22 files, re-run every host gate), scheduled after
+`begin=0` is explained — a bump mid-diagnosis destroys the comparison that would explain it.
+
+**Next instrument, designed but not yet applied (it changes patch hashes, and a build was in
+flight):** the census block line should carry the block's *composition* — `blk_calls`,
+`blk_begin`, `blk_end`, `top=0x%Xx%u` — because `words=4096 begin=0` on its own cannot separate
+"the FIFO walker stopped calling the dispatcher" from "it called 4096 times with state stores
+only", and those two have opposite fixes. `rsx_dispatch_method` is the right place: one anchor,
+already proven to patch, and the printed tag stays `[rsx-census]` so the judge regexes keep
+working.
