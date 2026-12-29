@@ -46,7 +46,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Locate preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms" || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -54,7 +57,10 @@ jobs:
 
       - name: Build debug APK
         working-directory: contrast-app
-        run: gradle --no-daemon :app:assembleDebug
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "sdk.dir=$SDK" > local.properties
+          gradle --no-daemon :app:assembleDebug
 
       - uses: actions/upload-artifact@v4
         with:
