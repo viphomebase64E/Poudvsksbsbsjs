@@ -3825,3 +3825,46 @@ def test_d72_shared_memory_reserves_the_gpu_heap_knob() -> None:
     assert "if (s_shared_mem && !(e && *e)) s_gpu_limit = ~0ull;" in new, new
     assert "RSX_GPU_HEAP_MB" in new, "the comment must name the knob this makes usable"
     assert pairs  # every old anchor still appears once in the source of record
+
+
+def test_d73_the_judge_names_the_layer_from_the_two_funnels(tmp_path) -> None:
+    """A probe nobody interprets is a log line away from being ignored.
+
+    D66's verdict said "the title never submitted" from the census alone; D71 added the
+    measurement one layer up, so the judge must now distinguish four situations and say
+    which one it saw -- including the honest one, where the build predates the probe and
+    the census must not be read as an engine verdict.
+    """
+    cases = [
+        # the engine never became ready: nothing can draw, and it is not the guest's fault
+        ("[eng-ingress] in=4096 notready=4096 store=0 rest=0\n", "NOT READY"),
+        # methods entered and were neither forwarded nor stored: the engine ate them
+        ("[eng-ingress] in=32768 notready=0 store=4096 rest=28672\n", "the engine ate"),
+        # the stream is state writes: guest-side, said from the engine side
+        ("[eng-ingress] in=4096 notready=0 store=4000 rest=96\n", "plain register stores"),
+    ]
+    for line, want in cases:
+        out = _d66_problems(tmp_path, D66_LOG + line)
+        assert want in out, f"{want!r} not reported for {line.strip()}: {out[-500:]}"
+
+    # no funnel probe in the build -> the census must not be over-read
+    out = _d66_problems(tmp_path, D66_LOG)
+    assert "predates D71" in out, out[-500:]
+    assert "never submitted SET_BEGIN_END" in out        # D66's finding still stands
+
+    # block composition: a tight loop on one method, no primitive
+    block = D66_LOG.replace("[rsx-census] words=4096 begin=0 end=0",
+                            "[rsx-census] words=4096 begin=0 end=0 blk_prims=0 "
+                            "blk_methods=2 top=0x404x4090")
+    out = _d66_problems(tmp_path, block + "[eng-ingress] in=4096 notready=0 store=4000 rest=96\n")
+    assert "top=0x404x4090" in out and "tight loop" in out, out[-500:]
+    # and the same numbers must be on the summary line even without --gate-draws,
+    # so a plain reading of a log cannot miss which side the methods stopped on
+    repo = Path(__file__).resolve().parents[1]
+    log = tmp_path / "plain.txt"
+    log.write_text(block + "[eng-ingress] in=4096 notready=0 store=4000 rest=96\n", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(repo / "tools" / "device_fps.py"), str(log)],
+                       capture_output=True, text=True, check=False)
+    assert "census words=4096 begin=0 end=0" in r.stdout, r.stdout[-400:]
+    assert "eng=4096/0/4000/96" in r.stdout, r.stdout[-400:]
+    assert "blk=0/2/0x404x4090" in r.stdout, r.stdout[-400:]

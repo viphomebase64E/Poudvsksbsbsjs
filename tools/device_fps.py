@@ -77,6 +77,13 @@ DRAWS_RE = re.compile(r"\[vk-stats\].*?([0-9]+(?:\.[0-9]+)?) draws")
 # never submits, so a fix in the encode path could not have helped.  docs/black-screen.md)
 CENSUS_RE = re.compile(r"\[rsx-census\] words=(\d+) begin=(\d+) end=(\d+)")
 CENSUS_FIRST_RE = re.compile(r"\[rsx-census\] first SET_BEGIN_END\(0x[0-9A-F]+\) at word (\d+)")
+# D70: what the last 4096-call block was made of, and D71: the same window measured one
+# layer earlier, at rsx_draw_engine_method (the walker's only route on Android).
+CENSUS_BLK_RE = re.compile(
+    r"\[rsx-census\] words=\d+ begin=\d+ end=\d+ blk_prims=(\d+) blk_methods=(\d+) "
+    r"top=0x([0-9A-Fa-f]+)x(\d+)")
+ENG_RE = re.compile(
+    r"\[eng-ingress\] in=(\d+) notready=(\d+) store=(\d+) rest=(\d+)")
 CALLS_RE = re.compile(
     r"\[waitprof\] calls: tid\s+(\d+)\s+(.+?)\s+(\S+)\s+site ([0-9A-F]+)\s+(\d+) calls/s\s+([0-9.]+) us")
 # A vsync-locked frame pump polls on purpose (FlipPump sleeps 33 ms per frame), and a
@@ -157,7 +164,31 @@ def rsx_census(lines: list[str]) -> dict:
         "census_end": int(last.group(3)) if last else None,
         "census_first_begin_word": next(
             (int(m.group(1)) for line in lines if (m := CENSUS_FIRST_RE.search(line))), None),
+        **_funnel(lines),
     }
+
+
+def _funnel(lines: list[str]) -> dict:
+    """D73: the census and the engine funnel, read together.
+
+    [rsx-census] counts calls INSIDE rsx_dispatch_method; [eng-ingress] counts them one
+    layer earlier, at rsx_draw_engine_method, and names which of that function's exits
+    took them (notready = the engine never came up, store = plain register write). The
+    difference between the two is the number of methods the engine received and never
+    forwarded -- which is the question D66/D67 could only guess at, because D67's probe
+    sat in a D3D12-only layer that cannot run on this device (D69).
+    """
+    out: dict[str, int | bool] = {"eng_ingress": False, "census_block": False}
+    for line in lines:
+        if (m := CENSUS_BLK_RE.search(line)):
+            out["census_block"] = True
+            out["census_blk_prims"], out["census_blk_methods"] = int(m.group(1)), int(m.group(2))
+            out["census_top_method"], out["census_top_count"] = m.group(3).upper(), int(m.group(4))
+        if (m := ENG_RE.search(line)):
+            out["eng_ingress"] = True
+            out["eng_in"], out["eng_notready"] = int(m.group(1)), int(m.group(2))
+            out["eng_store"], out["eng_rest"] = int(m.group(3)), int(m.group(4))
+    return out
 
 
 def busy_polls(lines: list[str]) -> dict:
@@ -288,6 +319,39 @@ def drawing_problems(report: dict, need_windows: int = 10) -> list[str]:
             problems.append(
                 f"[rsx-census] says begin={begin} submitted and end={report.get('census_end')} "
                 f"closed, yet 0 frames drew -- the engine drops what the title submits (D64)")
+    # D73: name the layer, from the two funnels, instead of guessing.
+    if report.get("eng_ingress") and frames >= 3:
+        eng_in, notready = report["eng_in"], report["eng_notready"]
+        store = report["eng_store"]
+        words = report.get("census_words") or 0
+        if notready and notready >= eng_in:
+            problems.append(
+                f"[eng-ingress] says {notready}/{eng_in} methods found the draw engine "
+                "NOT READY -- rsx_draw_engine_init never completed, so no method can ever "
+                "become a draw; this is a backend bring-up failure, not a guest stall (D71)")
+        elif words < eng_in - notready - store:
+            problems.append(
+                f"[eng-ingress] in={eng_in} (notready={notready}, store={store}) but only "
+                f"{words} reached rsx_dispatch_method -- the engine ate "
+                f"{eng_in - notready - store - words} methods between the two (D71)")
+        elif store and eng_in and store * 10 >= (eng_in - notready) * 9:
+            problems.append(
+                f"[eng-ingress] says {store}/{eng_in} methods were plain register stores -- "
+                "the command stream carries state but no drawing method, so the title is "
+                "busy and the geometry is genuinely absent on the guest side (D71/D66)")
+    elif not report.get("eng_ingress") and report.get("census"):
+        problems.append(
+            "no [eng-ingress] line in this log: the build predates D71, so which side "
+            "withholds the geometry cannot be settled from it -- do not read the census "
+            "alone as an engine verdict")
+    if report.get("census_block") and not report.get("census_begin"):
+        problems.append(
+            f"[rsx-census] last block: prims={report['census_blk_prims']} "
+            f"methods={report['census_blk_methods']} top=0x{report['census_top_method']}"
+            f"x{report['census_top_count']} -- the stream is a tight loop on "
+            f"{'one method' if report['census_blk_methods'] <= 3 else 'a few methods'} "
+            "with no SET_BEGIN_END, which is what a guest waiting on a host answer looks "
+            "like (D70)")
     if report.get("spins"):
         problems.append("busy-polling guest thread(s): " + spin_text(report)
                         + " -- a guest loop waiting for something the host never answers; "
@@ -397,9 +461,19 @@ def main() -> int:
               f"max_draws={fmt_d(report['draws_max'])} "
               f"frames_with_geometry={report['draws_nonzero']}")
         if report.get("census"):
+            # D73: the funnel numbers ride on the summary line, not only on the gated
+            # verdicts -- a log read without --gate-draws still has to show that the
+            # methods entered the engine, or the census alone will be read as a verdict.
+            extra = ""
+            if report.get("eng_ingress"):
+                extra += (f" eng={report['eng_in']}/{report['eng_notready']}"
+                          f"/{report['eng_store']}/{report['eng_rest']}")
+            if report.get("census_block"):
+                extra += (f" blk={report['census_blk_prims']}/{report['census_blk_methods']}"
+                          f"/0x{report['census_top_method']}x{report['census_top_count']}")
             print(f"device_fps census words={report['census_words']} "
                   f"begin={report['census_begin']} end={report['census_end']} "
-                  f"first_begin_word={fmt_d(report['census_first_begin_word'])}")
+                  f"first_begin_word={fmt_d(report['census_first_begin_word'])}{extra}")
         if report.get("waitprof"):
             print(f"device_fps waitprof sites={report['poll_sites']} "
                   f"spinning={'none' if not report['spins'] else spin_text(report)}")
