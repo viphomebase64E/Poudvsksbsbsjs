@@ -1,4 +1,19 @@
 
+## In flight (2026-12-30): run 136 = `52730990269`, head `59bed96`
+
+* dispatched with the user's re-supplied CDN link as `pkg_url` input + `file_mode=эталон` +
+  `rap_hex=D9CF…95DE` + `release=true`. **`runtime_mode`/`pkg_source`/`pkg_filename` inputs no
+  longer exist** — the pin is job env `RUNTIME_SDK_REF: 7c346c0a…` (line 52) used by the checkout
+  (line 149), so `runtime_mode=pin` is now automatically true and must not be passed again.
+* What to read from it (via `check-runs/{job}/annotations`, never run logs — blob hosts are blocked,
+  including release-assets.githubusercontent.com which fails TLS here):
+  `D72 nobc/nobcrc/nobclow why sig=… tail=…` (does the BC-decode boot die on an abort/OOM line, and
+  does `RSX_LOW_VRAM=1` restore `census`/`frames`), `PKG integrity is …` (must now be `match`),
+  `D74 chain=… sites=…` (0x-less `site` pattern now accepted).
+* Local sandbox note: this workspace is a fresh clone; recovery is
+  `git fetch origin arena/a4450e6a-poudvsksbsbsjs && git reset --hard FETCH_HEAD`, and
+  `/tmp/cv` (venv: pyyaml, pytest) must be recreated to run the suite.
+
 ## D75 (2026-12-29): run 135 green — read CI through the **annotations API**, nothing else works here
 
 * `gh api repos/{o}/{r}/commits/{sha}/check-runs` → job id → `gh api repos/{o}/{r}/check-runs/{id}/annotations?per_page=100`.
