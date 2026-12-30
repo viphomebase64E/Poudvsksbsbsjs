@@ -1889,3 +1889,57 @@ for an address that no PT_LOAD covers.
 * New step «D74: guest anchor dump» is `continue-on-error`, writes
   `$RUN_DIR/logs/guest-anchors.txt` (now in the boot-logs artifact) and notices the chain, the
   number of wait sites dumped, and the output size — so even if it finds nothing, the run says so.
+
+## D75 (2026-12-29): run 135 is green end to end — and it reproduced the device failure on the host
+
+Run **135 = `52588515287`** (head `9bf3023`): **46/46 steps, no failures**, release
+`contrast-beta-9bf302361e` with `app-release.apk` **244,819,248 B** and `build-manifest.json`
+2701 B attached. The D68 manifest step survived (rc=0) — D70's structural fixes hold.
+
+**The readout channel that makes this a user-free loop.** `--log` and every release-asset /
+artifact download return `EOF` from this workspace (blob storage is not reachable; only
+`api.github.com` is). But annotations are on api.github.com and they work:
+
+```
+gh api "repos/{o}/{r}/commits/{sha}/check-runs"                      # -> job check-run id
+gh api "repos/{o}/{r}/check-runs/{id}/annotations?per_page=100"      # -> every ::notice::
+```
+
+Everything below came from there. Evidence steps must therefore *carry their conclusion in a
+notice* (≤900 chars), which is now the rule for the D58/D72/D74 steps.
+
+**Host boot, same run:** `guestboot attempt=2 rc=124 lines=212646 frames=116 lastfps=4.0`,
+`waitsites … lr=0x008D82B8 dev8D82B8=60`, `probeB|disp= 77172 dispatch HIT … get=00243BC4
+put=00250800`, and the census line with D70's new fields working in the wild:
+`words=2301952 begin=322314 end=322313 blk_prims=1158 blk_methods=9 top=0x1824x1728`.
+Note the host spins at the **same** `sys_timer_usleep` return site family as the device
+(`008D82B8` vs the device's `008D8280`) *and still submits 322,314 primitives* — so that spin
+is not what withholds the geometry; it coexists with a working stream. That retires a standing
+assumption and moves the difference onto the device-only conditions.
+
+**D72 did exactly what it was built for.** With BC decode forced (the Mali condition, our own
+code path — `bc=1` is the engine's own line):
+
+```
+D72 nobc    bytes=50047 oom=1 enomem=2 reservation=1 bc=1 frames=0 census=none eng=none
+D72 nobcrc  bytes=39848 oom=1 enomem=2 reservation=0 bc=1 frames=0 census=none eng=none
+```
+
+A host boot that reaches `begin=322314` normally drops to **no census output and no frames at
+all** the moment textures are decoded to RGBA8 — on a 16 GB runner, before any device memory
+limit is even involved. That is the device's black screen reproduced headlessly, and it points
+at the BC-decode memory path rather than at the guest stall. Run 136 adds the third variant
+(`RSX_VK_NO_BC=1 RSX_LOW_VRAM=1`, the engine's own texture-cache limit) so the candidate fix is
+measured in the same run as the failure, plus `why sig=… tail=…` annotations that name the
+aborted line instead of only counting it.
+
+**The PKG "MISMATCH" was my error, and the fix is a concept split.** The manifest reported the
+image as unverified while its size matched to the byte (899578848) — because
+`config/contrast.json`'s `pkg_md5` **is the license RAP the user supplied** (16 bytes, like an
+MD5; `test_md5_gate_uses_rap_password_semantics` documents this outright) and D68 compared it to
+a file digest. Now: `license_rap_hex` (activation funnel, unchanged meaning) and
+`pkg_md5_observed` (the digest anchor, recorded from this run's measured
+`de70fee391d22c9cd7f2ba61043e662b`), integrity states distinguished as `match / MISMATCH /
+SIZE-MISMATCH / size-only / not-measured`, and `rap_equals_pkg_digest` flags the confusion if it
+is ever reintroduced. `pkg_analyzer.py` was not touched, so the activation path keeps the exact
+comparison the user asked for.

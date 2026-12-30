@@ -1,4 +1,23 @@
 
+## D75 (2026-12-29): run 135 green — read CI through the **annotations API**, nothing else works here
+
+* `gh api repos/{o}/{r}/commits/{sha}/check-runs` → job id → `gh api repos/{o}/{r}/check-runs/{id}/annotations?per_page=100`.
+  Run logs, release assets and artifacts all EOF from this sandbox (blob hosts are not
+  reachable). **So a step that does not put its conclusion in a `::notice::` has told me nothing.**
+* First fully green ship: `contrast-beta-9bf302361e`, APK 244,819,248 B, `build-manifest.json` attached, rc=0.
+* Host: `begin=322314`, spins at `lr=0x008D82B8` (device family) — **the spin does not withhold geometry**;
+  that assumption is retired.
+* **D72 reproduced the device failure headlessly**: `RSX_VK_NO_BC=1` → `frames=0 census=none`,
+  oom=1 enomem=2, even on a 16 GB runner. The Mali BC-decode path is the leading suspect.
+* Run 136 (this head) adds `RSX_VK_NO_BC=1 RSX_LOW_VRAM=1` — the candidate fix measured in the
+  same run — and `D72 … why sig=… tail=…` annotations naming the actual abort line.
+* My D68 `pkg_md5` comparison was wrong (it is the license RAP). Fixed: `license_rap_hex` vs
+  `pkg_md5_observed` (`de70fee391d22c9cd7f2ba61043e662b`, size verified), states
+  `match/MISMATCH/SIZE-MISMATCH/size-only/not-measured`, `rap_equals_pkg_digest` guard. 146 tests.
+* D74 found nothing in run 135 because `[waitprof]` prints `site 008D8280` (no `0x`); pattern
+  fixed and validated against `docs/run-logs/last_run_err_head-4.txt` (top sites 008BA0B0 x48,
+  00841F28 x18, 008D8228 x12, 0083B4D0 x12).
+
 ## D74 (2026-12-29): guest anchors are now readable in CI; evidence steps can no longer lose a build
 
 * `tools/guest_anchor_dump.py`: EBOOT ELF32 BE → `vaddr→p_offset` mapping + partial PPC decode

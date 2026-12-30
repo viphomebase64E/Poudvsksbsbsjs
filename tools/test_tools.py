@@ -2455,11 +2455,14 @@ def test_no_raster_is_diagnostic_only_and_default_off():
     wf = (repo / ".github" / "workflows" / "build-contrast-apk.yml").read_text()
     boots = [l for l in wf.splitlines() if "xvfb-run -a" in l and "build_host/main" in l]
     # 2 raster-ON boots (walker/regression signal) + the judged guest boot + the
-    # SPURS_EF_FORCE probe + the D62 reservation A/B + the 2 D72 device-envelope boots
-    # (CPU BC decode, and BC decode with the reservation window the device cannot cover).
-    assert len(boots) == 7, f"2 raster boots + judged boot + 5 probes, got {len(boots)}"
-    assert sum(1 for l in boots if "RSX_VK_NO_BC" in l) == 2, \
-        "D72 boots are the only ones that may force CPU BC decoding, and both must be explicit"
+    # SPURS_EF_FORCE probe + the D62 reservation A/B + the 3 D72 device-envelope boots:
+    # CPU BC decode, BC decode + the reservation window the device cannot cover, and BC
+    # decode + the engine's low-VRAM policy (the candidate fix, measured the same run).
+    assert len(boots) == 8, f"2 raster boots + judged boot + 6 probes, got {len(boots)}"
+    assert sum(1 for l in boots if "RSX_VK_NO_BC" in l) == 3, \
+        "D72 boots are the only ones that may force CPU BC decoding, and each must be explicit"
+    assert sum(1 for l in boots if "RSX_LOW_VRAM" in l) == 1, \
+        "the low-VRAM variant must always run beside the variant that broke, or the fix is untested"
     # The invariant that matters more than the count: only the JUDGED boot may write the
     # log the gates read, so no probe can be mistaken for the verdict's sample. It is
     # written twice because that boot is retried (run 128: attempt 1 OOM'd, attempt 2
@@ -3561,10 +3564,13 @@ def test_build_manifest_records_a_bad_pkg_instead_of_suppressing_it(tmp_path):
     fake.write_bytes(b"x" * 4096)
     r, out = _manifest(tmp_path, "--pkg", str(fake), "--require-pkg")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "PKG integrity is MISMATCH" in r.stderr, r.stderr[:200]
-    assert "expected 899578848" in r.stderr, r.stderr[:200]
+    # 4 KiB is not the documented length, so it is named SIZE-MISMATCH -- a different
+    # statement from "right length, different bytes" (D75), and the message carries both
+    # the expected size and the recorded digest anchor
+    assert "PKG integrity is SIZE-MISMATCH" in r.stderr, r.stderr[:220]
+    assert "expected 899578848" in r.stderr, r.stderr[:220]
     m = json.loads(out.read_text())
-    assert m["game"]["integrity"] == "MISMATCH"
+    assert m["game"]["integrity"] == "SIZE-MISMATCH"
     assert m["game"]["actual_size"] == 4096
     assert m["artifacts"]["pkg"]["size"] == 4096
 
@@ -3969,3 +3975,81 @@ def test_no_evidence_step_can_lose_the_apk() -> None:
             risky.append(f"{names[i]!r} ends with: {last[:60]!r}")
     assert not risky, ("steps between the APK and its upload must not be able to fail the job:\n  "
                        + "\n  ".join(risky))
+
+
+def _manifest_root(tmp_path, cfg: dict) -> Path:
+    """A repo root whose config/contrast.json is `cfg`, with the two other inputs the
+    manifest reads (launcher defaults, overlay markers) copied in."""
+    import hashlib
+    import shutil
+
+    repo = Path(__file__).resolve().parents[1]
+    root = tmp_path / "root"
+    (root / "config").mkdir(parents=True, exist_ok=True)
+    (root / "android").mkdir(parents=True, exist_ok=True)
+    (root / "tools").mkdir(parents=True, exist_ok=True)
+    (root / "config" / "contrast.json").write_text(json.dumps(cfg), encoding="utf-8")
+    shutil.copy(repo / "android" / "android_main.cpp", root / "android")
+    shutil.copy(repo / "tools" / "hle_overlays.py", root / "tools")
+    return root
+
+
+def test_pkg_digest_and_license_rap_are_different_things(tmp_path) -> None:
+    """D75. Run 135's manifest said PKG integrity MISMATCH on an image whose size matched
+    to the byte, and it was right to be suspicious of the ANCHOR, not the file:
+    config/contrast.json's "pkg_md5" is the license RAP the user supplied -- said outright
+    by test_md5_gate_uses_rap_password_semantics -- because a .rap is 16 bytes and so is an
+    MD5, which is exactly how the two get mixed. The manifest must never compare a digest
+    to a password, and it must say which of the two it checked.
+    """
+    import hashlib
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    tool = str(repo / "tools" / "build_manifest.py")
+    blob = b"contrast-image" * 97
+    md5 = hashlib.md5(blob).hexdigest()
+    pkg = tmp_path / "contrast.pkg"
+    pkg.write_bytes(blob)
+    apk = tmp_path / "app.apk"
+    apk.write_bytes(b"PK\x03\x04x")
+
+    def run(**over):
+        cfg = {
+            "title_id": "NPUB31364", "content_id": "UP4133-NPUB31364_00-CONTRASTGAME0001",
+            "pkg_size_bytes": len(blob),
+            "pkg_md5": "D9CF42D8E7F824C4730304BA54F095DE",   # the RAP, unchanged meaning
+            "pkg_md5_observed": md5.upper(),
+            "license_rap_hex": "D9CF42D8E7F824C4730304BA54F095DE",
+        }
+        cfg.update(over)
+        root = _manifest_root(tmp_path, cfg)
+        out = tmp_path / f"m-{abs(hash(tuple(sorted(over.items()))))}.json"
+        r = subprocess.run([sys.executable, tool, "write", "--out", str(out), "--root", str(root),
+                            "--pkg", str(pkg), "--apk", str(apk), "--require-pkg"],
+                           capture_output=True, text=True, check=False)
+        return r, json.loads(out.read_text())
+
+    r, m = run()
+    assert m["game"]["integrity"] == "match", m["game"]
+    assert m["game"]["license_rap_hex"] == "d9cf42d8e7f824c4730304ba54f095de"
+    assert m["game"]["expected_md5"] == md5, "the digest anchor is pkg_md5_observed, not the RAP"
+    assert not m["game"]["rap_equals_pkg_digest"]
+
+    # wrong length -> named separately from a digest disagreement
+    _, m = run(pkg_size_bytes=len(blob) + 1)
+    assert m["game"]["integrity"] == "SIZE-MISMATCH", m["game"]
+
+    # right length, different image -> MISMATCH, still exit 0 (D70: record, do not suppress)
+    r, m = run(pkg_md5_observed="0" * 32)
+    assert m["game"]["integrity"] == "MISMATCH" and r.returncode == 0, r.stderr[:200]
+
+    # no recorded digest at all -> the honest answer is "size-only", never "match"
+    r, m = run(pkg_md5_observed="")
+    assert m["game"]["integrity"] == "size-only", m["game"]
+    assert r.returncode == 0
+
+    # and the confusion itself is detectable: if a config compares equal to the digest,
+    # the manifest says so instead of reporting a clean match
+    _, m = run(pkg_md5=md5.upper())
+    assert m["game"]["rap_equals_pkg_digest"] is True, m["game"]

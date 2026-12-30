@@ -13,5 +13,8 @@
     "ram_gb": 3,
     "storage_gb": 64
   },
-  "notes": "Метаданные целевого PSN PKG (Title ID, Content ID, размер, MD5) — константы проверки из задания пользователя; MD5/размер сверяются с ФАЙЛОМ ПОЛЬЗОВАТЕЛЯ на устройстве и в CI. Ссылки на скачивание и ключи здесь не хранятся: PKG предоставляет пользователь (SAF), игровой контент не публикуется в Git/APK/Releases (D4)."
+  "notes": "Метаданные целевого PSN PKG (Title ID, Content ID, размер, MD5) — константы проверки из задания пользователя; MD5/размер сверяются с ФАЙЛОМ ПОЛЬЗОВАТЕЛЯ на устройстве и в CI. Ссылки на скачивание и ключи здесь не хранятся: PKG предоставляет пользователь (SAF), игровой контент не публикуется в Git/APK/Releases (D4).",
+  "license_rap_hex": "D9CF42D8E7F824C4730304BA54F095DE",
+  "pkg_md5_observed": "DE70FEE391D22C9CD7F2BA61043E662B",
+  "pkg_md5_observed_source": "measured in CI run 52588515287 (build 9bf3023) from the documented CDN image, size 899578848 verified; the digest is an OBSERVATION (the user's PKG is the reference, D4) -- pkg_md5 above is the license RAP the user supplied and must never be compared to a digest"
 }

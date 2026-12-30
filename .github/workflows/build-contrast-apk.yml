@@ -878,7 +878,16 @@ jobs:
           # variant 2: the same plus the reservation window the device cannot cover
           NC="$RUN_DIR/logs/game-boot-nobcrc.log"
           timeout 600 env RSX_VK_NO_BC=1 SYS_MEM_RESERVE_END=0x81000000 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$NC" 2>&1 || true
-          for L in "$NB" "$NC"; do
+          # variant 3: the same, with the engine's own low-VRAM policy (rsx_draw_engine.c
+          # shrinks its texture cache from ENG_MAX_TEXTURES to 512 under RSX_LOW_VRAM=1).
+          # This is the candidate FIX for what variants 1-2 measure: if forcing BC decode
+          # kills the boot -- as it did in run 135, where census and frames both went to
+          # none/0 on a 16 GB runner -- and this variant brings them back, then shipping
+          # RSX_LOW_VRAM=1 is the evidence-backed default for a 2788 MB Mali device, with
+          # no user involved in the decision.
+          ND="$RUN_DIR/logs/game-boot-nobclow.log"
+          timeout 600 env RSX_VK_NO_BC=1 RSX_LOW_VRAM=1 SPU_DMA_SKIP_DUMP=1 SPURS_TASK_ARGDUMP=1 DOD3_STUTTER_MS=40 SPU_DUMP_MISS="$RUN_DIR/spudump" xvfb-run -a "$RUN_DIR/build_host/main" "$EBOOT_ELF" > "$ND" 2>&1 || true
+          for L in "$NB" "$NC" "$ND"; do
             v=$(basename "$L" .log | sed 's/^game-boot-//')
             [ -s "$L" ] || { echo "::notice::D72 $v log=EMPTY"; continue; }
             cen=$(grep -h "rsx-census] words=" "$L" 2>/dev/null | tail -1 | $SAN | cut -c1-120)
@@ -890,7 +899,20 @@ jobs:
             fr=$(python3 "$GITHUB_WORKSPACE/tools/device_fps.py" "$L" 2>/dev/null | grep -oE "frames=[0-9]+" | tail -1)
             echo "D72 $v bytes=$(wc -c < "$L") bcdecode=${bc:-0} ${fr:-frames=0}"
             echo "D72 $v census=${cen:-none} eng=${eng:-none}"
+            # Run 135 returned "D72 nobc bytes=50047 oom=1 enomem=2 bc=1 frames=0
+            # census=none eng=none": forcing the Mali BC path changed a working host boot
+            # (census words=2301952 begin=322314) into an early death -- which is the
+            # reproduction the standing question asked for. But counters cannot say WHY, and
+            # the boot log itself is on a blob store this workspace cannot read (both the
+            # run log and the release assets return EOF here; only api.github.com works). So
+            # the reason has to be carried in the annotation: the first lines that look
+            # fatal, and the tail where the process actually stopped.
+            sig=$(tr -cd '[:print:]\n' < "$L" 2>/dev/null | grep -iE "abort|fatal|assert|panic|vkCreate|ERROR|out of memory|ENOMEM|Segmentation|Killed|failed" | head -4 | tr '\n' '~' | cut -c1-320)
+            tail=$(tr -cd '[:print:]\n' < "$L" 2>/dev/null | tail -3 | tr '\n' '~' | cut -c1-320)
+            echo "D72 $v sig=${sig:-none}"
+            echo "D72 $v tail=${tail:-none}"
             echo "::notice::D72 $v bytes=$(wc -c < "$L") oom=${oom:-0} enomem=${enm:-0} reservation=${res:-0} bc=${bc:-0} ${fr:-frames=0} census=${cen:-none} eng=${eng:-none}"
+            echo "::notice::D72 $v why sig=${sig:-none} tail=${tail:-none}"
           done
           exit 0
       # D74: turn the addresses the logs keep quoting into instructions.
@@ -916,7 +938,12 @@ jobs:
           [ -s "$SRC" ] || SRC=$(ls -t "$RUN_DIR"/logs/*.log 2>/dev/null | head -1)
           OUT="$RUN_DIR/logs/guest-anchors.txt"
           : > "$OUT"
+          # every boot log, not just the judged one: [GSTACK:stuck-caller] is printed by
+          # the stall map, which run 128 wrote to a different file (run 135 found nothing in
+          # game-boot-guest.log and reported sites=0, a null result caused by the grep and
+          # not by the absence of evidence)
           chain=$(tr -cd '[:print:]\n' < "$SRC" 2>/dev/null | grep -o "chain:.*" | tail -1)
+          [ -n "$chain" ] || chain=$(for f in "$RUN_DIR"/logs/*.log; do tr -cd '[:print:]\n' < "$f" 2>/dev/null | grep -o "chain:.*"; done | tail -1)
           echo "D74 log=$(basename "${SRC:-none}") chain=${chain:-NONE}"
           if [ -n "$chain" ]; then
             python3 tools/guest_anchor_dump.py "$EBOOT_ELF" --chain "$chain" --count 10 --back 4 \
@@ -925,7 +952,9 @@ jobs:
           fi
           # the site tid 1 busy-polls is the loop itself; dump it with more lead-in so the
           # value it compares (and the syscall that should have changed it) are visible
-          for site in $(tr -cd '[:print:]\n' < "$SRC" 2>/dev/null | grep -oE "site 0x[0-9A-Fa-f]+" | awk '{print $2}' | sort | uniq -c | sort -rn | head -3 | awk '{print $2}'); do
+          # [waitprof] prints "site 008D8280" and device_fps prints "site 0x008D8280":
+          # accept both spellings, or the step silently dumps nothing
+          for site in $(for f in "$RUN_DIR"/logs/*.log; do tr -cd '[:print:]\n' < "$f" 2>/dev/null; done | grep -oE "site 0x?[0-9A-Fa-f]{6,8}" | sed 's/^site //' | sed 's/^0x/0x/' | sort | uniq -c | sort -rn | head -3 | awk '{print $2}'); do
             echo "--- wait site $site ---" >> "$OUT"
             python3 tools/guest_anchor_dump.py "$EBOOT_ELF" --addr "$site" --count 12 --back 8 \
               >> "$OUT" 2>&1
@@ -950,6 +979,7 @@ jobs:
             ${{ env.RUN_DIR }}/logs/guest-anchors.txt
             ${{ env.RUN_DIR }}/logs/game-boot-nobc.log
             ${{ env.RUN_DIR }}/logs/game-boot-nobcrc.log
+            ${{ env.RUN_DIR }}/logs/game-boot-nobclow.log
           if-no-files-found: warn
           retention-days: 7
 

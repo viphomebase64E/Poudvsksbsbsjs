@@ -145,17 +145,41 @@ def cmd_write(args: argparse.Namespace) -> int:
         integrity = "not-measured"
         if got.get("measured"):
             size_ok = want.get("pkg_size_bytes") == got["size"]
-            md5_ok = str(want.get("pkg_md5", "")).lower() == got["md5"]
-            integrity = "match" if (size_ok and md5_ok) else "MISMATCH"
+            # D75: config/contrast.json's "pkg_md5" is the LICENSE RAP the user supplied
+            # (test_md5_gate_uses_rap_password_semantics says so outright: "«МД5» прошлой
+            # версии — пароль лицензии в hex-виде"), and pkg_analyzer.py compares the
+            # dispatch input against it exactly. D68 compared it to the file's MD5 and so
+            # reported a MISMATCH on a perfectly good image -- my confusion, and a bad
+            # kind: it made the true anchor look violated. A digest may only be compared
+            # to a recorded digest; here that is pkg_md5_observed, measured from the same
+            # CDN image once its size matched.
+            want_md5 = str(want.get("pkg_md5_observed", "")).lower()
+            md5_ok = bool(want_md5) and want_md5 == got["md5"]
+            if not size_ok:
+                integrity = "SIZE-MISMATCH"
+            elif not want_md5:
+                integrity = "size-only"      # right length, no recorded digest to check
+            elif md5_ok:
+                integrity = "match"
+            else:
+                integrity = "MISMATCH"
+        rap = str(want.get("pkg_md5", "")).lower()
+        confused = bool(got.get("measured")) and rap and rap == str(got.get("md5", "")).lower()
         manifest["game"] = {
             "title_id": want.get("title_id", ""),
             "region": want.get("region", ""),
             "content_id": want.get("content_id", ""),
             "expected_size": want.get("pkg_size_bytes"),
-            "expected_md5": want.get("pkg_md5", "").lower(),
+            # the license RAP, under its real name: pkg_analyzer's rap-password funnel
+            # compares the dispatch input to config's "pkg_md5", which IS this value
+            "license_rap_hex": want.get("license_rap_hex", want.get("pkg_md5", "")).lower(),
+            "expected_md5": want.get("pkg_md5_observed", "").lower(),
             "actual_size": got.get("size"),
             "actual_md5": got.get("md5"),
             "integrity": integrity,
+            "rap_equals_pkg_digest": confused,
+            "note_md5": ("config's pkg_md5 is the license RAP, not a digest; the digest "
+                         "anchor is pkg_md5_observed (D75)"),
             "note": "the distribution channel is plain HTTP; the MD5 above is the "
                     "anchor, not the transport",
         }
