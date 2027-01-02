@@ -103,6 +103,14 @@ bool hostStat(const std::string& guestPath, bool& isDir, uint64_t& size, int64_t
     return false;
 }
 
+std::string findHostFile(const std::string& guestPath) {
+    for (const std::string& c : hostCandidates(guestPath)) {
+        struct stat st{};
+        if (::stat(c.c_str(), &st) == 0 && !S_ISDIR(st.st_mode)) return c;
+    }
+    return std::string();
+}
+
 bool loadHostFile(const std::string& path, std::vector<uint8_t>& out) {
     for (const std::string& c : hostCandidates(path)) {
         struct stat st{};
@@ -235,6 +243,7 @@ void hle_cellGcmInit(PpuState& s) {
     s.gpr[3] = CELL_OK;
 }
 static uint64_t g_gcmBegin = 0, g_gcmEnd = 0, g_gcmControl = 0;
+static uint64_t g_flipHandler = 0, g_flipArg = 0;
 void hle_cellGcmInitBody(PpuState& s) {
     // _cellGcmInitBody(CellGcmContextData** context, u32 cmdSize, u32 ioSize, u32 ioAddress)
     const uint64_t context = s.gpr[3];
@@ -322,6 +331,25 @@ void hle_cellGcmSetFlip(PpuState& s) {
     }
     s.rt->rsx().pushMethods(s, {{RSX_FLIP, {}}});
     s.rt->rsx().process(s);
+    // Invoke the game's flip handler if one was registered.
+    if (g_flipHandler != 0) {
+        std::fprintf(stderr, "flip: calling handler 0x%llX arg=0x%llX\n", (unsigned long long)g_flipHandler, (unsigned long long)g_flipArg);
+        const uint64_t prevR3 = s.gpr[3];
+        s.gpr[3] = g_flipArg;
+        s.dispatch(g_flipHandler);
+        s.gpr[3] = prevR3;
+        std::fprintf(stderr, "flip: handler returned\n");
+    } else {
+        std::fprintf(stderr, "flip: no handler registered\n");
+    }
+    // Mark the flip as completed immediately so the game does not spin on
+    // the control register waiting for RSX.
+    if (g_gcmControl != 0) {
+        const uint32_t begin = g_gcmBegin != 0 ? static_cast<uint32_t>(g_gcmBegin) : 0;
+        s.mem->w32(g_gcmControl + 0, begin);
+        s.mem->w32(g_gcmControl + 4, begin);
+        s.mem->w32(g_gcmControl + 8, 0xFFFFFFFFu);
+    }
     s.gpr[3] = CELL_OK;
 }
 void hle_cellGcmSetFlipImmediate(PpuState& s) {
@@ -333,6 +361,12 @@ void hle_cellGcmSetFlipImmediate(PpuState& s) {
 }
 void hle_cellGcmSetWaitFlip(PpuState& s) {
     if (s.rt->rsx().fifoReady()) s.rt->rsx().process(s);
+    if (g_gcmControl != 0) {
+        const uint32_t begin = g_gcmBegin != 0 ? static_cast<uint32_t>(g_gcmBegin) : 0;
+        s.mem->w32(g_gcmControl + 0, begin);
+        s.mem->w32(g_gcmControl + 4, begin);
+        s.mem->w32(g_gcmControl + 8, 0xFFFFFFFFu);
+    }
     s.gpr[3] = CELL_OK;
 }
 void hle_cellGcmFlush(PpuState& s) {
@@ -346,7 +380,12 @@ void hle_cellGcmSetDisplayBuffer(PpuState& s) {
     s.gpr[3] = CELL_OK;
 }
 void hle_cellGcmSetFlipMode(PpuState& s) { (void)s; s.gpr[3] = CELL_OK; }
-void hle_cellGcmSetFlipHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
+void hle_cellGcmSetFlipHandler(PpuState& s) {
+    // cellGcmSetFlipHandler(handler, arg)
+    g_flipHandler = s.gpr[3];
+    g_flipArg = s.gpr[4];
+    s.gpr[3] = CELL_OK;
+}
 void hle_cellGcmSetVBlankHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
 void hle_cellGcmSetUserHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
 void hle_cellGcmSetGraphicsHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
@@ -443,7 +482,9 @@ void writeStatSize(PpuState& s, uint64_t sb, bool isDir, uint64_t size, int64_t 
 }
 
 void writeStat(PpuState& s, uint64_t sb, const Runtime::GuestFile& f) {
-    writeStatSize(s, sb, f.isDir, f.isDir ? 0 : static_cast<uint64_t>(f.data.size()), 0);
+    uint64_t size = 0;
+    if (!f.isDir) size = f.hostPath.empty() ? static_cast<uint64_t>(f.data.size()) : f.hostSize;
+    writeStatSize(s, sb, f.isDir, size, 0);
 }
 
 void hle_cellFsOpen(PpuState& s) {
@@ -468,23 +509,37 @@ void hle_cellFsOpen(PpuState& s) {
         const bool create = (flags & 0x40u) != 0;  // CELL_FS_O_CREAT (000100 octal)
         Runtime::GuestFile f;
         f.path = path;
-        std::vector<uint8_t> disk;
-        if (loadHostFile(path, disk)) {
-            f.data = std::move(disk);
-        } else if (!create && s.rt->dirs().count(path) == 0) {
-            char b[160];
-            std::snprintf(b, sizeof b, "HLE cellFsOpen: ENOENT %s (flags=0x%X)", path.c_str(), flags);
-            s.rt->log(b);
-            s.gpr[3] = CELL_ENOENT;
-            return;
+        const bool trunc = (flags & 0x200u) != 0;  // CELL_FS_O_TRUNC (001000 octal)
+        if (create || trunc) {
+            // Files the game creates or truncates live in RAM.
+            std::vector<uint8_t> disk;
+            if (!trunc && loadHostFile(path, disk)) f.data = std::move(disk);
+        } else {
+            // Read-only open of a host game file: stream from disk.
+            const std::string hp = findHostFile(path);
+            if (!hp.empty()) {
+                struct stat st{};
+                ::stat(hp.c_str(), &st);
+                f.hostPath = hp;
+                f.hostSize = static_cast<uint64_t>(st.st_size);
+            } else if (s.rt->dirs().count(path) == 0) {
+                char b[160];
+                std::snprintf(b, sizeof b, "HLE cellFsOpen: ENOENT %s (flags=0x%X)", path.c_str(), flags);
+                s.rt->log(b);
+                s.gpr[3] = CELL_ENOENT;
+                return;
+            }
         }
-        if ((flags & 0x200u) != 0) f.data.clear();  // CELL_FS_O_TRUNC (001000 octal)
         const int fd = s.rt->allocFd();
         found = &files[fd];
         *found = std::move(f);
         s.mem->w32(fdOut, static_cast<uint32_t>(fd));
     } else {
-        if ((flags & 0x200u) != 0) found->data.clear();
+        if (flags & 0x200u) {
+            found->data.clear();
+            found->hostPath.clear();
+            found->hostSize = 0;
+        }
         found->pos = 0;
         const int fd = s.rt->allocFd();
         Runtime::GuestFile copy = *found;
@@ -512,7 +567,32 @@ void hle_cellFsRead(PpuState& s) {
         return;
     }
     Runtime::GuestFile& f = it->second;
-    const uint64_t n = std::min<uint64_t>(s.gpr[5], f.data.size() > f.pos ? f.data.size() - f.pos : 0);
+    const uint64_t total = f.hostPath.empty() ? static_cast<uint64_t>(f.data.size()) : f.hostSize;
+    const uint64_t n = std::min<uint64_t>(s.gpr[5], total > f.pos ? total - f.pos : 0);
+    if (n > 0 && !f.hostPath.empty()) {
+        std::ifstream in(f.hostPath, std::ios::binary);
+        if (!in) {
+            s.gpr[3] = CELL_EBADF;
+            return;
+        }
+        in.seekg(static_cast<std::streamoff>(f.pos));
+        std::vector<char> buf(static_cast<size_t>(std::min<uint64_t>(n, 1u << 20)));
+        uint64_t done = 0;
+        while (done < n) {
+            const size_t chunk = static_cast<size_t>(std::min<uint64_t>(buf.size(), n - done));
+            in.read(buf.data(), static_cast<std::streamsize>(chunk));
+            const size_t got = static_cast<size_t>(in.gcount());
+            for (size_t i = 0; i < got; i++) {
+                s.mem->w8(s.gpr[4] + done + i, static_cast<uint8_t>(buf[i]));
+            }
+            done += got;
+            if (got < chunk) break;
+        }
+        f.pos += done;
+        if (s.gpr[6]) s.mem->w64(s.gpr[6], done);
+        s.gpr[3] = CELL_OK;
+        return;
+    }
     for (uint64_t i = 0; i < n; i++) s.mem->w8(s.gpr[4] + i, f.data[static_cast<size_t>(f.pos + i)]);
     f.pos += n;
     if (s.gpr[6]) s.mem->w64(s.gpr[6], n);
@@ -527,6 +607,14 @@ void hle_cellFsWrite(PpuState& s) {
         return;
     }
     Runtime::GuestFile& f = it->second;
+    if (!f.hostPath.empty()) {
+        // Writing a host file: pull its content into RAM first.
+        std::vector<uint8_t> disk;
+        loadHostFile(f.path, disk);
+        f.data = std::move(disk);
+        f.hostPath.clear();
+        f.hostSize = 0;
+    }
     const uint64_t n = s.gpr[5];
     if (f.pos + n > f.data.size()) f.data.resize(static_cast<size_t>(f.pos + n));
     for (uint64_t i = 0; i < n; i++) f.data[static_cast<size_t>(f.pos + i)] = s.mem->r8(s.gpr[4] + i);
@@ -545,9 +633,10 @@ void hle_cellFsLseek(PpuState& s) {
     Runtime::GuestFile& f = it->second;
     const int64_t off = static_cast<int64_t>(s.gpr[4]);
     const uint32_t whence = static_cast<uint32_t>(s.gpr[5]);
+    const uint64_t total = f.hostPath.empty() ? static_cast<uint64_t>(f.data.size()) : f.hostSize;
     int64_t base = 0;
     if (whence == 1) base = static_cast<int64_t>(f.pos);
-    else if (whence == 2) base = static_cast<int64_t>(f.data.size());
+    else if (whence == 2) base = static_cast<int64_t>(total);
     int64_t np = base + off;
     if (np < 0) np = 0;
     f.pos = static_cast<uint64_t>(np);

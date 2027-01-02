@@ -83,6 +83,8 @@ public:
     uint64_t fifoAddr() const { return fifoAddr_; }
     uint32_t fifoSize() const { return fifoSize_; }
     uint32_t pendingWords() const { return put_ - get_; }
+    uint32_t putIndex() const { return put_; }
+    uint32_t getIndex() const { return get_; }
 
     // Appends method packets (1 method header + args per call) to the FIFO.
     // Returns false if the FIFO is not ready or would overflow.

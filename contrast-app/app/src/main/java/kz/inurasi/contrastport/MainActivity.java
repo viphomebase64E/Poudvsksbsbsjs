@@ -10,6 +10,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.util.TypedValue;
 import android.view.Choreographer;
@@ -23,15 +25,18 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.util.Locale;
 
 import kz.inurasi.contrastport.core.ElfHeader;
@@ -40,6 +45,8 @@ import kz.inurasi.contrastport.core.GraphicsSettings;
 import kz.inurasi.contrastport.core.HumanSize;
 import kz.inurasi.contrastport.core.LaunchGate;
 import kz.inurasi.contrastport.core.PadButtons;
+import kz.inurasi.contrastport.core.EdatDecryptor;
+import kz.inurasi.contrastport.core.PkgExtractor;
 import kz.inurasi.contrastport.core.PkgHeader;
 
 /**
@@ -52,6 +59,7 @@ public class MainActivity extends Activity {
 
     private static final int REQ_PICK_PKG = 1;
     private static final int REQ_PICK_ELF = 2;
+    private static final int REQ_PICK_DATA = 3;
     private static final String EXPECTED_TITLE_ID = "NPUB31364";
     private static final String PREFS = PortPrefs.PREFS;
     private static final String KEY_URI = "pkg_uri";
@@ -85,6 +93,11 @@ public class MainActivity extends Activity {
     private float axisY;
 
     private AlertDialog gameMenu;
+    private volatile int extractToken;
+    private boolean pkgValid;
+    private boolean extractDone;
+    private boolean pendingStart;
+    private boolean busy;
 
     private final Choreographer.FrameCallback frameCallback = new Choreographer.FrameCallback() {
         @Override
@@ -115,25 +128,17 @@ public class MainActivity extends Activity {
         metaView = findViewById(R.id.meta);
         padView = findViewById(R.id.pad_state);
         fpsView = findViewById(R.id.fps);
-        Button pickButton = findViewById(R.id.pick_pkg);
-        Button pickElfButton = findViewById(R.id.pick_elf);
-        Button settingsButton = findViewById(R.id.settings);
-        Button layoutButton = findViewById(R.id.layout);
         playButton = findViewById(R.id.play);
+        Button layoutButton = findViewById(R.id.layout);
+        Button settingsButton = findViewById(R.id.settings);
+        layoutButton.setOnClickListener(v -> startActivity(new Intent(this, LayoutEditorActivity.class)));
+        settingsButton.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         TouchOverlayView touch = findViewById(R.id.touch_pad);
 
         statusView.setText(R.string.status_pick_elf);
-        playButton.setEnabled(false);
+        playButton.setEnabled(true);
 
-        pickButton.setOnClickListener(v -> pickPkg());
-        pickElfButton.setOnClickListener(v -> pickElf());
-        settingsButton.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        layoutButton.setOnClickListener(v -> startActivity(new Intent(this, LayoutEditorActivity.class)));
-        playButton.setOnClickListener(v -> {
-            if (canPlay && elfReady) {
-                startGame();
-            }
-        });
+        playButton.setOnClickListener(v -> startOrPick());
 
         touch.setConfig(PortPrefs.loadPad(this));
         touch.setListener((x, y, buttons) -> {
@@ -168,6 +173,40 @@ public class MainActivity extends Activity {
         runtime.setFsRoot(dir.getAbsolutePath());
     }
 
+    /** Бір батырмамен: жетіспейтін файлды таңдау немесе ойынды бастау. */
+    private void startOrPick() {
+        if (gameStarted || busy) {
+            return;
+        }
+        if (!pkgValid) {
+            pendingStart = true;
+            pickPkg();
+            return;
+        }
+        if (!elfReady) {
+            pendingStart = true;
+            pickElf();
+            return;
+        }
+        if (!extractDone) {
+            if (!busy) {
+                Uri saved = savedUri();
+                if (saved != null) {
+                    inspect(saved);
+                }
+            }
+            pendingStart = true;
+            return;
+        }
+        if (!canPlay) {
+            pendingStart = true;
+            pickPkg();
+            return;
+        }
+        pendingStart = false;
+        startGame();
+    }
+
     private void pickPkg() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -182,6 +221,110 @@ public class MainActivity extends Activity {
         i.setType("*/*");
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(i, REQ_PICK_ELF);
+    }
+
+    /** Ойын деректері бар буманы (PS3_GAME немесе USRDIR) таңдау. */
+    private void pickData() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(i, REQ_PICK_DATA);
+    }
+
+    private File gamedataDir() {
+        File base = getExternalFilesDir(null);
+        if (base == null) {
+            base = getFilesDir();
+        }
+        File dir = new File(base, "gamedata");
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /** Таңдалған буманың ішіндегін gamedata бумасына көшіреді. */
+    private void copyDataTree(Uri treeUri) {
+        extractToken++;
+        statusView.setText(R.string.status_copying_data);
+        playButton.setEnabled(false);
+        new Thread(() -> {
+            String message;
+            try {
+                getContentResolver().takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException ignored) {
+                // Тұрақты рұқсат берілмесе де, көшіру осы сеанста жүреді.
+            }
+            long[] counter = new long[2];
+            try {
+                File dest = gamedataDir();
+                String rootId = DocumentsContract.getTreeDocumentId(treeUri);
+                copyDocumentChildren(treeUri, rootId, dest, counter);
+                if (counter[0] == 0) {
+                    message = "Бумада файл табылмады";
+                    PortPrefs.LOG.error(TAG, "деректер көшірілмеді: " + treeUri);
+                } else {
+                    message = "Деректер көшірілді: " + counter[0] + " файл, " + HumanSize.format(counter[1]);
+                    PortPrefs.LOG.info(TAG, message + " → " + dest.getAbsolutePath());
+                }
+            } catch (IOException | RuntimeException e) {
+                message = "Көшіру қатесі: " + e.getMessage();
+                PortPrefs.LOG.error(TAG, message);
+            }
+            final String text = message;
+            ui.post(() -> {
+                statusView.setText(text);
+                playButton.setEnabled(true);
+            });
+        }, "data-copy").start();
+    }
+
+    private void copyDocumentChildren(Uri treeUri, String parentId, File dest, long[] counter) throws IOException {
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId);
+        String[] cols = {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+        };
+        try (Cursor c = getContentResolver().query(children, cols, null, null, null)) {
+            if (c == null) {
+                return;
+            }
+            while (c.moveToNext()) {
+                String id = c.getString(0);
+                String name = c.getString(1);
+                String mime = c.getString(2);
+                if (id == null || name == null || name.equals(".") || name.equals("..")) {
+                    continue;
+                }
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    File sub = new File(dest, name);
+                    if (!sub.exists() && !sub.mkdirs()) {
+                        throw new IOException("Бума құру мүмкін болмады: " + sub);
+                    }
+                    copyDocumentChildren(treeUri, id, sub, counter);
+                } else {
+                    if (!dest.exists() && !dest.mkdirs()) {
+                        throw new IOException("Бума құру мүмкін болмады: " + dest);
+                    }
+                    File target = new File(dest, name);
+                    Uri doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
+                    try (InputStream in = getContentResolver().openInputStream(doc)) {
+                        if (in == null) {
+                            continue;
+                        }
+                        try (OutputStream out = new FileOutputStream(target)) {
+                            byte[] buf = new byte[1 << 16];
+                            int n;
+                            while ((n = in.read(buf)) > 0) {
+                                out.write(buf, 0, n);
+                                counter[1] += n;
+                            }
+                        }
+                    }
+                    counter[0]++;
+                }
+            }
+        }
     }
 
     private Uri savedUri() {
@@ -227,11 +370,16 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            pendingStart = false;
             return;
         }
         Uri uri = data.getData();
         if (requestCode == REQ_PICK_ELF) {
             prepareElf(uri);
+            return;
+        }
+        if (requestCode == REQ_PICK_DATA) {
+            copyDataTree(uri);
             return;
         }
         if (requestCode != REQ_PICK_PKG) {
@@ -250,11 +398,17 @@ public class MainActivity extends Activity {
         statusView.setText(R.string.status_checking);
         metaView.setText("");
         playButton.setEnabled(false);
+        busy = true;
         canPlay = false;
+        pkgValid = false;
         new Thread(() -> {
             String message;
             String meta = "";
             boolean ok = false;
+            PkgHeader pkgHeader = null;
+            boolean startExtract = false;
+            boolean pkgValidResult = false;
+            boolean hasEdatResult = false;
             try {
                 long length = fileLength(uri);
                 PkgHeader header = PkgHeader.parse(readHeader(uri));
@@ -268,6 +422,25 @@ public class MainActivity extends Activity {
                         + " (" + header.totalSize + " байт)";
                 ok = r.canPlay;
                 PortPrefs.LOG.info(TAG, "PKG тексерілді: " + header.contentId + " → " + r.message);
+                boolean validPkg = header.isPs3() && header.isFinalized()
+                        && header.hasTitleId(EXPECTED_TITLE_ID)
+                        && length >= 0 && header.sizeMatches(length);
+                if (validPkg) {
+                    pkgHeader = header;
+                    startExtract = true;
+                    // EDAT жазбалары бар ма — лицензия кілті қажет болуы мүмкін.
+                    try {
+                        ParcelFileDescriptor pfd2 = getContentResolver().openFileDescriptor(uri, "r");
+                        if (pfd2 != null) {
+                            try (FileInputStream fis2 = new ParcelFileDescriptor.AutoCloseInputStream(pfd2)) {
+                                hasEdatResult = PkgExtractor.hasEdatEntries(fis2.getChannel(), header);
+                            }
+                        }
+                    } catch (IOException ignored) {
+                        hasEdatResult = false;
+                    }
+                }
+                pkgValidResult = validPkg;
             } catch (IOException | IllegalArgumentException e) {
                 message = "Қате: " + e.getMessage();
                 PortPrefs.LOG.error(TAG, "PKG қатесі: " + e.getMessage());
@@ -275,13 +448,166 @@ public class MainActivity extends Activity {
             final String text = message;
             final String details = meta;
             final boolean allowed = ok;
+            final PkgHeader toExtract = pkgHeader;
+            final boolean validPkg = pkgValidResult;
+            final boolean hasEdat = hasEdatResult;
             ui.post(() -> {
                 statusView.setText(text);
                 metaView.setText(details);
                 canPlay = allowed;
-                playButton.setEnabled(allowed);
+                pkgValid = validPkg;
+                extractDone = false;
+                busy = false;
+                playButton.setEnabled(true);
+                if (pendingStart) {
+                    if (validPkg) {
+                        if (!elfReady) {
+                            pickElf();
+                        }
+                        // ойынды бастау тарқату аяқталғаннан кейін (extractPkg) жүреді
+                    } else {
+                        pendingStart = false;
+                    }
+                }
             });
+            boolean needLicense = hasEdat && PortPrefs.loadLicense(MainActivity.this).isEmpty();
+            if (needLicense) {
+                ui.post(() -> showLicenseDialog(uri, toExtract));
+            }
+            if (startExtract && toExtract != null && !needLicense) {
+                extractPkg(uri, toExtract);
+            }
         }, "pkg-inspect").start();
+    }
+
+    /** Лицензия кілтін (32 hex) сұрап, сақтап, содан кейін PKG тарқатады. */
+    private void showLicenseDialog(Uri uri, PkgHeader header) {
+        final EditText input = new EditText(this);
+        input.setHint("D9CF42D8E7F824C4730304BA54F095DE");
+        input.setTextColor(Color.BLACK);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        new AlertDialog.Builder(this)
+                .setTitle("Лицензия кілті (NPDRM)")
+                .setMessage("Бұл PKG ішінде қорғалған (EDAT) файлдар бар.\n16 байттық кілтті hex түрінде енгізіңіз (32 таңба).")
+                .setView(input)
+                .setPositiveButton("Сақтау", (d, w) -> {
+                    String hex = input.getText().toString().trim().replace(" ", "").replace("\n", "");
+                    if (hex.isEmpty()) {
+                        PortPrefs.saveLicense(this, "");
+                    } else if (hex.length() == 32 && hex.matches("[0-9A-Fa-f]{32}")) {
+                        PortPrefs.saveLicense(this, hex);
+                    } else {
+                        Toast.makeText(this, "32 hex таңба керек", Toast.LENGTH_SHORT).show();
+                        showLicenseDialog(uri, header);
+                        return;
+                    }
+                    if (header != null) {
+                        extractPkg(uri, header);
+                    }
+                })
+                .setNegativeButton("Өткізу", (d, w) -> {
+                    if (header != null) {
+                        extractPkg(uri, header);
+                    }
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    /**
+     * Таңдалған PKG ішіндегі жай файлдарды gamedata бумасына автоматты шығарады.
+     * NPDRM қорғалған жазбалар (EBOOT.BIN, EDAT) шифрлы күйінде қалады.
+     */
+    private void extractPkg(Uri uri, PkgHeader header) {
+        final int token = ++extractToken;
+        ui.post(() -> {
+            if (token == extractToken) {
+                statusView.setText(R.string.status_extracting_pkg);
+                playButton.setEnabled(false);
+                busy = true;
+            }
+        });
+        new Thread(() -> {
+            String message;
+            boolean ok = false;
+            try {
+                ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(uri, "r");
+                if (pfd == null) {
+                    throw new IOException("Файлды ашу мүмкін болмады");
+                }
+                PkgExtractor.Result result;
+                long[] lastUpdate = {0L};
+                try (FileInputStream fis = new ParcelFileDescriptor.AutoCloseInputStream(pfd)) {
+                    FileChannel channel = fis.getChannel();
+                    byte[][] klicensee = EdatDecryptor.klicenseeCandidates(PortPrefs.loadLicense(MainActivity.this));
+                    result = PkgExtractor.extract(channel, header, gamedataDir(),
+                            (name, done, total, bytes, totalBytes) -> {
+                                if (token != extractToken) {
+                                    return false;
+                                }
+                                long now = System.currentTimeMillis();
+                                if (now - lastUpdate[0] >= 250 || done >= total) {
+                                    lastUpdate[0] = now;
+                                    String text = String.format(Locale.US,
+                                            "Тарқатылуда: %s · %d/%d файл · %s / %s",
+                                            name, done, total, HumanSize.format(bytes),
+                                            HumanSize.format(totalBytes));
+                                    ui.post(() -> {
+                                        if (token == extractToken && statusView != null) {
+                                            statusView.setText(text);
+                                        }
+                                    });
+                                }
+                                return true;
+                            }, klicensee);
+                }
+                if (token != extractToken || result.cancelled) {
+                    PortPrefs.LOG.info(TAG, "PKG тарқату тоқтатылды");
+                    return;
+                }
+                StringBuilder sb = new StringBuilder();
+                sb.append("Ойын деректері дайын: ").append(result.files).append(" файл, ")
+                        .append(HumanSize.format(result.bytes));
+                if (result.skipped > 0) {
+                    sb.append(", ").append(result.skipped).append(" бұрыннан бар");
+                }
+                if (result.encrypted > 0) {
+                    sb.append(", ").append(result.encrypted).append(" қорғалған жазба өткізілді");
+                }
+                message = sb.toString();
+                ok = true;
+                PortPrefs.LOG.info(TAG, "PKG ашылды: " + message);
+            } catch (Throwable t) {
+                message = "PKG ашу қатесі: " + t;
+                PortPrefs.LOG.error(TAG, message);
+            }
+            final String text = message;
+            final boolean extractOk = ok;
+            ui.post(() -> {
+                if (token != extractToken) {
+                    return;
+                }
+                if (statusView != null) {
+                    statusView.setText(text);
+                }
+                extractDone = extractOk;
+                busy = false;
+                if (playButton != null) {
+                    playButton.setEnabled(true);
+                }
+                if (!extractOk) {
+                    pendingStart = false;
+                }
+                if (pendingStart) {
+                    if (elfReady && pkgValid && canPlay) {
+                        pendingStart = false;
+                        startGame();
+                    } else if (!elfReady) {
+                        pickElf();
+                    }
+                }
+            });
+        }, "pkg-extract").start();
     }
 
     /**
@@ -291,6 +617,7 @@ public class MainActivity extends Activity {
     private void prepareElf(Uri uri) {
         statusView.setText(R.string.status_checking);
         playButton.setEnabled(false);
+        busy = true;
         elfReady = false;
         canPlay = false;
         PortPrefs.LOG.info(TAG, "ELF дайындалуда: " + uri);
@@ -339,17 +666,30 @@ public class MainActivity extends Activity {
                         PortPrefs.LOG.error(TAG, message);
                     }
                 }
-            } catch (IOException | IllegalArgumentException e) {
-                message = "Қате: " + e.getMessage();
-                PortPrefs.LOG.error(TAG, "ELF қатесі: " + e.getMessage());
+            } catch (Throwable t) {
+                message = "Қате: " + t;
+                PortPrefs.LOG.error(TAG, "ELF қатесі: " + t);
             }
             final String text = message;
             final boolean ready = ok;
             ui.post(() -> {
                 statusView.setText(text);
                 elfReady = ready;
-                canPlay = ready;
-                playButton.setEnabled(ready);
+                canPlay = ready && pkgValid;
+                busy = false;
+                playButton.setEnabled(true);
+                if (pendingStart) {
+                    if (ready && pkgValid && extractDone && canPlay) {
+                        pendingStart = false;
+                        startGame();
+                    } else if (ready && pkgValid && !extractDone) {
+                        // тарқату аяқталуын күтеміз (extractPkg)
+                    } else if (ready && !pkgValid) {
+                        pickPkg();
+                    } else if (!ready) {
+                        pendingStart = false;
+                    }
+                }
             });
         }, "elf-prepare").start();
     }
@@ -616,6 +956,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        extractToken++;
         ui.removeCallbacksAndMessages(null);
     }
 

@@ -5,11 +5,12 @@ Contrast (NPUB31364) PS3 ойынына арналған Android портыны�
 - [`port/`](port/README.md) — PS3 → Android статикалық рекомпиляциясы:
   ELF талдау, PPU/FPU/VMX → C++ лифтер, compatibility runtime (HLE + RSX),
   Vulkan рендерері (clear + present) және NDK/JNI/APK құрастыру.
-  Ойын файлын пайдаланушы өзі береді; кілттер, шифрды ашу және ойын деректері
-  репозиторийде жоқ.
+  Ойын файлын пайдаланушы өзі береді; ойын деректері және NPDRM кілттері
+  репозиторийде жоқ. Қолданба пайдаланушының өз PKG файлынан жай файлдарды
+  өзі шығарады.
 - [`contrast-app/`](contrast-app/README.md) — Android қолданбасы: декодталған
   EBOOT.ELF таңдау, ELF тексеру, native runtime (JNI) арқылы ойынды іске қосу,
-  PKG метадеректерін тексеру, сенсор/геймпад басқаруы.
+  PKG таңдап ішіндегі ойын деректерін автоматты шығару, сенсор/геймпад басқаруы.
 - [`.github/workflows/android-port.yml`](.github/workflows/android-port.yml) —
   host тесттері + arm64-v8a APK (NDK, CMake); `workflow_dispatch` арқылы
   пайдаланушы өз ELF сілтемесін беріп, жеке APK ала алады.

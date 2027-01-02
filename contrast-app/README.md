@@ -3,7 +3,9 @@
 Android қолданбасы: пайдаланушы өзінің декодталған `EBOOT.ELF` файлын таңдайды,
 қолданба оны құрылғыдағы жеке бумаға көшіріп, ELF тақырыбын тексереді, native
 runtime-қа (JNI, `libcontrastcore.so`) береді және PLAY арқылы SurfaceView
-(Vulkan) бетінде іске қосады. PKG метадеректерін тексеру мүмкіндігі де бар.
+(Vulkan) бетінде іске қосады. Пайдаланушы өз PS3 PKG файлын таңдаса, қолданба
+оның ішіндегі жай ойын файлдарын автоматты түрде `gamedata` бумасына шығарады
+(NPDRM қорғалған EBOOT.BIN/EDAT шығарылмайды).
 
 Бұл репозиторийде ойын коды жоқ: `libcontrastcore.so` ішіндегі лифтталған код
 пайдаланушының өз ELF файлынан `port/tools/build_apk.sh` немесе CI арқылы
@@ -17,6 +19,7 @@ runtime-қа (JNI, `libcontrastcore.so`) береді және PLAY арқылы
 | PKG тақырыбын оқу (magic, тип, Content ID, өлшем) | `core/PkgHeader.java` | Тестпен жабылған |
 | Өлшемді адамға түсінікті жазу | `core/HumanSize.java` | Тестпен жабылған |
 | PKG PLAY қақпасы (тип → титул → өлшем → ядро) | `core/LaunchGate.java` | Тестпен жабылған |
+| PKG ішіндегі жай файлдарды ашу (AES-CTR, retail) | `core/PkgExtractor.java` | Тестпен жабылған |
 | Виртуалды стик, батырма картасы, FPS санауыш | `core/VirtualStick.java`, `core/PadButtons.java`, `core/FpsCounter.java` | Тестпен жабылған |
 | Native runtime көпірі (JNI) | `NativeRuntime.java` | APK-да, құрылғыда тексерілмеген |
 | ELF таңдау → көшіру → тексеру → prepare → PLAY | `MainActivity.java` | APK-да, құрылғыда тексерілмеген |
@@ -24,8 +27,8 @@ runtime-қа (JNI, `libcontrastcore.so`) береді және PLAY арқылы
 
 ## Не жоқ (әдейі)
 
-- PKG деректерін шифрден ашу, RAP/RIF кілттерімен жұмыс, EDAT/SELF өңдеу.
-- Ойын файлдары, PKG көшірмесі және кіттер репозиторийде немесе APK-да жоқ.
+- NPDRM қорғалған жазбаларды (EBOOT.BIN, EDAT) ашу, RAP/RIF кілттерімен жұмыс.
+- Ойын файлдары, PKG көшірмесі және арнайы кілттер репозиторийде немесе APK-да жоқ.
 
 ## Тестілеу
 
@@ -39,7 +42,7 @@ javac -encoding UTF-8 --release 8 -d build/classes \
 java -cp build/classes kz.inurasi.contrastport.core.CoreTests
 ```
 
-Күтілетін нәтиже: `passed=60 failed=0`.
+Күтілетін нәтиже: `passed=130 failed=0`.
 
 APK құру (NDK 26.3.11579264, CMake 3.22.1, Gradle 8.7, JDK 17) — ойын кодымен
 бірге `port/tools/build_apk.sh <EBOOT.ELF>`, немесе CI

@@ -899,7 +899,29 @@ bool Spurs::handle(const std::string& name, PpuState& s) {
                 ring = static_cast<uint16_t>((ring & 0x83FFu) | (newRd << 10));
                 writeGuestHalf(mem, r3 + LQ_PUSH_RING, ring);
                 const uint32_t owner = readGuestWord(mem, r3 + LQ_SIGNAL + 4);
-                if (owner) signalTask(s, owner, tid & 0x7F);
+                if (owner) {
+                    bool done = false;
+                    for (auto& kv : tasksets_) {
+                        if (kv.second.spursEa == owner || kv.second.spursEa + 1 == owner) {
+                            signalTask(s, kv.first, tid & 0x7F);
+                            done = true;
+                            break;
+                        }
+                    }
+                    if (!done) {
+                        // Fall back: wake any task with this id across all tasksets.
+                        for (auto& kv : tasksets_) {
+                            auto tit = kv.second.tasks.find(tid & 0x7F);
+                            if (tit != kv.second.tasks.end() && tit->second.used && tit->second.spu) {
+                                if (tit->second.spu->blockedChannel == 29) tit->second.spu->pushInMbox(1);
+                                signalTask(s, kv.first, tid & 0x7F);
+                                done = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!done) pump(s);
+                }
             }
             q.pushCount++;
             char b[160];

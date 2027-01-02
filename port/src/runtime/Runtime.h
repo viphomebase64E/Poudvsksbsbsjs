@@ -67,12 +67,16 @@ public:
     // Name of the import bound at an HLE trampoline address, or nullptr.
     const char* hleNameAt(uint64_t target) const;
 
-    // Minimal in-memory file system used by cellFs* handlers.
+    // Minimal in-memory file system used by cellFs* handlers. A read-only file
+    // opened from the host data folder keeps its host path and is streamed from
+    // disk (hostSize bytes), so large game archives do not need to fit in RAM.
     struct GuestFile {
         std::string path;
         std::vector<uint8_t> data;
         uint64_t pos = 0;
         bool isDir = false;
+        std::string hostPath;   // non-empty: content streamed from this host file
+        uint64_t hostSize = 0;
     };
     std::map<int, GuestFile>& files() { return files_; }
     std::set<std::string>& dirs() { return dirs_; }

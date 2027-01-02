@@ -70,6 +70,7 @@ void Rsx::execMethod(PpuState& s, uint32_t method, uint32_t count, const uint32_
             return;
         case RSX_FLIP:
             stats_.flips++;
+            std::fprintf(stderr, "rsx stats: %s\n", report().c_str());
             if (renderer_) renderer_->present();
             return;
         default:
@@ -114,10 +115,15 @@ void Rsx::process(PpuState& s) {
             if (stats_.unknownSamples.size() < 16) stats_.unknownSamples.push_back(0x80000000u | header);
         }
     }
-    // FIFO drained: restart from the top of the ring.
-    if (get_ == put_) {
-        put_ = 0;
-        get_ = 0;
+    // Keep FIFO indices monotonic so the game's control-register reads observe
+    // progress; sync the control block with the drained state.
+    if (controlAddr_ != 0) {
+        try {
+            s.mem->w32(controlAddr_ + 0, put_);
+            s.mem->w32(controlAddr_ + 4, get_);
+            s.mem->w32(controlAddr_ + 8, 0xFFFFFFFFu);
+        } catch (...) {
+        }
     }
 }
 

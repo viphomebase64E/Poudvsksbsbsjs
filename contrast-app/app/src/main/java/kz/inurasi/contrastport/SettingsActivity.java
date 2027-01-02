@@ -15,6 +15,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -76,6 +77,7 @@ public class SettingsActivity extends Activity {
         root.addView(title);
 
         buildGraphics();
+        buildLicense();
         buildLayout();
         buildSaves();
         buildLog();
@@ -172,6 +174,43 @@ public class SettingsActivity extends Activity {
         runtime.setGraphics(gfx.fpsLimit, Math.round(gfx.renderScale * 100f), gfx.vsync);
         LOG("графика: масштаб=" + Math.round(gfx.renderScale * 100f) + "% fpsLimit=" + gfx.fpsLimit
                 + " filter=" + gfx.filter + " vsync=" + gfx.vsync + " showFps=" + gfx.showFps);
+    }
+
+    // ---- Лицензия -------------------------------------------------------
+
+    private void buildLicense() {
+        addHeader("Лицензия (NPDRM)");
+        addNote("16 байттық кілтті hex түрінде енгізіңіз (32 таңба). Кілт құрылғыда ғана сақталады.");
+        final EditText input = new EditText(this);
+        input.setText(PortPrefs.loadLicense(this));
+        input.setHint("D9CF42D8E7F824C4730304BA54F095DE");
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(0xFF6B7A8F);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        root.addView(input);
+        final TextView status = addNote("");
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.addView(btn("Сақтау", v -> {
+            String hex = input.getText().toString().trim().replace(" ", "").replace("\n", "");
+            if (hex.isEmpty()) {
+                PortPrefs.saveLicense(this, "");
+                status.setText("Кілт өшірілді");
+                LOG("лицензия кілті өшірілді");
+                return;
+            }
+            if (hex.length() != 32 || !hex.matches("[0-9A-Fa-f]{32}")) {
+                status.setText("Қате: 32 hex таңба керек (16 байт)");
+                return;
+            }
+            PortPrefs.saveLicense(this, hex);
+            status.setText("Кілт сақталды");
+            LOG("лицензия кілті сақталды");
+        }));
+        root.addView(row);
+        if (!PortPrefs.loadLicense(this).isEmpty()) {
+            status.setText("Кілт жүктелді");
+        }
     }
 
     // ---- Раскладка ------------------------------------------------------

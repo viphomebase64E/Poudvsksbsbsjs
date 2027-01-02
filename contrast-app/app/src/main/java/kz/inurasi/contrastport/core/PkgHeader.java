@@ -5,9 +5,9 @@ import java.nio.charset.StandardCharsets;
 /**
  * PS3 PKG тақырыбын (header, 0x80 байт, big-endian) оқу.
  *
- * Тек метадеректер: magic, тип, Content ID, жалпы өлшем, деректер аймағы.
- * Деректер аймағына шифр ашу, RAP/RIF кілттері және EDAT/SELF өңдеу бұл
- * модульде жоқ.
+ * Метадеректер: magic, тип, Content ID, жалпы өлшем, деректер аймағы және
+ * retail PKG үшін AES-CTR IV (pkg_data_riv, 0x70). Деректерді ашу
+ * PkgExtractor ішінде; RAP/RIF кілттері және EDAT/SELF өңдеу жоқ.
  */
 public final class PkgHeader {
 
@@ -24,9 +24,11 @@ public final class PkgHeader {
     /** Деректер аймағының өлшемі (0x28). */
     public final long dataSize;
     public final String contentId;
+    /** AES-128-CTR бастапқы санауышы (0x70, 16 байт). */
+    public final byte[] riv;
 
     private PkgHeader(int revision, int pkgType, long itemCount, long totalSize,
-                      long dataOffset, long dataSize, String contentId) {
+                      long dataOffset, long dataSize, String contentId, byte[] riv) {
         this.revision = revision;
         this.pkgType = pkgType;
         this.itemCount = itemCount;
@@ -34,6 +36,7 @@ public final class PkgHeader {
         this.dataOffset = dataOffset;
         this.dataSize = dataSize;
         this.contentId = contentId;
+        this.riv = riv;
     }
 
     /** Бірінші 0x80 байтты талдайды. Қате болса IllegalArgumentException. */
@@ -51,11 +54,18 @@ public final class PkgHeader {
         long dataOff = u64(h, 0x20);
         long dataLen = u64(h, 0x28);
         String cid = cString(h, 0x30, 0x30);
-        return new PkgHeader(revision, type, items, total, dataOff, dataLen, cid);
+        byte[] riv = new byte[16];
+        System.arraycopy(h, 0x70, riv, 0, 16);
+        return new PkgHeader(revision, type, items, total, dataOff, dataLen, cid, riv);
     }
 
     public boolean isPs3() {
         return pkgType == TYPE_PS3;
+    }
+
+    /** Retail (finalized) PKG: revision жоғарғы биті 0x8000 қосулы. */
+    public boolean isFinalized() {
+        return (revision & 0x8000) != 0;
     }
 
     /** Content ID құрамында титул ID бар ма (мысалы NPUB31364). */

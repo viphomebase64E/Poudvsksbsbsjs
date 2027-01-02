@@ -85,7 +85,21 @@ void scThreadGetJoinState(PpuState& s) {
     if (s.gpr[3]) s.mem->w32(s.gpr[3], 0);
     s.gpr[3] = 0;
 }
-// ---- LV2 IPC syscall wrappers ---------------------------------------------
+void scSpuThreadReadLs(PpuState& s) {
+    // sys_spu_thread_read_ls(u32 thread, u32 ls_addr, void* value, u32 size)
+    const uint64_t dst = s.gpr[5];
+    const uint32_t size = static_cast<uint32_t>(s.gpr[6]);
+    if (dst != 0 && size > 0 && size <= (1u << 20) && dst + size <= s.mem->size()) {
+        for (uint32_t i = 0; i < size; i++) s.mem->w8(dst + i, 0);
+    }
+    s.gpr[3] = 0;
+}
+
+void scSpuThreadGetExitStatus(PpuState& s) {
+    // sys_spu_thread_get_exit_status(u32 thread, s32* status)
+    if (s.gpr[4]) s.mem->w32(s.gpr[4], 0);
+    s.gpr[3] = 0;
+}
 void scEventQueueCreate(PpuState& s) {
     // (u32* eq_id, attr, u64 ipc_key, u32 size, u32 depth)
     const uint64_t id = s.rt->createEventQueue(static_cast<uint32_t>(s.gpr[6] & 0xFFFFFFFFu),
@@ -262,7 +276,7 @@ bool Runtime::loadElf(const std::string& path, std::string& err) {
 bool Runtime::loadElf(const Ps3Elf& elf, std::string& err) {
     const uint64_t kPage = 1ull << 20;
     uint64_t need = elf.dataEnd();
-    uint64_t size = 64ull << 20;
+    uint64_t size = 256ull << 20;
     if (need + (32ull << 20) > size) {
         size = ((need + (32ull << 20) + kPage - 1) / kPage) * kPage;
     }
@@ -379,6 +393,9 @@ bool Runtime::loadElf(const Ps3Elf& elf, std::string& err) {
     registerSyscall(0x091, "sys_time_get_current_time", scTimeGetCurrentTime);
     registerSyscall(0x093, "sys_time_get_timebase_frequency", scTimeGetTimebaseFrequency);
     registerSyscall(0x0A9, "sys_spu_initialize", scOk);
+    registerSyscall(0x0B5, "sys_spu_thread_write_ls", scOk);
+    registerSyscall(0x0B6, "sys_spu_thread_read_ls", scSpuThreadReadLs);
+    registerSyscall(0x0BE, "sys_spu_thread_get_exit_status", scSpuThreadGetExitStatus);
     registerSyscall(0x144, "sys_memory_container_create", scContainerCreate);
     registerSyscall(0x145, "sys_memory_container_destroy", scOk);
     registerSyscall(0x146, "sys_mmapper_allocate_fixed_address", scMmemoryAllocateFixedAddress);
@@ -521,6 +538,7 @@ bool Runtime::callHle(uint64_t target) {
     if (it == hleTargets_.end()) return false;
     PpuState& cur = cur_ && cur_->state ? *cur_->state : state_;
     if (cur_) { cur_->lastOp = it->second.name.c_str(); cur_->opCount++; }
+    std::fprintf(stderr, "HLE %s\n", it->second.name.c_str());
     cur.hleName = it->second.name.c_str();
     if (it->second.fn) {
         it->second.fn(cur);

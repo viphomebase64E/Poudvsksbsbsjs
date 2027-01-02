@@ -14,6 +14,7 @@ public final class PortPrefs {
     public static final String PREFS = "contrast_port";
     public static final String KEY_LAYOUT = "pad_layout";
     public static final String KEY_GFX = "gfx_settings";
+    public static final String KEY_LICENSE = "license_key";
     public static final String TAG = "ContrastPort";
 
     /** Қолданба логы (соңғы 800 жол). */
@@ -40,6 +41,18 @@ public final class PortPrefs {
     public static void saveGfx(Context c, GraphicsSettings g) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().putString(KEY_GFX, g.serialize()).apply();
+    }
+
+    /** 16 байттық лицензия кілтінің hex жолы (NPDRM үшін). Бос болса — кілт жоқ. */
+    public static String loadLicense(Context c) {
+        String s = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LICENSE, "");
+        return s == null ? "" : s.trim();
+    }
+
+    public static void saveLicense(Context c, String hex) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_LICENSE, hex == null ? "" : hex.trim()).apply();
     }
 
     /** Ойын сақтаулары сақталатын бума (құрылғыда, қолданбаның жеке бумасында). */

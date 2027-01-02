@@ -3,12 +3,18 @@ package kz.inurasi.contrastport.core;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.Arrays;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * Android-сыз жұмыс істейтін тесттер. Іске қосу:
@@ -43,6 +49,8 @@ public final class CoreTests {
         testLogBuffer();
         testSaveArchive();
         testSaveArchiveRejectsTraversal();
+        testPkgHeaderRivAndFinalized();
+        testPkgExtractor();
 
         System.out.println("passed=" + passed + " failed=" + failed);
         if (failed > 0) {
@@ -387,6 +395,165 @@ public final class CoreTests {
             check("save: nothing written outside", !new File(dst.getParentFile(), "evil.txt").exists());
         } catch (IOException e) {
             check("save: traversal io error " + e.getMessage(), false);
+        }
+    }
+
+    private static final byte[] PKG_KEY = {
+            0x2E, 0x7B, 0x71, (byte) 0xD7, (byte) 0xC9, (byte) 0xC9, (byte) 0xA1, 0x4E,
+            (byte) 0xA3, 0x22, 0x1F, 0x18, (byte) 0x88, 0x28, (byte) 0xB8, (byte) 0xF8,
+    };
+
+    private static void putU32(byte[] b, int o, long v) {
+        b[o] = (byte) (v >>> 24);
+        b[o + 1] = (byte) (v >>> 16);
+        b[o + 2] = (byte) (v >>> 8);
+        b[o + 3] = (byte) v;
+    }
+
+    private static void putU64(byte[] b, int o, long v) {
+        for (int i = 0; i < 8; i++) {
+            b[o + i] = (byte) (v >>> (56 - 8 * i));
+        }
+    }
+
+    private static void testPkgHeaderRivAndFinalized() {
+        byte[] h = makeHeader(0x180 + 0x1000);
+        h[4] = (byte) 0x80; // finalized
+        h[5] = 0;
+        for (int i = 0; i < 16; i++) {
+            h[0x70 + i] = (byte) (0xA0 + i);
+        }
+        PkgHeader p = PkgHeader.parse(h);
+        check("pkg: finalized", p.isFinalized());
+        check("pkg: riv", p.riv.length == 16 && (p.riv[0] & 0xFF) == 0xA0 && (p.riv[15] & 0xFF) == 0xAF);
+        check("pkg: revision raw", p.revision == 0x8000);
+        check("pkg: debug not finalized", !PkgHeader.parse(makeHeader(10)).isFinalized());
+    }
+
+    private static byte[] encryptCtr(byte[] plain, byte[] riv) throws Exception {
+        Cipher c = Cipher.getInstance("AES/CTR/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(PKG_KEY, "AES"), new IvParameterSpec(riv));
+        return c.update(plain);
+    }
+
+    private static void testPkgExtractor() {
+        try {
+            byte[] riv = new byte[16];
+            for (int i = 0; i < 16; i++) {
+                riv[i] = (byte) (0x11 * (i + 1));
+            }
+            byte[] payload1 = new byte[1000];
+            for (int i = 0; i < payload1.length; i++) {
+                payload1[i] = (byte) (i * 7 + 3);
+            }
+            byte[] payload2 = "PARAM.SFO test content 12345".getBytes(StandardCharsets.US_ASCII);
+            String[] names = {
+                    "USRDIR",
+                    "USRDIR/PSARC/GAME.PSARC",
+                    "PARAM.SFO",
+                    "USRDIR/EBOOT.BIN",
+                    "../evil.txt",
+                    "USRDIR/EMPTY.DAT",
+            };
+            int[] types = {PkgExtractor.TYPE_DIR, PkgExtractor.TYPE_FILE, PkgExtractor.TYPE_FILE,
+                    PkgExtractor.TYPE_NPDRM_SELF, PkgExtractor.TYPE_FILE, PkgExtractor.TYPE_FILE};
+            long[] offs = {0, 0x400, 0x251, 0x800, 0x900, 0xA00};
+            long[] sizes = {0, payload1.length, payload2.length, 0x100, 4, 0};
+            int dataOffset = 0x180;
+            int dataSize = 0x1000;
+            byte[] data = new byte[dataSize];
+            int namePos = names.length * PkgExtractor.ITEM_SIZE;
+            for (int i = 0; i < names.length; i++) {
+                int o = i * PkgExtractor.ITEM_SIZE;
+                byte[] nb = names[i].getBytes(StandardCharsets.UTF_8);
+                putU32(data, o, namePos);
+                putU32(data, o + 4, nb.length);
+                putU64(data, o + 8, offs[i]);
+                putU64(data, o + 16, sizes[i]);
+                putU32(data, o + 24, types[i]);
+                putU32(data, o + 28, 0);
+                System.arraycopy(nb, 0, data, namePos, nb.length);
+                namePos += nb.length;
+            }
+            System.arraycopy(payload1, 0, data, (int) offs[1], payload1.length);
+            System.arraycopy(payload2, 0, data, (int) offs[2], payload2.length);
+            for (int i = 0; i < 4; i++) {
+                data[(int) offs[4] + i] = 'x';
+            }
+            byte[] enc = encryptCtr(data, riv);
+            byte[] h = new byte[dataOffset];
+            h[0] = 0x7F;
+            h[1] = 'P';
+            h[2] = 'K';
+            h[3] = 'G';
+            h[4] = (byte) 0x80;
+            h[7] = 0x01;
+            putU32(h, 0x14, names.length);
+            putU64(h, 0x18, dataOffset + (long) dataSize);
+            putU64(h, 0x20, dataOffset);
+            putU64(h, 0x28, dataSize);
+            byte[] cid = CONTENT_ID.getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(cid, 0, h, 0x30, cid.length);
+            System.arraycopy(riv, 0, h, 0x70, 16);
+
+            File dir = Files.createTempDirectory("pkg-test").toFile();
+            File pkg = new File(dir, "game.pkg");
+            try (FileOutputStream out = new FileOutputStream(pkg)) {
+                out.write(h);
+                out.write(enc);
+            }
+            PkgHeader header = PkgHeader.parse(Arrays.copyOf(h, PkgHeader.HEADER_SIZE));
+            check("extract: header parsed", header.isPs3() && header.isFinalized()
+                    && header.hasTitleId("NPUB31364") && header.sizeMatches(pkg.length()));
+            File outDir = new File(dir, "gamedata");
+            final int[] progressCalls = {0};
+            PkgExtractor.Result r;
+            try (FileInputStream in = new FileInputStream(pkg)) {
+                r = PkgExtractor.extract(in.getChannel(), header, outDir, (name, done, total, bytes, totalBytes) -> {
+                    progressCalls[0]++;
+                    return true;
+                });
+            }
+            check("extract: files", r.files == 3 && r.skipped == 0 && r.encrypted == 1 && r.dirs == 1);
+            check("extract: bytes", r.bytes == payload1.length + payload2.length);
+            check("extract: progress called", progressCalls[0] >= 2);
+            byte[] got1 = Files.readAllBytes(new File(outDir, "USRDIR/PSARC/GAME.PSARC").toPath());
+            check("extract: psarc content", Arrays.equals(got1, payload1));
+            byte[] got2 = Files.readAllBytes(new File(outDir, "PARAM.SFO").toPath());
+            check("extract: unaligned file content", Arrays.equals(got2, payload2));
+            check("extract: empty file", new File(outDir, "USRDIR/EMPTY.DAT").isFile()
+                    && new File(outDir, "USRDIR/EMPTY.DAT").length() == 0);
+            check("extract: npdrm skipped", !new File(outDir, "USRDIR/EBOOT.BIN").exists());
+            check("extract: traversal blocked", !new File(dir, "evil.txt").exists());
+
+            try (FileInputStream in = new FileInputStream(pkg)) {
+                r = PkgExtractor.extract(in.getChannel(), header, outDir, null);
+            }
+            check("extract: second run skips existing", r.files == 3 && r.skipped == 3 && r.bytes == payload1.length + payload2.length);
+
+            try (FileInputStream in = new FileInputStream(pkg)) {
+                r = PkgExtractor.extract(in.getChannel(), header, new File(dir, "cancel"),
+                        (name, done, total, bytes, totalBytes) -> false);
+            }
+            check("extract: cancel stops", r.cancelled && r.files == 0);
+
+            byte[] dbg = h.clone();
+            dbg[4] = 0;
+            File dbgPkg = new File(dir, "debug.pkg");
+            try (FileOutputStream out = new FileOutputStream(dbgPkg)) {
+                out.write(dbg);
+                out.write(enc);
+            }
+            boolean threw = false;
+            try (FileInputStream in = new FileInputStream(dbgPkg)) {
+                PkgExtractor.extract(in.getChannel(), PkgHeader.parse(Arrays.copyOf(dbg, PkgHeader.HEADER_SIZE)),
+                        new File(dir, "dbgout"), null);
+            } catch (IOException e) {
+                threw = true;
+            }
+            check("extract: debug pkg rejected", threw);
+        } catch (Exception e) {
+            check("extract: exception " + e, false);
         }
     }
 
