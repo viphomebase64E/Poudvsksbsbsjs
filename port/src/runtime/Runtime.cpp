@@ -802,6 +802,20 @@ void Runtime::lwcondWait(uint64_t lwc, uint64_t timeoutUsec) {
     }
 }
 
+void Runtime::wakeAllBlocked() {
+    for (Thread* t : threads_) {
+        if (t->finished) continue;
+        if (t->blocked) {
+            t->blocked = false;
+            t->kind = 0;
+            t->waitObj = 0;
+            t->wakeTick = ~0ull;
+            t->timedOut = false;
+            t->pendingLock = 0;
+        }
+    }
+}
+
 void Runtime::lwcondSignal(uint64_t lwc, bool all) {
     if (lwc == 0) return;
     uint64_t lw = mem_.r32(lwc + 0);

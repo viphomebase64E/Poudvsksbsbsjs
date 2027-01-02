@@ -153,7 +153,10 @@ void hle_cellSysutilRegisterCallback(PpuState& s) {
     s.gpr[3] = CELL_OK;
 }
 void hle_cellSysutilUnregisterCallback(PpuState& s) { s.gpr[3] = CELL_OK; }
-void hle_cellSysutilCheckCallback(PpuState& s) { s.gpr[3] = CELL_OK; }
+void hle_cellSysutilCheckCallback(PpuState& s) {
+    if (s.rt) s.rt->wakeAllBlocked();
+    s.gpr[3] = CELL_OK;
+}
 void hle_cellSysutilGetSystemParamInt(PpuState& s) {
     // r3 = id, r4 = pointer to value.
     const uint32_t id = static_cast<uint32_t>(s.gpr[3]);

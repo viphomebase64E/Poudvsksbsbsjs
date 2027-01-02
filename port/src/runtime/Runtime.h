@@ -148,6 +148,7 @@ public:
                           uint64_t flags, const std::string& name);
     [[noreturn]] void exitCurrentThread(int code);
     void yieldThread();
+    void wakeAllBlocked();
     void sleepThread(uint64_t usec);
     void lwmutexLock(uint64_t lw);
     void lwmutexUnlock(uint64_t lw);
