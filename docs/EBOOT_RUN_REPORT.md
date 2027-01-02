@@ -272,10 +272,14 @@ Host runner нәтижесі (жаңа лифтпен): қараңыз `port/bui
   `cellSpursSendSignal`, `_cellSpursLFQueuePopBody`, `cellSpursGetNumSpuThread`
   және т.б. атаулар қосылды. Тест енді 90 тексеру (event flag, LFQueue,
   CreateTask қатесі, Finalize тазалауы қосылды).
-- APK осы өзгерістермен қайта жиналмады: құрастыру құралдары (JDK/Gradle/
-  Android SDK) орта қалпына келтірілгенде жойылды. `android/CMakeLists.txt`-қа
-  `src/spu/Spu.cpp` және `src/spurs/Spurs.cpp` қосылған, сондықтан келесі APK
-  жинау оларды қамтиды.
+- APK GitHub Actions арқылы қайта жиналды (2027-01-02):
+  `.github/workflows/android-port.yml` жұмысы (`freebuff/8986bd8b4a4bd910965ccef7`
+  тармағы, b904359) барлық қадамын `success`-пен өтті (host тесттер, NDK+CMake,
+  Gradle debug APK, artifact `contrast-port-debug-apk`), бірақ ELF кірісі бос
+  болғандықтан APK тек синтетикалық fixture кодымен жиналды. Ойын кодымен APK
+  үшін `workflow_dispatch`-та `elf_url` беріңіз немесе `port/tools/build_apk.sh`
+  іске қосыңыз. `android/CMakeLists.txt`-та `src/spu/Spu.cpp` және
+  `src/spurs/Spurs.cpp` бар, сондықтан APK оларды қамтиды.
 - Келесі кедергілер: (1) ойын деректері (`PS3_GAME/USRDIR`) жоқ — осының
   салдарынан 0x178C4 кезіндегі `DISPFAIL`; (2) SPU тапсырмасына жұмыс беру
   жолы (PPU тарапы LFQueue/сигнал хабарламасы және Mailbox) модельденген
