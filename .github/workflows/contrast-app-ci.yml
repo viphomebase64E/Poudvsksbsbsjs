@@ -1,0 +1,37 @@
+name: Contrast app CI (core logic)
+
+on:
+  push:
+    paths:
+      - 'contrast-app/**'
+      - '.github/workflows/contrast-app-ci.yml'
+  pull_request:
+    paths:
+      - 'contrast-app/**'
+      - '.github/workflows/contrast-app-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core-tests:
+    name: Core logic tests (no Android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Compile and run core tests
+        working-directory: contrast-app
+        run: |
+          mkdir -p build/classes
+          javac -encoding UTF-8 --release 8 -Xlint:-options -d build/classes \
+            $(find app/src/main/java/kz/inurasi/contrastport/core tests -name '*.java')
+          java -cp build/classes kz.inurasi.contrastport.core.CoreTests
+
+# The debug APK (NDK, CMake, arm64-v8a) is built by .github/workflows/android-port.yml

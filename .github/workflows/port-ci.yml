@@ -1,0 +1,30 @@
+name: ps3port CI
+
+on:
+  push:
+    paths:
+      - 'port/**'
+      - '.github/workflows/port-ci.yml'
+  pull_request:
+    paths:
+      - 'port/**'
+      - '.github/workflows/port-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: ps3port host tests (stages 1-6)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools
+        working-directory: port
+        run: make
+
+      - name: Run fixture tests
+        working-directory: port
+        run: make test

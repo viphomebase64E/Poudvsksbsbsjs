@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Directory with lifted.cpp / lifted.h generated from the user's own EBOOT.ELF
+// (or from the synthetic fixture in CI). Never committed to the repository.
+def liftedDir = project.findProperty('liftedDir')
+        ?: "${rootProject.projectDir.parentFile.absolutePath}/port/build/android_lifted"
+
+android {
+    namespace 'kz.inurasi.contrastport'
+    compileSdk 34
+    ndkVersion '26.3.11579264'
+
+    defaultConfig {
+        applicationId 'kz.inurasi.contrastport'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '0.2.0'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DLIFTED_DIR=${liftedDir}"
+                cppFlags ''
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path '../../port/android/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+        }
+    }
+}

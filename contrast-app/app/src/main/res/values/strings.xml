@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Contrast Port</string>
+    <string name="app_title">Contrast · Android порт</string>
+    <string name="status_pick_pkg">Өз PS3 PKG файлыңызды таңдаңыз. Файл құрылғыда қалады, ешқайда жіберілмейді.</string>
+    <string name="status_pick_elf">Өзіңіздің декодталған EBOOT.ELF файлыңызды таңдаңыз. Файл құрылғыда қалады.</string>
+    <string name="btn_pick_elf">EBOOT.ELF таңдау</string>
+    <string name="status_checking">Тексеріліп жатыр…</string>
+    <string name="btn_pick_pkg">PKG таңдау</string>
+    <string name="btn_play">PLAY</string>
+    <string name="btn_layout">Раскладка</string>
+    <string name="btn_settings">Баптаулар</string>
+    <string name="fps_placeholder">UI FPS: —</string>
+    <string name="pad_idle">Басқару: стик, D-pad, △ ○ ✕ □, L1/L2/R1/R2, L3/R3, SELECT/START · геймпад та қосылады</string>
+    <string name="toast_no_runtime">Ойын ядросы осы құрастыруда жоқ</string>
+</resources>

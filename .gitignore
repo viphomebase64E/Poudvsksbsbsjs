@@ -1,0 +1,12 @@
+# Build outputs and generated code (lifted game code must stay local)
+port/build/
+lifted.cpp
+lifted.h
+lifted_parts.h
+lifted_p*.cpp
+*.elf
+port/android_lifted/
+dl/
+*.BIN
+dist/
+
