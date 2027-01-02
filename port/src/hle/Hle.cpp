@@ -244,6 +244,7 @@ void hle_cellGcmInit(PpuState& s) {
 }
 static uint64_t g_gcmBegin = 0, g_gcmEnd = 0, g_gcmControl = 0;
 static uint64_t g_flipHandler = 0, g_flipArg = 0;
+static uint64_t g_vblankHandler = 0, g_vblankArg = 0;
 void hle_cellGcmInitBody(PpuState& s) {
     // _cellGcmInitBody(CellGcmContextData** context, u32 cmdSize, u32 ioSize, u32 ioAddress)
     const uint64_t context = s.gpr[3];
@@ -342,6 +343,10 @@ void hle_cellGcmSetFlip(PpuState& s) {
     } else {
         std::fprintf(stderr, "flip: no handler registered\n");
     }
+    // Vblank handler is stored but not invoked synchronously: calling it here
+    // can re-enter the guest and deadlock. The game relies on the flip handler.
+    (void)g_vblankHandler;
+    (void)g_vblankArg;
     // Mark the flip as completed immediately so the game does not spin on
     // the control register waiting for RSX.
     if (g_gcmControl != 0) {
@@ -386,7 +391,11 @@ void hle_cellGcmSetFlipHandler(PpuState& s) {
     g_flipArg = s.gpr[4];
     s.gpr[3] = CELL_OK;
 }
-void hle_cellGcmSetVBlankHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
+void hle_cellGcmSetVBlankHandler(PpuState& s) {
+    g_vblankHandler = s.gpr[3];
+    g_vblankArg = s.gpr[4];
+    s.gpr[3] = CELL_OK;
+}
 void hle_cellGcmSetUserHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
 void hle_cellGcmSetGraphicsHandler(PpuState& s) { s.gpr[3] = CELL_OK; }
 void hle_cellGcmAddressToOffset(PpuState& s) {
