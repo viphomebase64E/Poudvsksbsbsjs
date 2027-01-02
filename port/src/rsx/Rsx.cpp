@@ -68,9 +68,41 @@ void Rsx::execMethod(PpuState& s, uint32_t method, uint32_t count, const uint32_
             stats_.clearSurfaces++;
             if (renderer_) renderer_->clear(stats_.lastClearColor, stats_.lastClearFlags);
             return;
+        case NV4097_SET_BEGIN_END:
+            if (count >= 1) primitive_ = args[0];
+            return;
+        case NV4097_DRAW_ARRAYS:
+            if (count >= 1) {
+                const uint32_t first = args[0] & 0x00FFFFFFu;
+                const uint32_t cnt = (args[0] >> 24) + 1;
+                stats_.drawArrays++;
+                if (renderer_) renderer_->drawArrays(primitive_, first, cnt);
+            }
+            return;
+        case NV4097_DRAW_INDEX_ARRAY:
+            if (count >= 1) {
+                const uint32_t first = args[0] & 0x00FFFFFFu;
+                const uint32_t cnt = (args[0] >> 24) + 1;
+                stats_.drawIndexed++;
+                if (renderer_) renderer_->drawIndexed(primitive_, first, cnt);
+            }
+            return;
+        case NV4097_SET_VERTEX_DATA_BASE_OFFSET:
+        case NV4097_SET_VERTEX_DATA_ARRAY_OFFSET:
+        case NV4097_SET_VERTEX_DATA_ARRAY_FORMAT:
+        case NV4097_SET_INDEX_ARRAY_ADDRESS:
+        case NV4097_SET_INDEX_ARRAY_DMA:
+        case NV4097_SET_TEXTURE_OFFSET:
+        case NV4097_SET_TEXTURE_FORMAT:
+        case NV4097_SET_TEXTURE_ADDRESS:
+        case NV4097_SET_TEXTURE_CONTROL0:
+        case NV4097_SET_TEXTURE_CONTROL1:
+        case NV4097_SET_TEXTURE_FILTER:
+        case NV4097_SET_TEXTURE_IMAGE_RECT:
+            stats_.stateSets++;
+            return;
         case RSX_FLIP:
             stats_.flips++;
-            std::fprintf(stderr, "rsx stats: %s\n", report().c_str());
             if (renderer_) renderer_->present();
             return;
         default:
@@ -130,8 +162,8 @@ void Rsx::process(PpuState& s) {
 std::string Rsx::report() const {
     char buf[256];
     std::snprintf(buf, sizeof buf,
-                  "rsx: packets=%d flips=%d clears=%d unknown=%d lastColor=0x%08X flags=0x%X renderer=%s",
-                  stats_.packets, stats_.flips, stats_.clearSurfaces, stats_.unknownMethods,
+                  "rsx: packets=%d flips=%d clears=%d draws=%d indexed=%d state=%d unknown=%d lastColor=0x%08X flags=0x%X renderer=%s",
+                  stats_.packets, stats_.flips, stats_.clearSurfaces, stats_.drawArrays, stats_.drawIndexed, stats_.stateSets, stats_.unknownMethods,
                   stats_.lastClearColor, stats_.lastClearFlags,
                   renderer_ ? renderer_->name() : "none");
     std::string out = buf;

@@ -18,9 +18,24 @@ struct PpuState;
 
 // NV4097 method numbers used by the minimal command set.
 enum RsxMethod : uint32_t {
-    NV4097_CLEAR_SURFACE = 0x0100,          // 1 argument: clear flags (1=color, 2=depth, ...)
-    NV4097_SET_COLOR_CLEAR_VALUE = 0x01D8,  // 1 argument: A8R8G8B8 clear color
-    // Internal pseudo-method placed in the FIFO to mark a flip.
+    NV4097_CLEAR_SURFACE = 0x0100,
+    NV4097_SET_COLOR_CLEAR_VALUE = 0x01D8,
+    NV4097_SET_VERTEX_DATA_BASE_OFFSET = 0x1738,
+    NV4097_SET_VERTEX_DATA_BASE_INDEX = 0x173C,
+    NV4097_SET_VERTEX_DATA_ARRAY_FORMAT = 0x1740,
+    NV4097_SET_VERTEX_DATA_ARRAY_OFFSET = 0x1680,
+    NV4097_SET_BEGIN_END = 0x1808,
+    NV4097_DRAW_ARRAYS = 0x1814,
+    NV4097_SET_INDEX_ARRAY_ADDRESS = 0x181C,
+    NV4097_SET_INDEX_ARRAY_DMA = 0x1820,
+    NV4097_DRAW_INDEX_ARRAY = 0x1824,
+    NV4097_SET_TEXTURE_OFFSET = 0x1A00,
+    NV4097_SET_TEXTURE_FORMAT = 0x1A04,
+    NV4097_SET_TEXTURE_ADDRESS = 0x1A08,
+    NV4097_SET_TEXTURE_CONTROL0 = 0x1A0C,
+    NV4097_SET_TEXTURE_CONTROL1 = 0x1A10,
+    NV4097_SET_TEXTURE_FILTER = 0x1A14,
+    NV4097_SET_TEXTURE_IMAGE_RECT = 0x1A18,
     RSX_FLIP = 0x1FF0,
 };
 
@@ -28,6 +43,9 @@ struct RsxStats {
     int packets = 0;
     int flips = 0;
     int clearSurfaces = 0;
+    int drawArrays = 0;
+    int drawIndexed = 0;
+    int stateSets = 0;
     int unknownMethods = 0;
     uint32_t lastClearColor = 0;
     uint32_t lastClearFlags = 0;
@@ -45,6 +63,9 @@ public:
     virtual void clear(uint32_t argb, uint32_t flags) = 0;
     // Presents the current frame (swap chain present).
     virtual void present() = 0;
+    // Draw helpers. Default no-ops until the Vulkan pipeline is complete.
+    virtual void drawArrays(uint32_t primitive, uint32_t first, uint32_t count) { (void)primitive; (void)first; (void)count; }
+    virtual void drawIndexed(uint32_t primitive, uint32_t first, uint32_t count) { (void)primitive; (void)first; (void)count; }
 };
 
 // Host / headless renderer: records what it was asked to draw.
@@ -110,6 +131,7 @@ private:
     uint32_t fifoSize_ = 0;
     uint32_t put_ = 0;  // word index in the ring
     uint32_t get_ = 0;
+    uint32_t primitive_ = 0;
     RsxStats stats_;
 };
 
